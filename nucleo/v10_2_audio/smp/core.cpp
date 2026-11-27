@@ -1,4 +1,15 @@
 #include "../sc_static_apu.h"
+#ifdef RNRR_SMP_RAPIDO
+void SMP::tick() { clock++; ciclos++; }
+void SMP::tick(unsigned clocks) { clock += clocks; ciclos += clocks; }
+void SMP::timers_em_dia() {
+  const uint32 n = ciclos - ciclos_timers;
+  ciclos_timers = ciclos;
+  if (!n) return;
+  timer0.avanca(n); timer1.avanca(n); timer2.avanca(n);
+}
+#else
+void SMP::timers_em_dia() {}
 void SMP::tick() {
   timer0.tick();
   timer1.tick();
@@ -16,6 +27,7 @@ void SMP::tick(unsigned clocks) {
   clock += clocks;
   sc_static_sdsp_advance(clocks);
 }
+#endif
 
 void SMP::op_io() {
   tick();
@@ -29,6 +41,9 @@ uint8 SMP::op_read(uint16 addr) {
   tick();
   if((addr & 0xfff0) == 0x00f0) return mmio_read(addr);
   if(addr >= 0xffc0 && status.iplrom_enable) return iplrom[addr & 0x3f];
+#ifdef RNRR_SMP_RAPIDO
+  return apuram[addr];
+#endif
   if(!aram_is_known(addr)) {
     sc_aot_fail(5u,current_static_pc,(uint8)(addr>>8u),(uint8)addr);
     return 0;
@@ -49,13 +64,18 @@ void SMP::op_write(uint16 addr, uint8 data) {
   }
   if((addr & 0xfff0) == 0x00f0) mmio_write(addr, data);
   apuram[addr] = data;
+#ifndef RNRR_SMP_RAPIDO
   mark_aram_known(addr);
+#endif
 }
 
 uint8 SMP::op_readstack()
 {
   tick();
   const uint16 addr=(uint16)(0x0100 | ++regs.sp);
+#ifdef RNRR_SMP_RAPIDO
+  return apuram[addr];
+#endif
   if(!aram_is_known(addr)) { sc_aot_fail(5u,current_static_pc,(uint8)(addr>>8u),(uint8)addr); return 0; }
   return apuram[addr];
 }
@@ -85,7 +105,15 @@ void SMP::op_step() {
     current_static_pc=opcode_pc;
     guard_byte = op_readpc();
     sc_static_apu_trace_instruction_event(opcode_pc, guard_byte);
+#ifdef RNRR_SMP_RAPIDO
+    if((aot_ok[opcode_pc>>3u]&(uint8)(1u<<(opcode_pc&7u))) && aot_op[opcode_pc]==guard_byte) ++sc_aot_instructions;
+    else {
+      if(!sc_aot_prepare(opcode_pc, guard_byte)) return;
+      aot_op[opcode_pc]=guard_byte; aot_ok[opcode_pc>>3u]|=(uint8)(1u<<(opcode_pc&7u));
+    }
+#else
     if(!sc_aot_prepare(opcode_pc, guard_byte)) return;
+#endif
   }
 #ifdef RNRR_SMP_POR_PC
   switch(current_static_pc>>8u) {

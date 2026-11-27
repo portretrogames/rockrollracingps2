@@ -1,3 +1,11 @@
+/* PS2 v3f: SPC700 rapido (padrao; -DRNRR_SMP_EXATO, -DRNRR_DSP_EXATO ou -DRNRR_CONFERIR
+ * voltam ao da base). Mesmo resultado: os temporizadores e o DSP so andam quando alguem
+ * olha ($F1, $FA-$FF, registradores do DSP, fim da sincronizacao); a ARAM e toda conhecida
+ * (o reset marca os 64 KB e so o DSP exato desmarcava), entao sem a mascara; o opcode de
+ * cada endereco e conferido uma vez e guardado (o byte lido e conferido de novo sempre). */
+#if !defined(RNRR_SMP_EXATO) && !defined(RNRR_DSP_EXATO) && !defined(RNRR_CONFERIR)
+#define RNRR_SMP_RAPIDO 1
+#endif
 class SMP : public Processor {
 public:
   static const uint8 iplrom[64];
@@ -97,6 +105,7 @@ public:
 
     inline void tick();
     inline void tick(unsigned clocks);
+    inline void avanca(unsigned clocks);   /* o mesmo que clocks vezes tick() */
   };
 
   Timer<128> timer0;
@@ -105,6 +114,11 @@ public:
 
   void tick();
   void tick(unsigned clocks);
+  uint32 ciclos;            /* PS2: ciclos andados (sem volta; so a diferenca importa) */
+  uint32 ciclos_timers;     /* ate onde os temporizadores ja andaram */
+  void timers_em_dia();
+  uint8 aot_op[65536];      /* PS2: opcode ja conferido em cada endereco */
+  uint8 aot_ok[8192];
   void op_io();
   void op_io(unsigned clocks);
   uint8 op_read(uint16 addr);

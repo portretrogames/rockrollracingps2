@@ -7,6 +7,7 @@
 #include <cstring>
 namespace SC_STATIC_SNES { CPU cpu; }
 static void dsp_em_dia();  /* PS2 v3c, mais abaixo */
+static void dsp_reinicia();
 namespace {
 constexpr size_t kScratchSamples=16384u;
 constexpr uint64_t kFnvOffset=UINT64_C(1469598103934665603);
@@ -139,6 +140,7 @@ int sync_impl(uint64_t master,char *error,size_t cap){
     unsigned chunk=(delta>131072u)?131072u:(unsigned)delta;
     SC_STATIC_SNES::smp.clock-=(int32)chunk;
     SC_STATIC_SNES::smp.enter();
+    SC_STATIC_SNES::smp.timers_em_dia();
     dsp_em_dia();
     if(SC_STATIC_SNES::smp.sc_aot_failed_value)return fail_message(error,cap);
     if(g_sdsp_static_failed)return fail_dsp_message(error,cap);
@@ -162,6 +164,7 @@ extern "C" void sc_static_apu_reset(void){
   g_current_instruction_pc=0xffc0u;g_code_write_barriers=0;g_program_started=false;
   g_sdsp_primitive_steps=g_sdsp_brr_steps=0;g_sdsp_primitive_hash=g_sdsp_brr_hash=kFnvOffset;
   g_sdsp_static_failed=0;g_sdsp_fail_reason=0;g_sdsp_fail_phase=0;
+  dsp_reinicia();
 }
 extern "C" void sc_static_apu_set_sink(SCStaticAudioSink sink,void *context){g_sink=sink;g_sink_context=context;}
 extern "C" void sc_static_apu_set_trace_callbacks(const SCStaticTraceCallbacks *callbacks){if(callbacks)g_trace=*callbacks;else std::memset(&g_trace,0,sizeof(g_trace));}
@@ -185,7 +188,13 @@ extern "C" void sc_static_apu_trace_port_event(uint8_t direction,uint8_t port,ui
  * ao DSP ciclo a ciclo: -DRNRR_DSP_EXATO. */
 #define RNRR_DSP_ATRASADO 1
 static uint32_t g_dsp_pendente;
+#ifdef RNRR_SMP_RAPIDO
+static uint32_t g_dsp_ciclos;   /* PS2: ate onde (smp.ciclos) o DSP ja andou */
+#endif
 static void dsp_em_dia(){
+#ifdef RNRR_SMP_RAPIDO
+  g_dsp_pendente+=SC_STATIC_SNES::smp.ciclos-g_dsp_ciclos;g_dsp_ciclos=SC_STATIC_SNES::smp.ciclos;
+#endif
   uint32_t n=g_dsp_pendente;
   if(!n||g_sdsp_static_failed)return;
   g_dsp_pendente=0;
@@ -200,8 +209,15 @@ static void dsp_em_dia(){
   g_sdsp_primitive_steps+=feitos;
   PERFIL_FIM(PERFIL_SOM_DSP,perfil_d0);
 }
+static void dsp_reinicia(){
+  g_dsp_pendente=0;
+#ifdef RNRR_SMP_RAPIDO
+  g_dsp_ciclos=SC_STATIC_SNES::smp.ciclos;
+#endif
+}
 #else
 static void dsp_em_dia(){}
+static void dsp_reinicia(){}
 #endif
 extern "C" void sc_static_sdsp_advance(uint32_t cycles){
   if(g_sdsp_static_failed||cycles==0u)return;
@@ -336,5 +352,6 @@ extern "C" int sc_static_apu_snapshot_load(const void *data,size_t size,char *er
   g_current_instruction_pc=(uint16_t)h.current_instruction_pc;g_code_write_barriers=h.code_write_barriers;
   g_sdsp_primitive_steps=h.sdsp_primitive_steps;g_sdsp_primitive_hash=h.sdsp_primitive_hash;g_sdsp_brr_steps=h.sdsp_brr_steps;g_sdsp_brr_hash=h.sdsp_brr_hash;
   g_sdsp_static_failed=h.sdsp_static_failed;g_sdsp_fail_reason=h.sdsp_fail_reason;g_sdsp_fail_phase=h.sdsp_fail_phase;g_program_started=h.program_started!=0u;
+  dsp_reinicia();   /* PS2: o estado e salvo no fim de uma sincronizacao (DSP em dia) */
   copy_error(error,error_capacity,"");return 1;
 }

@@ -87,3 +87,15 @@ Revisão (Antigravity + Codex), todos descartados:
 - **"ARAM nula":** os únicos chamadores (power-on e restauração do estado em `sc_static_apu.cpp`) passam os 64 KB alocados.
 - **"Estado salvo com posição de interpolação fora da faixa":** o port não tem estados salvos. O estado só vem do próprio DSP, que limita a posição a 0x7FFF.
 - **"Falta `#else`":** estilo.
+
+## SPC700 rápido (v3f, 27/11/2026)
+
+| Arquivo | Mudança | Por que |
+|---|---|---|
+| `v10_2_audio/smp/*`, `sc_static_apu.cpp` | `RNRR_SMP_RAPIDO` (padrão; `-DRNRR_SMP_EXATO`, `-DRNRR_DSP_EXATO` ou `-DRNRR_CONFERIR` voltam): cada ciclo só soma (`smp.ciclos`); os três temporizadores andam de uma vez (`Timer::avanca`, o mesmo que N `tick()`) antes de ler $FD-$FF, antes de escrever $F1/$FA-$FC e no fim de cada sincronização; o DSP anda pela diferença de `smp.ciclos` (sem a chamada por ciclo); leituras sem a máscara de ARAM conhecida (o reset marca tudo e, com o DSP rápido, nada desmarca); o opcode de cada endereço conferido pelo `sc_aot_prepare` uma vez e guardado (`aot_op`/`aot_ok`, a volta compara de novo com o byte lido). | SPC700 no PS2 8,7 → 5,3 ms por quadro na corrida; total 50,4 → 47,8 ms. Mesmos CRCs (modo quadro 2400 e exato 7200). |
+
+Revisão (Antigravity + Codex; o Codex não achou nada):
+- **Corrigido:** `Timer::avanca` em conta fechada, sem o laço por passo. Conferido contra `tick()` um a um em 4 milhões de estados aleatórios.
+- **Corrigido:** a restauração de estado zera o atraso do DSP (`dsp_reinicia`).
+- **Descartado:** "o cache do opcode pula conferências". O `sc_aot_prepare` só olha o endereço e o primeiro byte, e o único efeito dele é contar a instrução. O cache guardado pelo byte lido dá o mesmo resultado, até na faixa da IPL ROM.
+- **Descartado:** "72 KB sobram no modo exato". Não muda o resultado.

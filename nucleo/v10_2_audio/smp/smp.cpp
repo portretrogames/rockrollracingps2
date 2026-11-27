@@ -46,6 +46,8 @@ void SMP::reset(){
   timer0.stage1_ticks=timer1.stage1_ticks=timer2.stage1_ticks=0;
   timer0.stage2_ticks=timer1.stage2_ticks=timer2.stage2_ticks=0;
   timer0.stage3_ticks=timer1.stage3_ticks=timer2.stage3_ticks=0;
+  ciclos_timers=ciclos;
+  for(unsigned n=0;n<8192u;n++)aot_ok[n]=0u;
 }
 bool SMP::aram_is_known(uint16 address) const {
   return (aram_known[address>>3u]&(uint8)(1u<<(address&7u)))!=0u;
