@@ -148,6 +148,11 @@ typedef struct JSV10_2Machine {
     JSV10_2StopReason pending_bus_stop;
     uint32_t pending_bus_address;
     uint8_t pending_bus_value;
+    /* PS2 v3b (modo rapido, v10_2_machine.c): ciclos de ROM/WRAM e internos que a
+     * instrucao em andamento ainda deve ao relogio, e quantos ja contou. */
+    uint32_t ps2_devido;
+    uint32_t ps2_limite;   /* quanto ps2_devido pode crescer sem passar por um evento do relogio */
+    uint8_t ps2_acessos, ps2_ciclos_rapidos;
 } JSV10_2Machine;
 
 JSV10_2Region js_v10_2_classify(uint32_t address);

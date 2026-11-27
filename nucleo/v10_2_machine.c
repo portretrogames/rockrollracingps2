@@ -1,4 +1,8 @@
 #include "v10_2_machine.h"
+/* PS2 v3b: modo rapido do 65816 (veja jsv10_2_rapido_*); -DRNRR_EXATO desliga. */
+#if !defined(RNRR_EXATO)&&!defined(RNRR_CONFERIR)
+#define RNRR_RAPIDO 1
+#endif
 #include "perfil.h"
 #include "indice_corpos.h"
 #include "js_v10_2_scpu_dispatch.h"
@@ -454,7 +458,7 @@ static int jsv10_2_interrupt(JSV10_2Machine*m,int nmi,JSV10_2Stop*s){uint8_t dum
  * instrucao; no EE (8 KB de cache de dados) sao ~15 idas a RAM. O jogo repete os
  * mesmos lacos, entao uma tabela de 4096 posicoes (chave -> plano) acerta quase
  * sempre. Os planos sao constantes: o resultado e o mesmo da busca. */
-typedef struct { uint32_t key; const JSV10_2TimingPlan *p; const uint32_t *par; uint16_t modelo; uint8_t tem_corpo; } JSV10_2CachePlano;
+typedef struct { uint32_t key; const JSV10_2TimingPlan *p; const uint32_t *par; uint16_t modelo; uint8_t tem_corpo, rapido, busca[2]; } JSV10_2CachePlano;
 static JSV10_2CachePlano g_cache_plano[4096];
 /* PS2: alem do plano, o cache guarda o corpo gerado (modelo + parametros) achado no
  * indice unico (indice_corpos.c, montado dos blocos da base). Sem isso cada instrucao
@@ -465,9 +469,19 @@ static const JSV10_2CachePlano *jsv10_2_plano(uint32_t key){
     if(c->p&&c->key==key)return c;
     p=js_v10_2_timing_plan(key);
     if(!p)return 0;
-    c->key=key;c->p=p;c->tem_corpo=0;c->par=0;c->modelo=0;
+    c->key=key;c->p=p;c->tem_corpo=0;c->par=0;c->modelo=0;c->rapido=0;
 #ifndef RNRR_SEM_INDICE
     {const uint32_t*par=0;const JSV10_2Corpo*k=jsv10_2_corpo(key,&par);if(k){c->tem_corpo=1;c->modelo=k->modelo;c->par=par;}}
+#endif
+#ifdef RNRR_RAPIDO
+    /* modo rapido: instrucao executavel, com corpo no indice e todos os bytes na ROM */
+    if(c->tem_corpo&&p->executable&&p->length>=1u&&p->length<=4u){
+        unsigned i,ok=1;
+        for(i=0;i<p->length;i++){uint32_t a=(p->address&0xFF0000u)|(uint16_t)((p->address+i)&0xFFFFu);if(js_v10_2_classify(a)!=JSV10_2_REGION_ROM)ok=0;}
+        c->rapido=(uint8_t)ok;
+        /* ciclos da busca dos bytes, com MEMSEL 0 e 1 */
+        for(unsigned ms=0;ms<2u;ms++){unsigned t=0;for(i=0;i<p->length;i++)t+=js_v10_2_access_clocks((p->address&0xFF0000u)|(uint16_t)((p->address+i)&0xFFFFu),(uint8_t)ms);c->busca[ms]=(uint8_t)t;}
+    }
 #endif
     return c;
 }
@@ -483,14 +497,144 @@ static JSExecResult jsv10_2_executa_corpo(JSCPU *cpu,const JSBus *bus,JSStop *st
     if(r==JS_EXEC_NOT_MINE)return js_stop_now(stop,JS_STOP_UNKNOWN_CONTEXT,js_cpu_context_key(cpu),js_cpu_context_key(cpu));
     return r;
 }
+/* ---------------------------------------------------------------------------
+ * PS2 v3b: modo rapido (decisao do usuario, 27/11: nucleo menos exato).
+ * O caminho exato avanca o relogio a cada acesso e a cada ciclo interno, com as
+ * regras de onde cai cada ciclo dentro da instrucao. No modo rapido os acessos a
+ * ROM e WRAM so somam o tempo (ps2_devido) e os ciclos internos sao somados no fim
+ * (esperado - acessos, a mesma conta que o caminho exato confere); o relogio
+ * avanca de uma vez no fim da instrucao ou ANTES de qualquer acesso a registrador
+ * (PPU, APU, DMA, controles...), entao todo acesso com efeito ve o tempo certo
+ * menos os ciclos internos que ainda nao foram somados (no maximo uns 3 ciclos
+ * adiantado). DMA pendente, codigo fora da ROM, parada pendente: caminho exato.
+ * Desligado com -DRNRR_EXATO ou -DRNRR_CONFERIR. */
+/* (RNRR_RAPIDO e definido no topo do arquivo) */
+#ifdef RNRR_RAPIDO
+static int jsv10_2_rapido_livre(const JSV10_2Machine*m){
+    const JSV10_2Scheduler*sc=&m->scheduler;
+    return m->pending_bus_stop==JSV10_2_STOP_NONE&&!sc->dma_pending_mask&&sc->dma_rendezvous_ready==JSV10_2_DMA_NONE;
+}
+/* Paga ao relogio o tempo devido (antes de um acesso com efeito, antes do caminho
+ * exato e quando a divida passaria de um evento). Dentro de ps2_limite nenhum evento
+ * acontece no trecho (jsv10_2_salto), entao saltar a soma de uma vez da o mesmo
+ * estado que avancar instrucao por instrucao; senao vai pelo avanco normal. */
+static void jsv10_2_rapido_paga(JSV10_2Machine*m){
+    uint32_t d=m->ps2_devido;
+    if(!d)return;
+    m->ps2_devido=0;
+    if(d<=m->ps2_limite){jsv10_2_salta(&m->scheduler,d>>1);m->ps2_limite-=d;return;}
+    m->ps2_limite=0;
+    if(!jsv10_2_avanco_direto(&m->scheduler,d))js_v10_2_scheduler_advance_wall(&m->scheduler,d);
+}
+/* Fim de instrucao rapida: a divida fica para as proximas enquanto cabe no limite
+ * (sem evento no meio: NMI, IRQ, linha, desenho e DMA so acontecem no avanco). */
+static void jsv10_2_rapido_fim(JSV10_2Machine*m){
+    if(m->ps2_devido<=m->ps2_limite)return;
+    jsv10_2_rapido_paga(m);
+    m->ps2_limite=jsv10_2_rapido_livre(m)?2u*jsv10_2_salto(&m->scheduler,1u<<20):0u;
+}
+static void jsv10_2_rapido_ponteiro(JSV10_2Machine*m,uint8_t v){
+    JSV10_2ExecTiming*t=&m->timing;
+    if(t->read_count<t->plan->pointer_reads){
+        if(t->pointer_bytes_seen==0u)t->pointer_lo=v;else if(t->pointer_bytes_seen==1u)t->pointer_hi=v;
+        t->pointer_bytes_seen++;
+    }
+    t->read_count++;
+}
+/* WRAM: posicao na WRAM (>= 0); ROM: -1 com a posicao na ROM em *rom; outro: -2.
+ * Mesmas regras de js_v10_2_classify / _wram_offset / _lorom_offset, numa conta so.
+ * Ciclos (js_v10_2_access_clocks): WRAM 8; ROM 6 nos bancos $80+ com MEMSEL, senao 8. */
+static inline int32_t jsv10_2_rapido_onde(uint32_t a,uint32_t*rom){
+    uint8_t bank=(uint8_t)(a>>16);uint16_t off=(uint16_t)a;
+    if((bank&0xFEu)==0x7Eu)return (int32_t)(((uint32_t)(bank&1u)<<16)|off);
+    if(off>=0x8000u){*rom=((uint32_t)(bank&0x1Fu)<<15)|(off&0x7FFFu);return -1;}
+    if(off<=0x1FFFu&&jsv10_2_system_bank(bank))return (int32_t)off;
+    return -2;
+}
+static uint8_t jsv10_2_rapido_read(void*opaque,uint32_t a,int*ok){
+    JSV10_2Machine*m=(JSV10_2Machine*)opaque;uint8_t v=0;uint32_t o=0;int32_t w;
+    a&=0xFFFFFFu;
+    if(jsv10_2_rapido_livre(m)){
+        w=jsv10_2_rapido_onde(a,&o);
+        if(w>=0){v=m->wram[w];m->ps2_devido+=8u;goto rapido;}
+        if(w==-1){v=m->rom[o];m->ps2_devido+=((a&0x800000u)&&m->memsel)?6u:8u;goto rapido;}
+    }
+    /* registrador (ou DMA/parada pendente): paga o tempo e faz o acesso exato */
+    jsv10_2_rapido_paga(m);
+    *ok=js_v10_2_read8(m,a,&v,0);
+    m->ps2_limite=0;   /* o registrador pode ter mudado o que o salto olha */
+    m->ps2_acessos++;
+    jsv10_2_rapido_ponteiro(m,v);
+    return v;
+rapido:
+    m->ps2_acessos++;m->ps2_ciclos_rapidos++;
+    m->open_bus=v;*ok=1;
+    jsv10_2_rapido_ponteiro(m,v);
+    return v;
+}
+static void jsv10_2_rapido_write(void*opaque,uint32_t a,uint8_t v,int*ok){
+    JSV10_2Machine*m=(JSV10_2Machine*)opaque;uint32_t o=0;int32_t w;
+    a&=0xFFFFFFu;
+    if(jsv10_2_rapido_livre(m)&&(w=jsv10_2_rapido_onde(a,&o))>=0){
+        m->wram[w]=v;m->open_bus=v;*ok=1;
+        m->ps2_devido+=8u;
+        m->ps2_acessos++;m->ps2_ciclos_rapidos++;
+        m->timing.write_count++;
+        return;
+    }
+    jsv10_2_rapido_paga(m);
+    *ok=js_v10_2_write8(m,a,v,0);
+    m->ps2_limite=0;
+    m->ps2_acessos++;
+    m->timing.write_count++;
+}
+#endif
+
 static JSExecResult jsv10_2_step_interno(JSV10_2Machine*m,JSV10_2Stop*s);
 JSExecResult js_v10_2_step(JSV10_2Machine*m,JSV10_2Stop*s){JSExecResult r;PERFIL_INICIO(tpa);r=jsv10_2_step_interno(m,s);PERFIL_FIM(PERFIL_PASSO,tpa);return r;}
-static JSExecResult jsv10_2_step_interno(JSV10_2Machine*m,JSV10_2Stop*s){const JSV10_2TimingPlan*p;const JSV10_2CachePlano*cp;JSBus bus;JSStop v05;JSExecResult r;uint32_t key;uint64_t cycles;unsigned expected;if(!m)return JS_EXEC_STOP;js_v10_2_stop_clear(s);if(jsv10_2_report_pending(m,s))return JS_EXEC_STOP;if(m->scheduler.cpu_stop!=JSV10_2_CPU_RUNNING){js_v10_2_halted_quantum(m);return jsv10_2_report_pending(m,s)?JS_EXEC_STOP:JS_EXEC_OK;}
+static JSExecResult jsv10_2_step_interno(JSV10_2Machine*m,JSV10_2Stop*s){const JSV10_2TimingPlan*p;const JSV10_2CachePlano*cp;JSBus bus;JSStop v05;JSExecResult r;uint32_t key;uint64_t cycles;unsigned expected;if(!m)return JS_EXEC_STOP;js_v10_2_stop_clear(s);if(jsv10_2_report_pending(m,s))return JS_EXEC_STOP;
+#ifdef RNRR_RAPIDO
+ /* parada, interrupcao: o relogio tem de estar em dia (o caminho rapido paga no fim) */
+ if(m->ps2_devido&&(m->scheduler.cpu_stop!=JSV10_2_CPU_RUNNING||m->scheduler.nmi_pending||m->scheduler.nmi_signal||(m->scheduler.irq_source&&!(m->cpu.p&JS_P_I)))){jsv10_2_rapido_paga(m);m->ps2_limite=0;}
+#endif
+ if(m->scheduler.cpu_stop!=JSV10_2_CPU_RUNNING){js_v10_2_halted_quantum(m);return jsv10_2_report_pending(m,s)?JS_EXEC_STOP:JS_EXEC_OK;}
  /* Interrupt ownership is scheduler-side and cannot promote a new context. */
  if(m->scheduler.nmi_pending||m->scheduler.nmi_signal){m->scheduler.nmi_pending=m->scheduler.nmi_signal=0u;if(!jsv10_2_interrupt(m,1,s))return JS_EXEC_STOP;return JS_EXEC_OK;}
  if(m->scheduler.irq_source&&!(m->cpu.p&JS_P_I)){if(!jsv10_2_interrupt(m,0,s))return JS_EXEC_STOP;return JS_EXEC_OK;}
  key=js_cpu_context_key(&m->cpu);{PERFIL_INICIO(tp);cp=jsv10_2_plano(key);p=cp?cp->p:0;PERFIL_FIM(PERFIL_PLANO,tp);}if(!p){jsv10_2_fail(m,s,JSV10_2_STOP_UNKNOWN_CONTEXT,((uint32_t)m->cpu.pbr<<16)|m->cpu.pc,0);return JS_EXEC_STOP;}
  if(!p->executable){JSV10_2StopReason q=(p->opcode==0xFCu)?JSV10_2_STOP_UNPROVED_DYNAMIC_TARGET:JSV10_2_STOP_UNPROVED_RETURN;jsv10_2_fail(m,s,q,p->address,0);return JS_EXEC_STOP;}
+ #ifdef RNRR_RAPIDO
+ /* Varias instrucoes rapidas seguidas sem voltar a quem chamou: para no quadro
+    pronto, em interrupcao, parada, instrucao que nao e rapida ou a cada 256. */
+ for(unsigned seguidas=0;cp->rapido&&jsv10_2_rapido_livre(m);){
+  JSV10_2ExecTiming*t=&m->timing;unsigned n=p->length,i,esperado,fora;JSBus rb;uint32_t pc=0;
+  t->plan=p;t->before=m->cpu;t->read_count=t->write_count=0;t->pointer_bytes_seen=0;
+  m->ps2_acessos=0;m->ps2_ciclos_rapidos=0;
+  /* bytes da instrucao: da ROM, que nao muda (o plano foi tirado dela) */
+  pc=cp->busca[m->memsel?1:0];(void)i;
+  m->ps2_devido+=pc;m->ps2_acessos=(uint8_t)n;m->ps2_ciclos_rapidos=(uint8_t)n;m->open_bus=p->bytes[n-1u];
+  rb.opaque=m;rb.read8=jsv10_2_rapido_read;rb.write8=jsv10_2_rapido_write;js_stop_clear(&v05);
+  {PERFIL_INICIO(tc);r=jsv10_2_executa_corpo(&m->cpu,&rb,&v05,cp);PERFIL_FIM(PERFIL_CORPO,tc);}
+  if(r==JS_EXEC_STOP){jsv10_2_rapido_paga(m);if(s)s->v05=v05;if(v05.reason==JS_STOP_BUS_UNAVAILABLE&&m->pending_bus_stop!=JSV10_2_STOP_NONE){jsv10_2_report_pending(m,s);return r;}if(s){s->reason=JSV10_2_STOP_V05;s->source_key=v05.source_key;s->observed_key=v05.observed_key;s->address=v05.address;s->value=v05.value;}return r;}
+  esperado=p->cycle_min;
+  if((p->rule_flags&JSV10_2_RULE_DYN_DIRECT_LOW_PRE_IDLE)&&(t->before.d&0xFFu))esperado++;
+  if((p->rule_flags&JSV10_2_RULE_DYN_INDEX_PRE_DATA_IDLE)&&jsv10_2_index_cross(t))esperado++;
+  if((p->rule_flags&JSV10_2_RULE_DYN_BRANCH_TAKEN_POST_IDLE)&&jsv10_2_branch_taken(t)){int8_t d=(int8_t)p->bytes[1];uint16_t seq=(uint16_t)(t->before.pc+p->length),target=(uint16_t)(seq+d);esperado++;if((p->rule_flags&JSV10_2_RULE_DYN_BRANCH_PAGE_POST_IDLE)&&t->before.e&&((seq&0xFF00u)!=(target&0xFF00u)))esperado++;}
+  /* ciclos internos: o que falta para o total que o plano diz */
+  fora=esperado>m->ps2_acessos?esperado-m->ps2_acessos:0u;
+  if(jsv10_2_rapido_livre(m)){m->ps2_devido+=6u*fora;m->ps2_ciclos_rapidos=(uint8_t)(m->ps2_ciclos_rapidos+fora);fora=0;}
+  m->scheduler.cpu_cycle_count+=m->ps2_ciclos_rapidos;
+  if(fora){jsv10_2_rapido_paga(m);m->ps2_limite=0;jsv10_2_idle_n(m,fora);}   /* DMA ficou pendente: ciclos internos exatos */
+  else jsv10_2_rapido_fim(m);   /* DMA ficou pendente: ciclos internos exatos (a DMA comeca neles) */
+  if(r!=JS_EXEC_OK)return r;
+  if(jsv10_2_report_pending(m,s))return JS_EXEC_STOP;
+  if(++seguidas>=256u||m->frame_ready||m->scheduler.cpu_stop!=JSV10_2_CPU_RUNNING||m->scheduler.nmi_pending||
+     m->scheduler.nmi_signal||(m->scheduler.irq_source&&!(m->cpu.p&JS_P_I)))return JS_EXEC_OK;
+  key=js_cpu_context_key(&m->cpu);cp=jsv10_2_plano(key);p=cp?cp->p:0;
+  if(!p||!p->executable)return JS_EXEC_OK;   /* o proximo passo acusa pelo caminho normal */
+ }
+ jsv10_2_rapido_paga(m);m->ps2_limite=0;   /* caminho exato: relogio em dia */
+ #endif
  memset(&m->timing,0,sizeof(m->timing));m->timing.plan=p;m->timing.before=m->cpu;m->timing.start_cpu_cycles=m->scheduler.cpu_cycle_count;
  {int ok_pf;PERFIL_INICIO(tf);ok_pf=jsv10_2_prefetch(m,p,s);PERFIL_FIM(PERFIL_PREFETCH,tf);if(!ok_pf)return JS_EXEC_STOP;}
  jsv10_2_pre_body_fixed(m,p);if(jsv10_2_report_pending(m,s))return JS_EXEC_STOP;bus.opaque=m;bus.read8=jsv10_2_v05_read;bus.write8=jsv10_2_v05_write;js_stop_clear(&v05);{PERFIL_INICIO(tc);r=cp->tem_corpo?jsv10_2_executa_corpo(&m->cpu,&bus,&v05,cp):js_v10_2_scpu_step(&m->cpu,&bus,&v05);PERFIL_FIM(PERFIL_CORPO,tc);}if(r==JS_EXEC_STOP){if(s)s->v05=v05;if(v05.reason==JS_STOP_BUS_UNAVAILABLE&&m->pending_bus_stop!=JSV10_2_STOP_NONE){jsv10_2_report_pending(m,s);return r;}if(s){s->reason=JSV10_2_STOP_V05;s->source_key=v05.source_key;s->observed_key=v05.observed_key;s->address=v05.address;s->value=v05.value;}return r;}jsv10_2_post_body(m,p);

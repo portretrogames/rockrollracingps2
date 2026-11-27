@@ -263,7 +263,7 @@ int main(int argc, char **argv) {
     double ms = qm ? nucleo * 1000.0 / qm : 0.0;
     printf("quadros %u (medidos %u, desde o %u): nucleo %.3f ms por quadro (pior %.3f ms), %.2fx o tempo real; total com CRC/PPM %.1f s\n",
            q, qm, medir_desde, ms, pior * 1000.0, nucleo > 0.0 ? (qm / 60.0988) / nucleo : 0.0, total);
-    printf("instrucoes %llu (%.0f por quadro)\n", (unsigned long long)passos,
+    printf("passos %llu (%.0f por quadro; no modo rapido um passo faz varias instrucoes)\n", (unsigned long long)passos,
            q ? (double)passos / q : 0.0);
     printf("som: %llu amostras (%.1f por quadro) crc %08X\n", (unsigned long long)g_amostras,
            q ? (double)g_amostras / q : 0.0, (unsigned)~g_crc_som);
