@@ -121,6 +121,8 @@ void js_dsp_v10_33_power_on(js_dsp_v10_33 *dsp, uint8_t *aram, uint8_t *aram_kno
 js_stop_reason js_dsp_v10_33_write_register(js_dsp_v10_33 *dsp, uint8_t reg, uint8_t value);
 js_stop_reason js_dsp_v10_33_read_register(js_dsp_v10_33 *dsp, uint8_t reg, uint8_t *value);
 js_stop_reason js_dsp_v10_33_step_phase(js_dsp_v10_33 *dsp);
+/* PS2 v3c: 32 fases (uma amostra) a partir da fase 0. */
+js_stop_reason js_dsp_v10_33_step_32(js_dsp_v10_33 *dsp);
 js_stop_reason js_dsp_v10_33_step_smp_cycles(js_dsp_v10_33 *dsp, uint32_t cycles);
 js_stop_reason js_dsp_v10_33_step_sample(js_dsp_v10_33 *dsp);
 int js_dsp_v10_33_register_known(const js_dsp_v10_33 *dsp, uint8_t reg);

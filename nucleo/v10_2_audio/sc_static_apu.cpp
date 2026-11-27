@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 namespace SC_STATIC_SNES { CPU cpu; }
+static void dsp_em_dia();  /* PS2 v3c, mais abaixo */
 namespace {
 constexpr size_t kScratchSamples=16384u;
 constexpr uint64_t kFnvOffset=UINT64_C(1469598103934665603);
@@ -138,6 +139,7 @@ int sync_impl(uint64_t master,char *error,size_t cap){
     unsigned chunk=(delta>131072u)?131072u:(unsigned)delta;
     SC_STATIC_SNES::smp.clock-=(int32)chunk;
     SC_STATIC_SNES::smp.enter();
+    dsp_em_dia();
     if(SC_STATIC_SNES::smp.sc_aot_failed_value)return fail_message(error,cap);
     if(g_sdsp_static_failed)return fail_dsp_message(error,cap);
     drain_samples();g_cycles+=chunk;delta-=chunk;
@@ -174,8 +176,39 @@ extern "C" int sc_static_apu_trace_aram_write_event(uint16_t address,uint8_t val
 }
 extern "C" void sc_static_apu_trace_dsp_write_event(uint8_t address,uint8_t value){if(g_trace.dsp_write)g_trace.dsp_write(g_trace.context,g_current_instruction_pc,address,value);}
 extern "C" void sc_static_apu_trace_port_event(uint8_t direction,uint8_t port,uint8_t value){if(g_trace.port)g_trace.port(g_trace.context,g_current_instruction_pc,direction,port,value);}
+#if !defined(RNRR_CONFERIR)&&!defined(RNRR_DSP_EXATO)
+/* PS2 v3c: DSP atrasado. O SPC700 chama o avanco do DSP a cada ciclo; aqui so soma e o
+ * DSP anda de uma vez quando alguem precisa dele: antes de o SPC700 ler ou escrever um
+ * registrador do DSP ($F3) e no fim de cada sincronizacao (antes de tirar as amostras).
+ * Leituras e escritas da ARAM pelo SPC700 no meio do trecho podem ficar fora de ordem
+ * com as do DSP (amostras BRR e eco): menos exato, decisao do usuario (v3). Para voltar
+ * ao DSP ciclo a ciclo: -DRNRR_DSP_EXATO. */
+#define RNRR_DSP_ATRASADO 1
+static uint32_t g_dsp_pendente;
+static void dsp_em_dia(){
+  uint32_t n=g_dsp_pendente;
+  if(!n||g_sdsp_static_failed)return;
+  g_dsp_pendente=0;
+  PERFIL_INICIO(perfil_d0);
+  uint32_t feitos=0;
+  while(feitos<n){
+    js_stop_reason r;
+    if(g_dsp.phase==0u&&n-feitos>=32u){r=js_dsp_v10_33_step_32(&g_dsp);if(r==JS_STOP_NONE)feitos+=32u;}
+    else{r=js_dsp_v10_33_step_phase(&g_dsp);if(r==JS_STOP_NONE)feitos++;}
+    if(r!=JS_STOP_NONE){g_sdsp_static_failed=1u;g_sdsp_fail_reason=(uint32_t)r;g_sdsp_fail_phase=js_dsp_v10_33_phase(&g_dsp);break;}
+  }
+  g_sdsp_primitive_steps+=feitos;
+  PERFIL_FIM(PERFIL_SOM_DSP,perfil_d0);
+}
+#else
+static void dsp_em_dia(){}
+#endif
 extern "C" void sc_static_sdsp_advance(uint32_t cycles){
   if(g_sdsp_static_failed||cycles==0u)return;
+#ifdef RNRR_DSP_ATRASADO
+  g_dsp_pendente+=cycles;
+  return;
+#endif
 #ifndef RNRR_CONFERIR
   /* PS2 (v2): caminho curto, chamado a cada ciclo do SPC700 (~17 mil por quadro): passo
    * direto do DSP, sem js_dsp_v10_33_phase/step_smp_cycles no meio e sem o contador de
@@ -214,10 +247,12 @@ extern "C" void sc_static_sdsp_advance(uint32_t cycles){
   if(result!=JS_STOP_NONE){g_sdsp_static_failed=1u;g_sdsp_fail_reason=(uint32_t)result;g_sdsp_fail_phase=js_dsp_v10_33_phase(&g_dsp);}
 }
 extern "C" uint8_t sc_static_sdsp_read(uint8_t address){
+  dsp_em_dia();
   uint8_t value=0u;const js_stop_reason result=js_dsp_v10_33_read_register(&g_dsp,address,&value);
   if(result!=JS_STOP_NONE){g_sdsp_static_failed=1u;g_sdsp_fail_reason=(uint32_t)result;g_sdsp_fail_phase=js_dsp_v10_33_phase(&g_dsp);}return value;
 }
 extern "C" void sc_static_sdsp_write(uint8_t address,uint8_t value){
+  dsp_em_dia();
   const js_stop_reason result=js_dsp_v10_33_write_register(&g_dsp,address,value);
   if(result!=JS_STOP_NONE){g_sdsp_static_failed=1u;g_sdsp_fail_reason=(uint32_t)result;g_sdsp_fail_phase=js_dsp_v10_33_phase(&g_dsp);}
 }

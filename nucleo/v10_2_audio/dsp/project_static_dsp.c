@@ -462,6 +462,81 @@ js_stop_reason js_dsp_v10_33_step_phase(js_dsp_v10_33 *d) {
     if(s!=JS_STOP_NONE){d->last_stop=s;return s;}
     d->phase=(uint8_t)((p+1u)&31u);d->phase_steps++;if(d->phase==0u)d->sample_steps++;return JS_STOP_NONE;
 }
+/* PS2 v3c: as 32 fases de uma amostra em sequencia (o mesmo que 32 chamadas de
+ * js_dsp_v10_33_step_phase a partir da fase 0, sem o switch e as checagens de cada
+ * fase). Copiado do switch acima (uma vez, por script; conferido pelo CRC do som:
+ * se mudar o switch, mude aqui). Numa parada, a fase fica na que parou, como no original. */
+js_stop_reason js_dsp_v10_33_step_32(js_dsp_v10_33 *d) {
+    js_stop_reason s=JS_STOP_NONE;
+    if(!d) return JS_STOP_V10_33_DSP_INVALID_ARGUMENT;
+    if(d->last_stop!=JS_STOP_NONE) return d->last_stop;
+    if(d->phase!=0u) return JS_STOP_V10_33_DSP_PHASE_INVARIANT;
+    /* fase 0 */ { voice_step5(d,0);voice_step2(d,1); }
+    if(s!=JS_STOP_NONE){d->phase=0u;d->last_stop=s;return s;}
+    /* fase 1 */ { voice_step6(d);s=voice_step3(d,1); }
+    if(s!=JS_STOP_NONE){d->phase=1u;d->last_stop=s;return s;}
+    /* fase 2 */ { voice_step7(d,0);if((s=voice_step4(d,1))==JS_STOP_NONE)voice_step1(d,3); }
+    if(s!=JS_STOP_NONE){d->phase=2u;d->last_stop=s;return s;}
+    /* fase 3 */ { voice_step8(d,0);voice_step5(d,1);voice_step2(d,2); }
+    if(s!=JS_STOP_NONE){d->phase=3u;d->last_stop=s;return s;}
+    /* fase 4 */ { voice_step9(d,0);voice_step6(d);s=voice_step3(d,2); }
+    if(s!=JS_STOP_NONE){d->phase=4u;d->last_stop=s;return s;}
+    /* fase 5 */ { voice_step7(d,1);if((s=voice_step4(d,2))==JS_STOP_NONE)voice_step1(d,4); }
+    if(s!=JS_STOP_NONE){d->phase=5u;d->last_stop=s;return s;}
+    /* fase 6 */ { voice_step8(d,1);voice_step5(d,2);voice_step2(d,3); }
+    if(s!=JS_STOP_NONE){d->phase=6u;d->last_stop=s;return s;}
+    /* fase 7 */ { voice_step9(d,1);voice_step6(d);s=voice_step3(d,3); }
+    if(s!=JS_STOP_NONE){d->phase=7u;d->last_stop=s;return s;}
+    /* fase 8 */ { voice_step7(d,2);if((s=voice_step4(d,3))==JS_STOP_NONE)voice_step1(d,5); }
+    if(s!=JS_STOP_NONE){d->phase=8u;d->last_stop=s;return s;}
+    /* fase 9 */ { voice_step8(d,2);voice_step5(d,3);voice_step2(d,4); }
+    if(s!=JS_STOP_NONE){d->phase=9u;d->last_stop=s;return s;}
+    /* fase 10 */ { voice_step9(d,2);voice_step6(d);s=voice_step3(d,4); }
+    if(s!=JS_STOP_NONE){d->phase=10u;d->last_stop=s;return s;}
+    /* fase 11 */ { voice_step7(d,3);if((s=voice_step4(d,4))==JS_STOP_NONE)voice_step1(d,6); }
+    if(s!=JS_STOP_NONE){d->phase=11u;d->last_stop=s;return s;}
+    /* fase 12 */ { voice_step8(d,3);voice_step5(d,4);voice_step2(d,5); }
+    if(s!=JS_STOP_NONE){d->phase=12u;d->last_stop=s;return s;}
+    /* fase 13 */ { voice_step9(d,3);voice_step6(d);s=voice_step3(d,5); }
+    if(s!=JS_STOP_NONE){d->phase=13u;d->last_stop=s;return s;}
+    /* fase 14 */ { voice_step7(d,4);if((s=voice_step4(d,5))==JS_STOP_NONE)voice_step1(d,7); }
+    if(s!=JS_STOP_NONE){d->phase=14u;d->last_stop=s;return s;}
+    /* fase 15 */ { voice_step8(d,4);voice_step5(d,5);voice_step2(d,6); }
+    if(s!=JS_STOP_NONE){d->phase=15u;d->last_stop=s;return s;}
+    /* fase 16 */ { voice_step9(d,4);voice_step6(d);s=voice_step3(d,6); }
+    if(s!=JS_STOP_NONE){d->phase=16u;d->last_stop=s;return s;}
+    /* fase 17 */ { voice_step1(d,0);voice_step7(d,5);s=voice_step4(d,6); }
+    if(s!=JS_STOP_NONE){d->phase=17u;d->last_stop=s;return s;}
+    /* fase 18 */ { voice_step8(d,5);voice_step5(d,6);voice_step2(d,7); }
+    if(s!=JS_STOP_NONE){d->phase=18u;d->last_stop=s;return s;}
+    /* fase 19 */ { voice_step9(d,5);voice_step6(d);s=voice_step3(d,7); }
+    if(s!=JS_STOP_NONE){d->phase=19u;d->last_stop=s;return s;}
+    /* fase 20 */ { voice_step1(d,1);voice_step7(d,6);s=voice_step4(d,7); }
+    if(s!=JS_STOP_NONE){d->phase=20u;d->last_stop=s;return s;}
+    /* fase 21 */ { voice_step8(d,6);voice_step5(d,7);voice_step2(d,0); }
+    if(s!=JS_STOP_NONE){d->phase=21u;d->last_stop=s;return s;}
+    /* fase 22 */ { voice_step3a(d,0);voice_step9(d,6);voice_step6(d);echo_step22(d); }
+    if(s!=JS_STOP_NONE){d->phase=22u;d->last_stop=s;return s;}
+    /* fase 23 */ { voice_step7(d,7);echo_step23(d); }
+    if(s!=JS_STOP_NONE){d->phase=23u;d->last_stop=s;return s;}
+    /* fase 24 */ { voice_step8(d,7);echo_step24(d); }
+    if(s!=JS_STOP_NONE){d->phase=24u;d->last_stop=s;return s;}
+    /* fase 25 */ { voice_step3b(d,0);voice_step9(d,7);echo_step25(d); }
+    if(s!=JS_STOP_NONE){d->phase=25u;d->last_stop=s;return s;}
+    /* fase 26 */ { s=echo_step26(d); }
+    if(s!=JS_STOP_NONE){d->phase=26u;d->last_stop=s;return s;}
+    /* fase 27 */ { d->pmon_latch=(uint8_t)(reg_read(d,0x2du)&0xfeu);s=echo_step27(d); }
+    if(s!=JS_STOP_NONE){d->phase=27u;d->last_stop=s;return s;}
+    /* fase 28 */ { d->dir_latch=reg_read(d,0x5du);d->noise_on_latch=reg_read(d,0x3du);d->echo_on_latch=reg_read(d,0x4du);echo_step28(d); }
+    if(s!=JS_STOP_NONE){d->phase=28u;d->last_stop=s;return s;}
+    /* fase 29 */ { d->every_other_sample^=1u;if(d->every_other_sample)d->new_key_on&=(uint8_t)~d->key_on;s=echo_step29(d); }
+    if(s!=JS_STOP_NONE){d->phase=29u;d->last_stop=s;return s;}
+    /* fase 30 */ { if(d->every_other_sample){d->key_on=d->new_key_on;d->key_off=reg_read(d,0x5cu);}update_counter(d);if(check_counter(d,reg_read(d,0x6cu)&0x1fu)){uint16_t n=(uint16_t)(((d->noise_lfsr<<14u)^(d->noise_lfsr<<13u))&0x4000u);d->noise_lfsr=(uint16_t)(n^(d->noise_lfsr>>1u));}s=voice_step3c(d,0);if(s==JS_STOP_NONE)s=echo_step30(d); }
+    if(s!=JS_STOP_NONE){d->phase=30u;d->last_stop=s;return s;}
+    /* fase 31 */ { s=voice_step4(d,0);if(s==JS_STOP_NONE)voice_step1(d,2); }
+    if(s!=JS_STOP_NONE){d->phase=31u;d->last_stop=s;return s;}
+    d->phase=0u;d->phase_steps+=32u;d->sample_steps++;return JS_STOP_NONE;
+}
 js_stop_reason js_dsp_v10_33_step_smp_cycles(js_dsp_v10_33 *d,uint32_t cycles){uint32_t i;if(!d)return JS_STOP_V10_33_DSP_INVALID_ARGUMENT;for(i=0;i<cycles;i++){js_stop_reason s=js_dsp_v10_33_step_phase(d);if(s!=JS_STOP_NONE)return s;}return JS_STOP_NONE;}
 js_stop_reason js_dsp_v10_33_step_sample(js_dsp_v10_33 *d){uint8_t start;uint32_t n=0;if(!d)return JS_STOP_V10_33_DSP_INVALID_ARGUMENT;start=d->phase;do{js_stop_reason s=js_dsp_v10_33_step_phase(d);if(s!=JS_STOP_NONE)return s;n++;}while(d->phase!=start&&n<=32u);return n==32u?JS_STOP_NONE:JS_STOP_V10_33_DSP_PHASE_INVARIANT;}
 size_t js_dsp_v10_33_pcm_available(const js_dsp_v10_33 *d){return d?d->pcm_count:0u;}
