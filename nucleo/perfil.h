@@ -10,7 +10,9 @@
 extern "C" {
 #endif
 
-enum { PERFIL_DESENHO = 0, PERFIL_SOM, PERFIL_SOM_DSP, PERFIL_PLANO, PERFIL_CORPO, PERFIL_RELOGIO, PERFIL_PASSO, PERFIL_PREFETCH, PERFIL_PARTES };
+enum { PERFIL_DESENHO = 0, PERFIL_SOM, PERFIL_SOM_DSP, PERFIL_PLANO, PERFIL_CORPO, PERFIL_RELOGIO, PERFIL_PASSO, PERFIL_PREFETCH,
+       /* modo quadro (v3o): tempo dos lacos em C e quanto do som rodou dentro de cada parte */
+       PERFIL_ROTINAS_C, PERFIL_SOM_CORPO, PERFIL_SOM_EVENTOS, PERFIL_SOM_ROTINAS, PERFIL_PARTES };
 extern uint64_t g_perfil[PERFIL_PARTES];   /* ciclos (EE) ou ns (PC) */
 extern uint64_t g_perfil_vezes[PERFIL_PARTES];
 

@@ -324,9 +324,8 @@ static int q_interrupcao(JSV10_2Machine *m, int nmi) {
 
 /* a mesma chave do js_cpu_context_key, em linha (uma vez por instrucao) */
 static inline uint32_t q_chave(const JSCPU *c) {
-    unsigned e = c->e ? 1u : 0u;
-    return ((((uint32_t)c->pbr << 16) | c->pc) << 3) | (e << 2) |
-           ((e || (c->p & JS_P_M)) ? 2u : 0u) | ((e || (c->p & JS_P_X)) ? 1u : 0u);
+    /* v3o: E1 = 7 (E, M e X); E0 = M no bit 1 e X no bit 0, que sao os bits 5 e 4 do P */
+    return ((((uint32_t)c->pbr << 16) | c->pc) << 3) | (c->e ? 7u : (((unsigned)c->p >> 4) & 3u));
 }
 
 /* -------------------------------------------------------------------- eventos --- */
@@ -441,7 +440,7 @@ return 1;
  * NMI ainda nao liberou e a fila de comandos de som esta vazia ($1A5C == $1A5E), nada
  * muda ate o proximo evento: pula para ele. */
 static int q_espera(JSV10_2Machine *m) {
-    return m->cpu.pbr == 0x80u && m->cpu.pc == 0xBD06u && m->wram[0x0355] != 2u &&
+    return m->cpu.pc == 0xBD06u && m->cpu.pbr == 0x80u && m->wram[0x0355] != 2u &&
            m->wram[0x1A5C] == m->wram[0x1A5E] && m->wram[0x1A5D] == m->wram[0x1A5F];
 }
 
@@ -476,14 +475,18 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
             unsigned ciclos[2];
             JSExecResult r;
             JSCPU *cpu = &m->cpu;
-            if (Q.nmi_pendente) {
-                Q.nmi_pendente = 0;
-                if (!q_interrupcao(m, 1)) goto parou;
-                continue;
-            }
-            if (Q.irq_linha && !(cpu->p & JS_P_I)) {
-                if (!q_interrupcao(m, 0)) goto parou;
-                continue;   /* a linha de IRQ fica de pe ate o tratador ler $4211 (ou $4200 desligar) */
+            /* v3o: um teste so enquanto nao ha interrupcao pendente (os dois so mudam nos
+             * eventos e nas escritas de I/O); a ordem e a de antes: NMI, depois IRQ */
+            if (Q.nmi_pendente | Q.irq_linha) {
+                if (Q.nmi_pendente) {
+                    Q.nmi_pendente = 0;
+                    if (!q_interrupcao(m, 1)) goto parou;
+                    continue;
+                }
+                if (!(cpu->p & JS_P_I)) {
+                    if (!q_interrupcao(m, 0)) goto parou;
+                    continue;   /* a linha de IRQ fica de pe ate o tratador ler $4211 (ou $4200 desligar) */
+                }
             }
             if (q_espera(m)) { Q.vclock = evento; Q.info.saltos_espera++; break; }
 #ifdef RNRR_CONFERIR
@@ -494,7 +497,19 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
             q_confere_sai(m, cpu);
             q_confere_entra(m, cpu, evento);
 #else
-            if (q_rotina_c(m, cpu, evento)) continue;
+            {
+                int feito;
+                PERFIL_INICIO(trc);
+#ifdef RNRR_PERFIL
+                const uint64_t som0 = g_perfil[PERFIL_SOM];
+#endif
+                feito = q_rotina_c(m, cpu, evento);
+                PERFIL_FIM(PERFIL_ROTINAS_C, trc);
+#ifdef RNRR_PERFIL
+                g_perfil[PERFIL_SOM_ROTINAS] += g_perfil[PERFIL_SOM] - som0;
+#endif
+                if (feito) continue;
+            }
 #endif
 #endif
             {
@@ -514,7 +529,17 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
 #ifdef RNRR_PERFIL_PC
             { extern uint32_t *g_perfil_pc; if (g_perfil_pc) g_perfil_pc[((uint32_t)cpu->pbr << 16) | cpu->pc]++; }
 #endif
-            { PERFIL_INICIO(tco); r = js_v10_2_compact_execute(cpu, &bus, &v05, modelo, par); PERFIL_FIM(PERFIL_CORPO, tco); }
+            {
+                PERFIL_INICIO(tco);
+#ifdef RNRR_PERFIL
+                const uint64_t som0 = g_perfil[PERFIL_SOM];
+#endif
+                r = js_v10_2_compact_execute(cpu, &bus, &v05, modelo, par);
+                PERFIL_FIM(PERFIL_CORPO, tco);
+#ifdef RNRR_PERFIL
+                g_perfil[PERFIL_SOM_CORPO] += g_perfil[PERFIL_SOM] - som0;
+#endif
+            }
             if (r != JS_EXEC_OK) {
                 if (s) { s->v05 = v05; s->reason = JSV10_2_STOP_V05; s->source_key = v05.source_key; s->observed_key = v05.observed_key; s->address = v05.address; s->value = v05.value; }
                 q_sai_execucao();
@@ -524,7 +549,14 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
             Q.info.instrucoes++;
             if (Q.reagenda) { Q.reagenda = 0; break; }   /* IRQ reprogramada: novo prazo */
         }
-        { int pr; PERFIL_INICIO(tev); pr = q_eventos(); PERFIL_FIM(PERFIL_RELOGIO, tev);
+        { int pr; PERFIL_INICIO(tev);
+#ifdef RNRR_PERFIL
+          const uint64_t som0 = g_perfil[PERFIL_SOM];
+#endif
+          pr = q_eventos(); PERFIL_FIM(PERFIL_RELOGIO, tev);
+#ifdef RNRR_PERFIL
+          g_perfil[PERFIL_SOM_EVENTOS] += g_perfil[PERFIL_SOM] - som0;
+#endif
           if (pr) { q_sai_execucao(); return 1; } }
     }
 parou:

@@ -167,3 +167,12 @@ Revisão (Antigravity + Codex):
   - `mark_aram_known` na escrita de $0344: o `op_write` do SPC700 rápido também não chama;
   - liberar as tabelas no fim: a máquina vive o programa inteiro (4 bancos, 1 MB no PS2);
   - `calloc` dentro do quadro: uma vez por banco, nos primeiros quadros.
+
+## Laço do quadro por bloco e perfil das partes (v3o, 27/11/2026)
+
+| Arquivo | Mudança | Por que / resultado |
+|---|---|---|
+| `quadro.c`, `quadro_rotinas.inc` | Um teste só (`nmi_pendente \| irq_linha`) enquanto não há interrupção pendente, na mesma ordem de antes; chave do contexto sem desvios (bits 5 e 4 do P); PC primeiro na espera do quadro e nos laços em C. | Console (A/B, mesmas opções): 16,56 para 16,49 ms, dentro do ruído. O custo do laço não está nesses testes. |
+| `perfil.h`, `quadro.c`, `testes/bench_pc.c` | Com `RNRR_PERFIL`: tempo dos laços em C e quanto do som roda dentro dos corpos, dos eventos e dos laços em C. | Console: som 7,47 ms, quase todo no VBlank (5,84 ms dentro dos eventos; os eventos sem o som são 0,28 ms). Corpos do 65816 sem o som: 5,34 ms (~256 ciclos do EE por instrução do SNES). |
+
+CRCs iguais (2400 e 7200, `RNRR_CONFERIR`); laços em C conferidos: 18.494 iguais.

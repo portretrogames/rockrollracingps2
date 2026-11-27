@@ -63,7 +63,7 @@ núcleo e a regra do CRC: `nucleo/ORIGEM.md`. Não existe `CHECKLISTS.md` neste 
    **Decisão:** os arquivos nossos (`testes/`, `ps2/`, scripts) são zlib, igual à base, e o port é
    gratuito (exigência do Snes9x/byuu). Antes da primeira release: criar `LICENSE` (zlib) e
    `THIRD-PARTY-NOTICES.txt` (base + `SNES9X-LICENSE.txt`) no pacote e no repositório.
-4. **Português** nas respostas, nos comentários e nas mensagens de commit.
+4. **Português do Brasil** em tudo: respostas, resumos, tabelas, relatórios, mensagens no meio do trabalho, comentários e mensagens de commit. Nunca em inglês, mesmo depois de ler material em inglês.
 5. **Tipos no EE:** `long` e ponteiros têm 64 bits no EE; em structs que espelham dados do
    SNES/da base use `int32_t`/`uint32_t`/`int16_t`.
 6. **O PCSX2 perdoa o que o console não perdoa:** acesso desalinhado, endereço fora da RAM,

@@ -415,7 +415,8 @@ int main(int argc, char **argv) {
          * pela instrucao; o relogio inclui o desenho e o som que acontecem nele. */
         static const char *nome[PERFIL_PARTES] = {"desenho", "som", "som DSP", "busca do plano",
                                                   "corpo da instrucao", "relogio", "passo inteiro",
-                                                  "busca dos bytes"};
+                                                  "busca dos bytes", "lacos em C", "som no corpo",
+                                                  "som nos eventos", "som nos lacos em C"};
         for (int k = 0; k < PERFIL_PARTES; k++)
             printf("perfil %-20s %8.2f ms por quadro, %8.0f chamadas por quadro\n", nome[k],
                    g_perfil[k] / por_ms / nq, g_perfil_vezes[k] / nq);

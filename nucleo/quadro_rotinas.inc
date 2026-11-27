@@ -165,6 +165,10 @@ static int q_laco_espera(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento, unsigne
 /* Tenta um laco em C no PC atual. 1 = rodou (pelo menos uma volta). */
 static inline int q_rotina_c(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento) {
     uint16_t pc = cpu->pc;
+    switch (pc) {   /* v3o: o PC primeiro (quase nunca e um destes) */
+    case 0xFC6Fu: case 0xFC9Eu: case 0x9DB5u: case 0xC759u: case 0xC76Cu: case 0xC781u: case 0xC794u: break;
+    default: return 0;
+    }
     if (cpu->pbr != 0x80u || cpu->e) return 0;
     if ((cpu->p & (JS_P_M | JS_P_X)) == (JS_P_M | JS_P_X)) {
         if (pc == 0xFC6Fu) return q_laco_espera(m, cpu, evento, 0);
