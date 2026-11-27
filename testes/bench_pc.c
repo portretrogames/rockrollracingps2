@@ -1,11 +1,13 @@
 /* bench_pc.c - roda o nucleo estatico do Rock n' Roll Racing sem tela (PC ou PS2).
  *
- * Uso: bench_pc <rom.sfc> <quadros> [pasta_saida] [roteiro]
+ * Uso: bench_pc <rom.sfc> <quadros> [pasta_saida] [roteiro] [medir_desde]
  *   rom.sfc: a ROM USA sem cabecalho, exatamente 1.048.576 bytes.
  *   roteiro: "quadro:botoes,quadro:botoes,..." em ordem crescente de quadro (botoes
  *            em hexa no formato do SNES: B=8000 Y=4000 Select=2000 Start=1000
  *            Cima=0800 Baixo=0400 Esq=0200 Dir=0100 A=0080 X=0040 L=0020 R=0010);
  *            cada entrada vale a partir daquele quadro ate a proxima.
+ *   medir_desde: so mede tempo e perfil a partir desse quadro (para medir a corrida
+ *            de demonstracao, ~2100, sem o comeco do jogo). Pasta/roteiro vazios: "-".
  * Mede so o tempo do nucleo (CRC, PPM e printf ficam fora da medida), conta as
  * amostras de som e grava PPM a cada 300 quadros (e o ultimo) na pasta de saida.
  * Sai com 0 se rodou todos os quadros, 1 se o nucleo parou ou deu erro, 2 se o uso
@@ -17,6 +19,9 @@
 #include <stdint.h>
 #include <time.h>
 #include "v10_2_machine.h"
+#ifdef RNRR_PERFIL
+#include "perfil.h"   /* so existe no nucleo/ (BASE=1 nao tem perfil) */
+#endif
 
 static uint32_t g_tab_crc[256];
 static uint64_t g_amostras;
@@ -97,6 +102,7 @@ static uint8_t *le_rom(const char *caminho) {
     return rom;
 }
 
+
 typedef struct { unsigned quadro; uint16_t botoes; } Passo;
 
 /* Le o roteiro; devolve o numero de passos ou -1 se estiver malformado. */
@@ -131,12 +137,19 @@ int main(int argc, char **argv) {
         return 2;
     }
     unsigned quadros = (unsigned)quadros_l;
-    const char *pasta = argc > 3 && argv[3][0] ? argv[3] : NULL;
+    /* "" ou "-" = sem pasta / sem roteiro (o ps2client nao passa argumento vazio) */
+    const char *pasta = argc > 3 && argv[3][0] && strcmp(argv[3], "-") ? argv[3] : NULL;
     static Passo roteiro[256];
     int nrot = 0;
-    if (argc > 4 && (nrot = le_roteiro(argv[4], roteiro, 256u)) < 0) {
+    if (argc > 4 && argv[4][0] && strcmp(argv[4], "-") && (nrot = le_roteiro(argv[4], roteiro, 256u)) < 0) {
         fprintf(stderr, "roteiro invalido (quadro:botoes em hexa, quadros em ordem, ate 256)\n");
         return 2;
+    }
+    unsigned medir_desde = 0;
+    if (argc > 5) {
+        unsigned long v = strtoul(argv[5], &fim, 10);
+        if (*fim || v >= quadros) { fprintf(stderr, "medir_desde invalido: %s\n", argv[5]); return 2; }
+        medir_desde = (unsigned)v;
     }
     crc_inicia();
     uint8_t *rom = le_rom(argv[1]);
@@ -173,29 +186,64 @@ int main(int argc, char **argv) {
         }
         if (js_v10_2_frame_ready(&m)) {
             double t = agora(), dq = t - tq;  /* so o nucleo desde o fim do quadro anterior */
-            nucleo += dq;
-            if (dq > pior) pior = dq;
+            if (q >= medir_desde) {
+                nucleo += dq;
+                if (dq > pior) pior = dq;
+            }
+#ifdef RNRR_PERFIL
+            if (q + 1u == medir_desde) { memset(g_perfil, 0, sizeof(g_perfil)); memset(g_perfil_vezes, 0, sizeof(g_perfil_vezes)); }
+#endif
             crc_img = crc32_add(crc_img, m.published_framebuffer, sizeof(m.published_framebuffer));
             if (pasta && (q % 300u == 0u || q + 1u == quadros) && !grava_ppm(&m, pasta, q)) erro = 1;
             js_v10_2_frame_acknowledge(&m);
             q++;
 #ifdef _EE
             if (q % 10u == 0u)
-                printf("quadro %u: %.1f ms por quadro (so o nucleo)\n", q, nucleo * 1000.0 / q);
+                printf("quadro %u: %.1f ms por quadro (so o nucleo)\n", q,
+                       q > medir_desde ? nucleo * 1000.0 / (q - medir_desde) : 0.0);
 #endif
             tq = agora();
         }
     }
     double total = agora() - inicio;
-    double ms = q ? nucleo * 1000.0 / q : 0.0;
-    printf("quadros %u: nucleo %.3f ms por quadro (pior %.3f ms), %.2fx o tempo real; total com CRC/PPM %.1f s\n",
-           q, ms, pior * 1000.0, nucleo > 0.0 ? (q / 60.0988) / nucleo : 0.0, total);
+    unsigned qm = q > medir_desde ? q - medir_desde : 0;   /* quadros medidos */
+    double ms = qm ? nucleo * 1000.0 / qm : 0.0;
+    printf("quadros %u (medidos %u, desde o %u): nucleo %.3f ms por quadro (pior %.3f ms), %.2fx o tempo real; total com CRC/PPM %.1f s\n",
+           q, qm, medir_desde, ms, pior * 1000.0, nucleo > 0.0 ? (qm / 60.0988) / nucleo : 0.0, total);
     printf("instrucoes %llu (%.0f por quadro)\n", (unsigned long long)passos,
            q ? (double)passos / q : 0.0);
     printf("som: %llu amostras (%.1f por quadro) crc %08X\n", (unsigned long long)g_amostras,
            q ? (double)g_amostras / q : 0.0, (unsigned)~g_crc_som);
     printf("imagem: crc %08X\n", (unsigned)~crc_img);
+#ifdef RNRR_PERFIL
+    if (qm) {
+#ifdef _EE
+        const double por_ms = 294912.0;   /* ciclos do EE por ms */
+#else
+        const double por_ms = 1000000.0;  /* ns por ms */
+#endif
+        const double nq = qm ? qm : 1;
+        double d = g_perfil[PERFIL_DESENHO] / por_ms / nq;
+        double s = g_perfil[PERFIL_SOM] / por_ms / nq;
+        double dsp = g_perfil[PERFIL_SOM_DSP] / por_ms / nq;
+        printf("perfil por quadro: desenho %.2f ms, som %.2f ms (SPC700 %.2f + DSP %.2f), "
+               "resto (65816, relogio, DMA) %.2f ms\n", d, s, s - dsp, dsp, ms - d - s);
+        printf("perfil chamadas por quadro: linhas %.0f, sincronizacoes %.0f, passos do DSP %.0f\n",
+               g_perfil_vezes[PERFIL_DESENHO] / nq, g_perfil_vezes[PERFIL_SOM] / nq,
+               g_perfil_vezes[PERFIL_SOM_DSP] / nq);
+        /* Partes aninhadas: o corpo inclui os acessos (relogio, desenho, som) feitos
+         * pela instrucao; o relogio inclui o desenho e o som que acontecem nele. */
+        static const char *nome[PERFIL_PARTES] = {"desenho", "som", "som DSP", "busca do plano",
+                                                  "corpo da instrucao", "relogio"};
+        for (int k = 0; k < PERFIL_PARTES; k++)
+            printf("perfil %-20s %8.2f ms por quadro, %8.0f chamadas por quadro\n", nome[k],
+                   g_perfil[k] / por_ms / nq, g_perfil_vezes[k] / nq);
+    }
+#endif
     js_v10_2_shutdown(&m);
     free(rom);
+    /* Ultima linha: o medir_ps2.sh espera por ela para saber que a saida acabou. */
+    printf("fim do bench: %s\n", erro ? "ERRO" : "OK");
+    fflush(stdout);
     return erro;
 }

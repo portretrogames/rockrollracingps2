@@ -1,4 +1,5 @@
 #include "v10_2_machine.h"
+#include "perfil.h"
 #include "js_v10_2_scpu_dispatch.h"
 #include <string.h>
 
@@ -15,9 +16,13 @@ static int jsv10_2_in_hblank(const JSV10_2Scheduler *s) { return !(s->hclock >= 
 
 static void jsv10_2_event(JSV10_2Scheduler *s, uint32_t code, uint32_t detail) {
     /* Deterministic compact event certificate; not execution authority. */
+#ifdef RNRR_CONFERIR
     uint64_t x = ((uint64_t)code << 48) ^ ((uint64_t)s->scanline << 32) ^
                  ((uint64_t)s->hclock << 16) ^ (uint64_t)detail ^ s->master_clock;
     s->event_digest ^= x + UINT64_C(0x9E3779B97F4A7C15) + (s->event_digest << 6) + (s->event_digest >> 2);
+#else
+    (void)code;(void)detail;   /* PS2: o resumo dos eventos so serve para conferencia */
+#endif
     s->event_count++;
 }
 
@@ -176,14 +181,62 @@ static int jsv10_2_line_ends(const JSV10_2Scheduler *s) {
     return s->hclock==JSV10_2_SHORT_SCANLINE_CLOCKS&&s->scanline==240u&&s->field_odd&&!s->interlace;
 }
 static void jsv10_2_tick2(JSV10_2Scheduler *s);
+static void advance_wall_interno(JSV10_2Scheduler *s,uint32_t clocks);
 void js_v10_2_scheduler_advance_wall(JSV10_2Scheduler *s,uint32_t clocks) {
+    PERFIL_INICIO(tr);
+    advance_wall_interno(s,clocks);
+    PERFIL_FIM(PERFIL_RELOGIO,tr);
+}
+/* PS2: quantos passos de 2 ciclos-mestre (no maximo 'max') podem ser dados de uma vez
+ * com o MESMO efeito de chamar jsv10_2_tick2 um por um. Vale so quando cada um desses
+ * passos so conta: sem IRQ por posicao (H/V) ligada nem pendente, sem leitura
+ * automatica dos controles em andamento, depois do inicio da linha (hclock > 10) e
+ * antes do proximo evento da linha (next_primary_clock) e do desenho (hclock 1080).
+ * Nesses passos o tick2 so faz master_clock += 2, hclock += 2 e, quando hclock fica
+ * 2 mod 4, process_irq -> hcounter + 1 (update_irq_level com IRQ desligada so zera
+ * irq_level, que ja e 0). Devolve 0 quando o passo tem de ser o normal. */
+static uint32_t jsv10_2_salto(const JSV10_2Scheduler *s,uint32_t max){
+    const JSV10_2Machine*m=(const JSV10_2Machine*)s->owner;
+    uint32_t k=max,ate;
+    if(!s->autojoy_disabled||s->need_irq||s->enable_hirq||s->enable_virq||s->irq_level||s->hclock<=10u)return 0;
+    if((s->hclock&1u)||(m&&m->pending_bus_stop!=JSV10_2_STOP_NONE))return 0;   /* como o passo a passo */
+    if(s->next_primary_clock<=s->hclock||((s->next_primary_clock-s->hclock)&1u))return 0;
+    ate=(uint32_t)(s->next_primary_clock-s->hclock)/2u-1u;           /* para antes do evento */
+    if(ate<k)k=ate;
+    if(m&&s->scanline>0u&&s->scanline<=jsv10_2_visible_lines(s)&&s->hclock<JSV10_2_RENDER_HCLOCK){
+        ate=(uint32_t)(JSV10_2_RENDER_HCLOCK-s->hclock)/2u-1u;        /* e antes do desenho */
+        if(ate<k)k=ate;
+    }
+    return k;
+}
+static void jsv10_2_salta(JSV10_2Scheduler *s,uint32_t k){
+    /* hclock e sempre par: os passos com hclock 2 mod 4 sao os impares se hclock
+     * comeca 0 mod 4, e os pares se comeca 2 mod 4. */
+    uint32_t irqs=(s->hclock&2u)?k/2u:(k+1u)/2u;
+    s->master_clock+=2u*(uint64_t)k;
+    s->hclock=(uint16_t)(s->hclock+2u*k);
+    s->hcounter=(uint16_t)((s->hcounter+irqs)&0x1FFu);
+}
+
+static void advance_wall_interno(JSV10_2Scheduler *s,uint32_t clocks) {
     JSV10_2Machine *m;
     JSV10_2ApuResult ar;
+    const uint16_t linha_antes=s->scanline;  /* PS2 */
     while(clocks>=2u){
+#ifndef RNRR_SEM_SALTO
+        uint32_t k=jsv10_2_salto(s,clocks>>1);
+        if(k){jsv10_2_salta(s,k);clocks-=2u*k;continue;}
+#endif
         jsv10_2_tick2(s);clocks-=2u;
         m=(JSV10_2Machine*)s->owner;
         if(m&&m->pending_bus_stop!=JSV10_2_STOP_NONE)return;
     }
+    /* PS2: a base sincronizava o som aqui a cada acesso ao barramento (~7 vezes por
+     * instrucao). O 65816 so troca dados com o SPC700 pelas portas $2140-$2143, que
+     * sincronizam antes de ler/gravar (jsv10_2_apu_read/write), e o SPC700 roda igual
+     * em qualquer tamanho de pedaco (o relogio guarda o resto). Basta sincronizar
+     * quando a linha muda: o som sai aos poucos, as amostras sao as mesmas. */
+    if(s->scanline==linha_antes)return;
     m=(JSV10_2Machine*)s->owner;
     if(!m||!m->apu.acquired||m->pending_bus_stop!=JSV10_2_STOP_NONE)return;
     ar=js_v10_2_apu_sync(&m->apu,s->master_clock);
@@ -277,14 +330,28 @@ static int jsv10_2_push8(JSV10_2Machine*m,uint8_t v,JSV10_2Stop*s){uint32_t a=m-
 static int jsv10_2_push16(JSV10_2Machine*m,uint16_t v,JSV10_2Stop*s){return jsv10_2_push8(m,(uint8_t)(v>>8),s)&&jsv10_2_push8(m,(uint8_t)v,s);}
 static int jsv10_2_interrupt(JSV10_2Machine*m,int nmi,JSV10_2Stop*s){uint8_t dummy=0,lo,hi;uint16_t vec;uint32_t key;if(!js_v10_2_read8(m,((uint32_t)m->cpu.pbr<<16)|m->cpu.pc,&dummy,s))return 0;js_v10_2_scheduler_internal_cycle(m);if(m->cpu.e){if(!jsv10_2_push16(m,m->cpu.pc,s)||!jsv10_2_push8(m,(uint8_t)(m->cpu.p|0x20u),s))return 0;vec=(uint16_t)(nmi?0xFFFAu:0xFFFEu);}else{if(!jsv10_2_push8(m,m->cpu.pbr,s)||!jsv10_2_push16(m,m->cpu.pc,s)||!jsv10_2_push8(m,m->cpu.p,s))return 0;vec=(uint16_t)(nmi?0xFFEAu:0xFFEEu);}m->cpu.p=(uint8_t)((m->cpu.p|JS_P_I)&(uint8_t)~JS_P_D);m->cpu.pbr=0u;if(!js_v10_2_read8(m,vec,&lo,s)||!js_v10_2_read8(m,(uint16_t)(vec+1u),&hi,s))return 0;m->cpu.pc=(uint16_t)(lo|((uint16_t)hi<<8));js_cpu_normalize(&m->cpu);key=js_cpu_context_key(&m->cpu);if(!js_v10_2_timing_plan(key))return jsv10_2_fail(m,s,JSV10_2_STOP_UNADMITTED_INTERRUPT_TARGET,((uint32_t)m->cpu.pbr<<16)|m->cpu.pc,0);return 1;}
 
+/* PS2: js_v10_2_timing_plan faz busca binaria nas 24.835 entradas (1,2 MB) a cada
+ * instrucao; no EE (8 KB de cache de dados) sao ~15 idas a RAM. O jogo repete os
+ * mesmos lacos, entao uma tabela de 4096 posicoes (chave -> plano) acerta quase
+ * sempre. Os planos sao constantes: o resultado e o mesmo da busca. */
+typedef struct { uint32_t key; const JSV10_2TimingPlan *p; } JSV10_2CachePlano;
+static JSV10_2CachePlano g_cache_plano[4096];
+static const JSV10_2TimingPlan *jsv10_2_plano(uint32_t key){
+    JSV10_2CachePlano *c=&g_cache_plano[(key*2654435761u)>>20];
+    const JSV10_2TimingPlan *p;
+    if(c->p&&c->key==key)return c->p;
+    p=js_v10_2_timing_plan(key);
+    if(p){c->key=key;c->p=p;}
+    return p;
+}
 JSExecResult js_v10_2_step(JSV10_2Machine*m,JSV10_2Stop*s){const JSV10_2TimingPlan*p;JSBus bus;JSStop v05;JSExecResult r;uint32_t key;uint64_t cycles;unsigned expected;if(!m)return JS_EXEC_STOP;js_v10_2_stop_clear(s);if(jsv10_2_report_pending(m,s))return JS_EXEC_STOP;if(m->scheduler.cpu_stop!=JSV10_2_CPU_RUNNING){js_v10_2_halted_quantum(m);return jsv10_2_report_pending(m,s)?JS_EXEC_STOP:JS_EXEC_OK;}
  /* Interrupt ownership is scheduler-side and cannot promote a new context. */
  if(m->scheduler.nmi_pending||m->scheduler.nmi_signal){m->scheduler.nmi_pending=m->scheduler.nmi_signal=0u;if(!jsv10_2_interrupt(m,1,s))return JS_EXEC_STOP;return JS_EXEC_OK;}
  if(m->scheduler.irq_source&&!(m->cpu.p&JS_P_I)){if(!jsv10_2_interrupt(m,0,s))return JS_EXEC_STOP;return JS_EXEC_OK;}
- key=js_cpu_context_key(&m->cpu);p=js_v10_2_timing_plan(key);if(!p){jsv10_2_fail(m,s,JSV10_2_STOP_UNKNOWN_CONTEXT,((uint32_t)m->cpu.pbr<<16)|m->cpu.pc,0);return JS_EXEC_STOP;}
+ key=js_cpu_context_key(&m->cpu);{PERFIL_INICIO(tp);p=jsv10_2_plano(key);PERFIL_FIM(PERFIL_PLANO,tp);}if(!p){jsv10_2_fail(m,s,JSV10_2_STOP_UNKNOWN_CONTEXT,((uint32_t)m->cpu.pbr<<16)|m->cpu.pc,0);return JS_EXEC_STOP;}
  if(!p->executable){JSV10_2StopReason q=(p->opcode==0xFCu)?JSV10_2_STOP_UNPROVED_DYNAMIC_TARGET:JSV10_2_STOP_UNPROVED_RETURN;jsv10_2_fail(m,s,q,p->address,0);return JS_EXEC_STOP;}
  memset(&m->timing,0,sizeof(m->timing));m->timing.plan=p;m->timing.before=m->cpu;m->timing.start_cpu_cycles=m->scheduler.cpu_cycle_count;
  if(!jsv10_2_prefetch(m,p,s))return JS_EXEC_STOP;
- jsv10_2_pre_body_fixed(m,p);if(jsv10_2_report_pending(m,s))return JS_EXEC_STOP;bus.opaque=m;bus.read8=jsv10_2_v05_read;bus.write8=jsv10_2_v05_write;js_stop_clear(&v05);r=js_v10_2_scpu_step(&m->cpu,&bus,&v05);if(r==JS_EXEC_STOP){if(s)s->v05=v05;if(v05.reason==JS_STOP_BUS_UNAVAILABLE&&m->pending_bus_stop!=JSV10_2_STOP_NONE){jsv10_2_report_pending(m,s);return r;}if(s){s->reason=JSV10_2_STOP_V05;s->source_key=v05.source_key;s->observed_key=v05.observed_key;s->address=v05.address;s->value=v05.value;}return r;}jsv10_2_post_body(m,p);
+ jsv10_2_pre_body_fixed(m,p);if(jsv10_2_report_pending(m,s))return JS_EXEC_STOP;bus.opaque=m;bus.read8=jsv10_2_v05_read;bus.write8=jsv10_2_v05_write;js_stop_clear(&v05);{PERFIL_INICIO(tc);r=js_v10_2_scpu_step(&m->cpu,&bus,&v05);PERFIL_FIM(PERFIL_CORPO,tc);}if(r==JS_EXEC_STOP){if(s)s->v05=v05;if(v05.reason==JS_STOP_BUS_UNAVAILABLE&&m->pending_bus_stop!=JSV10_2_STOP_NONE){jsv10_2_report_pending(m,s);return r;}if(s){s->reason=JSV10_2_STOP_V05;s->source_key=v05.source_key;s->observed_key=v05.observed_key;s->address=v05.address;s->value=v05.value;}return r;}jsv10_2_post_body(m,p);
  if(r!=JS_EXEC_OK)return r;if(jsv10_2_report_pending(m,s))return JS_EXEC_STOP;cycles=m->scheduler.cpu_cycle_count-m->timing.start_cpu_cycles;expected=p->cycle_min;if((p->rule_flags&JSV10_2_RULE_DYN_DIRECT_LOW_PRE_IDLE)&&(m->timing.before.d&0xFFu))expected++;if((p->rule_flags&JSV10_2_RULE_DYN_INDEX_PRE_DATA_IDLE)&&jsv10_2_index_cross(&m->timing))expected++;if((p->rule_flags&JSV10_2_RULE_DYN_BRANCH_TAKEN_POST_IDLE)&&jsv10_2_branch_taken(&m->timing)){int8_t d=(int8_t)p->bytes[1];uint16_t seq=(uint16_t)(m->timing.before.pc+p->length),target=(uint16_t)(seq+d);expected++;if((p->rule_flags&JSV10_2_RULE_DYN_BRANCH_PAGE_POST_IDLE)&&m->timing.before.e&&((seq&0xFF00u)!=(target&0xFF00u)))expected++;}
  if(cycles!=expected){jsv10_2_fail(m,s,JSV10_2_STOP_TIMING_PLAN_MISMATCH,p->address,(uint8_t)expected);if(s){s->source_key=p->key;s->observed_key=(uint32_t)cycles;}return JS_EXEC_STOP;}return JS_EXEC_OK;}

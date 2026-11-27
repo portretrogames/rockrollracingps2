@@ -1,5 +1,6 @@
 #include "sc_static_apu.h"
 #include "sc_audio_clock_profile.h"
+#include "../perfil.h"
 #include "static_snes.hpp"
 #include "dsp/project_static_dsp.h"
 #include <cstdio>
@@ -65,6 +66,9 @@ void record_rendezvous(uint64_t master,uint64_t target_cycles,uint64_t master_de
   else if(master_delta>g_max_followup_sync_master_delta)g_max_followup_sync_master_delta=bounded_delta;
   ++g_sync_calls;
   if(master_delta>g_max_sync_master_delta)g_max_sync_master_delta=bounded_delta;
+#ifndef RNRR_CONFERIR
+  (void)target_cycles;return;  /* PS2: hash so de conferencia */
+#endif
   uint64_t h=g_rendezvous_hash;
   h=mix64(h,master);h=mix64(h,target_cycles);h=mix32(h,g_phase_remainder);
   h=mix32(h,(uint32_t)SC_STATIC_SNES::smp.clock);
@@ -77,6 +81,9 @@ void record_rendezvous(uint64_t master,uint64_t target_cycles,uint64_t master_de
 }
 void record_cpu_port(uint8_t direction,uint64_t master,unsigned port,uint8_t value){
   ++g_cpu_port_event_count;
+#ifndef RNRR_CONFERIR
+  (void)direction;(void)master;(void)port;(void)value;return;  /* PS2: hash so de conferencia */
+#endif
   uint64_t h=g_cpu_port_event_hash;
   h=mix8(h,direction);h=mix8(h,(uint8_t)port);h=mix8(h,value);
   h=mix64(h,master);h=mix64(h,g_cycles);h=mix32(h,g_phase_remainder);
@@ -115,9 +122,18 @@ int sync_impl(uint64_t master,char *error,size_t cap){
   const uint64_t master_delta=master-g_master;
   uint64_t delta=sc_audio_clock_advance(master_delta,&g_phase_remainder);
   const uint64_t target=g_cycles+delta;
+#ifdef RNRR_CONFERIR
+  /* PS2: conferencia da base (divisao de 64 bits, por software no EE). O acumulador
+   * acima ja e exato; fica so com -DRNRR_CONFERIR para teste no PC. */
   const uint64_t closed_form=sc_audio_clock_closed_form(master,0u);
   const uint32_t closed_remainder=sc_audio_clock_remainder(master);
   if(target!=closed_form||g_phase_remainder!=closed_remainder){copy_error(error,cap,"Static S-SMP AOT clock accumulator invariant failed.");return 0;}
+#endif
+  PERFIL_INICIO(perfil_t0);
+  struct FimPerfil{uint32_t t;~FimPerfil(){(void)t;PERFIL_FIM(PERFIL_SOM,t);}} perfil_fim{0};
+#ifdef RNRR_PERFIL
+  perfil_fim.t=perfil_t0;
+#endif
   while(delta){
     unsigned chunk=(delta>131072u)?131072u:(unsigned)delta;
     SC_STATIC_SNES::smp.clock-=(int32)chunk;
@@ -160,12 +176,25 @@ extern "C" void sc_static_apu_trace_dsp_write_event(uint8_t address,uint8_t valu
 extern "C" void sc_static_apu_trace_port_event(uint8_t direction,uint8_t port,uint8_t value){if(g_trace.port)g_trace.port(g_trace.context,g_current_instruction_pc,direction,port,value);}
 extern "C" void sc_static_sdsp_advance(uint32_t cycles){
   if(g_sdsp_static_failed||cycles==0u)return;
+  PERFIL_INICIO(perfil_t0);
+  struct FimPerfil{uint32_t t;~FimPerfil(){(void)t;PERFIL_FIM(PERFIL_SOM_DSP,t);}} perfil_fim{0};
+#ifdef RNRR_PERFIL
+  perfil_fim.t=perfil_t0;
+#endif
   const uint8_t first=js_dsp_v10_33_phase(&g_dsp);
   const uint64_t before_brr=g_dsp.brr_groups_decoded;
   const js_stop_reason result=js_dsp_v10_33_step_smp_cycles(&g_dsp,cycles);
-  g_sdsp_primitive_steps+=cycles;g_sdsp_primitive_hash=mix8(g_sdsp_primitive_hash,first);g_sdsp_primitive_hash=mix32(g_sdsp_primitive_hash,cycles);
+  g_sdsp_primitive_steps+=cycles;
   const uint64_t after_brr=g_dsp.brr_groups_decoded;
-  g_sdsp_brr_steps+=after_brr-before_brr;g_sdsp_brr_hash=mix64(g_sdsp_brr_hash,after_brr);
+  g_sdsp_brr_steps+=after_brr-before_brr;
+#ifdef RNRR_CONFERIR
+  /* PS2: os hashes so servem para conferencia (17 mil vezes por quadro, 13
+   * multiplicacoes de 64 bits cada). */
+  g_sdsp_primitive_hash=mix8(g_sdsp_primitive_hash,first);g_sdsp_primitive_hash=mix32(g_sdsp_primitive_hash,cycles);
+  g_sdsp_brr_hash=mix64(g_sdsp_brr_hash,after_brr);
+#else
+  (void)first;
+#endif
   if(result!=JS_STOP_NONE){g_sdsp_static_failed=1u;g_sdsp_fail_reason=(uint32_t)result;g_sdsp_fail_phase=js_dsp_v10_33_phase(&g_dsp);}
 }
 extern "C" uint8_t sc_static_sdsp_read(uint8_t address){

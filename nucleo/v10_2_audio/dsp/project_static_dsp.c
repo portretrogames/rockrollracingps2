@@ -349,7 +349,12 @@ static js_stop_reason push_pcm(js_dsp_v10_33 *d,int16_t l,int16_t r,uint8_t know
     if(known)d->pcm_known_frames_produced++;else d->pcm_unknown_frames_produced++;
     /* The representative PCM hash remains deterministic, but it is authoritative only while
        pcm_unknown_frames_produced==0.  Unknown frames carry an explicit knownness bit. */
-    w[0]=(uint16_t)l;w[1]=(uint16_t)r;for(i=0;i<2u;i++)for(b=0;b<2u;b++){uint8_t x=(uint8_t)(w[i]>>(b*8u));d->pcm_fnv1a64^=x;d->pcm_fnv1a64*=UINT64_C(1099511628211);}return JS_STOP_NONE;
+#ifdef RNRR_CONFERIR
+    w[0]=(uint16_t)l;w[1]=(uint16_t)r;for(i=0;i<2u;i++)for(b=0;b<2u;b++){uint8_t x=(uint8_t)(w[i]>>(b*8u));d->pcm_fnv1a64^=x;d->pcm_fnv1a64*=UINT64_C(1099511628211);}
+#else
+    (void)w;(void)i;(void)b;  /* PS2: hash do PCM so de conferencia */
+#endif
+    return JS_STOP_NONE;
 }
 static js_stop_reason echo_step26(js_dsp_v10_33 *d) {
     uint8_t kl=(uint8_t)((d->echo_enabled_latch&0x40u)!=0u),kr=(uint8_t)((d->echo_enabled_latch&0x80u)!=0u);

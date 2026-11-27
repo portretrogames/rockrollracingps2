@@ -1,0 +1,45 @@
+#!/bin/bash
+# Mede o bench no PS2 da bancada: compila, liga o PS2 se preciso, abre o PS2LINK do
+# Memory Card, roda N quadros, guarda a saida e desliga o PS2 no fim.
+# Uso: bash testes/medir_ps2.sh [quadros=30] [rotulo] [medir_desde=0]
+#   medir_desde: so mede a partir desse quadro (a corrida de demonstracao comeca ~2100).
+#   Saida em "../ELF OU ISO TESTE/resultados_video/bench_<data>_<rotulo>.txt".
+#   BASE=1 mede o runtime original (referencia). DEIXAR_LIGADO=1 nao desliga no fim.
+#   LIMITE_S: tempo maximo de espera (padrao 3 s por quadro + 2 min).
+# Sai com 0 so se o bench terminou com "fim do bench: OK". Um teste por vez na bancada.
+set -euo pipefail
+AQUI="$(cd "$(dirname "$0")/.." && pwd)"
+Q="${1:-30}"; ROT="${2:-nucleo}"; DESDE="${3:-0}"
+SUF=""; [ "${BASE:-0}" = 1 ] && SUF="_base"
+PASTA="$AQUI/build/bench_ps2$SUF"
+ROM="$AQUI/../ROM/Rock N' Roll Racing (USA).sfc"
+RESULT="$AQUI/../ELF OU ISO TESTE/resultados_video"
+SAIDA="$RESULT/bench_$(date +%Y-%m-%d_%H%M)_$ROT.txt"
+PS2RUN="$HOME/PROJETOS/_BACKUPS/AUTOMACAO_PS2/pc/ps2run"
+LIMITE_S="${LIMITE_S:-$(( Q * 3 + 120 ))}"
+mkdir -p "$RESULT"
+bash "$AQUI/testes/compilar_bench_ps2.sh" >/dev/null
+PID=""
+desliga() {
+  # So o cliente deste script (o ps2run faz exec do ps2client dentro do subshell).
+  if [ -n "$PID" ]; then pkill -P "$PID" 2>/dev/null || true; kill "$PID" 2>/dev/null || true; fi
+  rm -f "$PASTA/rom.sfc"
+  [ "${DEIXAR_LIGADO:-0}" = 1 ] || ps2ctl off >/dev/null || true
+}
+trap desliga EXIT
+# Liga se estiver desligado (brilho da captura ~5-7 = sem sinal).
+B="$(ps2tela --brilho 2>/dev/null || echo 0)"
+if [ "${B%%.*}" -lt 10 ] 2>/dev/null; then ps2ctl power >/dev/null; sleep 3; fi
+bash "$AQUI/testes/abrir_ps2link_mc0.sh"
+cp "$ROM" "$PASTA/rom.sfc"
+( cd "$PASTA" && exec "$PS2RUN" bench.elf host:rom.sfc "$Q" - - "$DESDE" > "$SAIDA" 2>&1 ) &
+PID=$!
+INICIO=$SECONDS
+until grep -q '^fim do bench:' "$SAIDA" 2>/dev/null; do
+  if ! kill -0 "$PID" 2>/dev/null; then echo "o ps2client saiu antes do fim (veja $SAIDA)"; exit 1; fi
+  if (( SECONDS - INICIO > LIMITE_S )); then echo "passou de ${LIMITE_S} s sem terminar (veja $SAIDA)"; exit 1; fi
+  sleep 5
+done
+grep -E '^(quadros|instrucoes|som:|imagem:|PAROU|perfil por)' "$SAIDA" || true
+echo "salvo em: $SAIDA"
+grep -q '^fim do bench: OK' "$SAIDA" || { echo "o bench terminou com ERRO"; exit 1; }

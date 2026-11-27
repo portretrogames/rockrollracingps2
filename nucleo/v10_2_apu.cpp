@@ -85,7 +85,16 @@ extern "C" JSV10_2ApuResult js_v10_2_apu_sync(JSV10_2Apu *apu, uint64_t master_c
         return JSV10_2_APU_PROTOCOL_ERROR;
     const int ok = sc_static_apu_sync_to_master(master_clock, apu->last_error, sizeof(apu->last_error));
     apu->last_master_clock = master_clock;
+    /* PS2: sync_impl ja devolve 0 em qualquer falha do SPC700/S-DSP. Sem falha nao
+     * ha nada a conferir: o estado inteiro (memset + ~20 campos) so e refeito no erro.
+     * Os contadores de JSV10_2Apu ficam velhos entre os erros; so entry_pc e lido
+     * (no erro, para o diagnostico). */
+#ifdef RNRR_CONFERIR
     return update_status(apu, ok != 0);
+#else
+    if (ok) return JSV10_2_APU_OK;
+    return update_status(apu, false);
+#endif
 }
 
 extern "C" JSV10_2ApuResult js_v10_2_apu_cpu_read(JSV10_2Apu *apu, uint8_t port, uint8_t *value) {
@@ -93,14 +102,22 @@ extern "C" JSV10_2ApuResult js_v10_2_apu_cpu_read(JSV10_2Apu *apu, uint8_t port,
     if (!apu || g_owner != apu || !value || !apu->acquired) return JSV10_2_APU_PROTOCOL_ERROR;
     *value = sc_static_apu_cpu_read_port(apu->last_master_clock, port & 3u, &ok,
                                          apu->last_error, sizeof(apu->last_error));
+#ifdef RNRR_CONFERIR
     return update_status(apu, ok != 0);
+#else
+    return ok ? JSV10_2_APU_OK : update_status(apu, false);  /* PS2: estado so no erro */
+#endif
 }
 
 extern "C" JSV10_2ApuResult js_v10_2_apu_cpu_write(JSV10_2Apu *apu, uint8_t port, uint8_t value) {
     if (!apu || g_owner != apu || !apu->acquired) return JSV10_2_APU_PROTOCOL_ERROR;
     const int ok = sc_static_apu_cpu_write_port(apu->last_master_clock, port & 3u, value,
                                                 apu->last_error, sizeof(apu->last_error));
+#ifdef RNRR_CONFERIR
     return update_status(apu, ok != 0);
+#else
+    return ok ? JSV10_2_APU_OK : update_status(apu, false);  /* PS2: estado so no erro */
+#endif
 }
 
 extern "C" void js_v10_2_apu_set_sink(JSV10_2AudioSink sink, void *context) {
