@@ -1,0 +1,201 @@
+/* bench_pc.c - roda o nucleo estatico do Rock n' Roll Racing sem tela (PC ou PS2).
+ *
+ * Uso: bench_pc <rom.sfc> <quadros> [pasta_saida] [roteiro]
+ *   rom.sfc: a ROM USA sem cabecalho, exatamente 1.048.576 bytes.
+ *   roteiro: "quadro:botoes,quadro:botoes,..." em ordem crescente de quadro (botoes
+ *            em hexa no formato do SNES: B=8000 Y=4000 Select=2000 Start=1000
+ *            Cima=0800 Baixo=0400 Esq=0200 Dir=0100 A=0080 X=0040 L=0020 R=0010);
+ *            cada entrada vale a partir daquele quadro ate a proxima.
+ * Mede so o tempo do nucleo (CRC, PPM e printf ficam fora da medida), conta as
+ * amostras de som e grava PPM a cada 300 quadros (e o ultimo) na pasta de saida.
+ * Sai com 0 se rodou todos os quadros, 1 se o nucleo parou ou deu erro, 2 se o uso
+ * estiver errado. A ROM nunca e alterada nem copiada.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <time.h>
+#include "v10_2_machine.h"
+
+static uint32_t g_tab_crc[256];
+static uint64_t g_amostras;
+static uint32_t g_crc_som = 0xFFFFFFFFu;
+
+static void crc_inicia(void) {
+    for (uint32_t i = 0; i < 256u; i++) {
+        uint32_t c = i;
+        for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+        g_tab_crc[i] = c;
+    }
+}
+
+static uint32_t crc32_add(uint32_t c, const void *d, size_t n) {
+    const uint8_t *p = (const uint8_t *)d;
+    while (n--) c = g_tab_crc[(c ^ *p++) & 0xFFu] ^ (c >> 8);
+    return c;
+}
+
+static void som(void *ctx, int16_t l, int16_t r) {
+    int16_t s[2] = {l, r};
+    (void)ctx;
+    g_amostras++;
+    g_crc_som = crc32_add(g_crc_som, s, sizeof(s));
+}
+
+static double agora(void) {
+#ifdef _EE
+    return (double)clock() / CLOCKS_PER_SEC;
+#else
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
+#endif
+}
+
+/* Grava o quadro publicado em PPM, uma linha por fwrite. Devolve 0 se falhar. */
+static int grava_ppm(const JSV10_2Machine *m, const char *pasta, unsigned q) {
+    char nome[1024];
+    uint8_t linha[256u * 3u];
+    unsigned h = m->ppu.overscan ? 239u : 224u;
+    int n = snprintf(nome, sizeof(nome), "%s/quadro_%05u.ppm", pasta, q);
+    if (n < 0 || (size_t)n >= sizeof(nome)) return 0;
+    FILE *f = fopen(nome, "wb");
+    if (!f) { perror(nome); return 0; }
+    int ok = fprintf(f, "P6\n256 %u\n255\n", h) > 0;
+    for (unsigned y = 0; ok && y < h; y++) {
+        for (unsigned x = 0; x < 256u; x++) {
+            size_t i = ((size_t)y * 256u + x) * 2u;
+            uint16_t c = (uint16_t)(m->published_framebuffer[i] |
+                                    (m->published_framebuffer[i + 1] << 8));
+            linha[x * 3u] = (uint8_t)((c & 31u) * 255u / 31u);
+            linha[x * 3u + 1u] = (uint8_t)(((c >> 5) & 31u) * 255u / 31u);
+            linha[x * 3u + 2u] = (uint8_t)(((c >> 10) & 31u) * 255u / 31u);
+        }
+        ok = fwrite(linha, 1, sizeof(linha), f) == sizeof(linha);
+    }
+    if (fclose(f) != 0) ok = 0;
+    if (!ok) fprintf(stderr, "erro ao gravar %s\n", nome);
+    return ok;
+}
+
+/* Le a ROM: exatamente JSV10_2_ROM_SIZE bytes (uma .smc com cabecalho e recusada). */
+static uint8_t *le_rom(const char *caminho) {
+    FILE *f = fopen(caminho, "rb");
+    if (!f) { perror(caminho); return NULL; }
+    uint8_t *rom = malloc(JSV10_2_ROM_SIZE);
+    if (!rom) { fprintf(stderr, "sem memoria para a ROM\n"); fclose(f); return NULL; }
+    size_t lidos = fread(rom, 1, JSV10_2_ROM_SIZE, f);
+    int sobra = fgetc(f) != EOF;
+    fclose(f);
+    if (lidos != JSV10_2_ROM_SIZE || sobra) {
+        fprintf(stderr, "ROM com tamanho errado (precisa de %u bytes, sem cabecalho)\n",
+                (unsigned)JSV10_2_ROM_SIZE);
+        free(rom);
+        return NULL;
+    }
+    return rom;
+}
+
+typedef struct { unsigned quadro; uint16_t botoes; } Passo;
+
+/* Le o roteiro; devolve o numero de passos ou -1 se estiver malformado. */
+static int le_roteiro(const char *texto, Passo *rot, unsigned max) {
+    unsigned n = 0;
+    const char *p = texto;
+    while (*p) {
+        char *fim;
+        unsigned long q = strtoul(p, &fim, 10);
+        if (fim == p || *fim != ':') return -1;
+        p = fim + 1;
+        unsigned long b = strtoul(p, &fim, 16);
+        if (fim == p || b > 0xFFFFul || (*fim != ',' && *fim != '\0')) return -1;
+        if (n == max || (n > 0 && q < rot[n - 1].quadro)) return -1;
+        rot[n].quadro = (unsigned)q;
+        rot[n].botoes = (uint16_t)b;
+        n++;
+        p = *fim ? fim + 1 : fim;
+    }
+    return (int)n;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 3) {
+        fprintf(stderr, "uso: %s rom.sfc quadros [pasta] [roteiro]\n", argv[0]);
+        return 2;
+    }
+    char *fim;
+    unsigned long quadros_l = strtoul(argv[2], &fim, 10);
+    if (*fim || quadros_l == 0 || quadros_l > 10000000ul) {
+        fprintf(stderr, "quadros invalido: %s\n", argv[2]);
+        return 2;
+    }
+    unsigned quadros = (unsigned)quadros_l;
+    const char *pasta = argc > 3 && argv[3][0] ? argv[3] : NULL;
+    static Passo roteiro[256];
+    int nrot = 0;
+    if (argc > 4 && (nrot = le_roteiro(argv[4], roteiro, 256u)) < 0) {
+        fprintf(stderr, "roteiro invalido (quadro:botoes em hexa, quadros em ordem, ate 256)\n");
+        return 2;
+    }
+    crc_inicia();
+    uint8_t *rom = le_rom(argv[1]);
+    if (!rom) return 1;
+
+    static JSV10_2Machine m;  /* 511 KB: fica fora da pilha */
+    js_v10_2_apu_set_sink(som, NULL);
+    if (!js_v10_2_power_on(&m, rom, JSV10_2_ROM_SIZE, NULL)) {
+        fprintf(stderr, "power_on falhou\n");
+        free(rom);
+        return 1;
+    }
+    printf("tamanho da maquina: %u bytes\n", (unsigned)sizeof(m));
+
+    double nucleo = 0, pior = 0, tq = agora(), inicio = tq;
+    unsigned q = 0, ir = 0;
+    uint64_t passos = 0;
+    uint32_t crc_img = 0xFFFFFFFFu;
+    int erro = 0;
+    JSV10_2Stop stop;
+    while (q < quadros) {
+        while (ir < (unsigned)nrot && roteiro[ir].quadro <= q) {
+            js_v10_2_set_controller_state(&m, 0, roteiro[ir].botoes);
+            ir++;
+        }
+        js_v10_2_stop_clear(&stop);
+        JSExecResult r = js_v10_2_step(&m, &stop);
+        passos++;
+        if (r != JS_EXEC_OK) {
+            printf("PAROU no quadro %u: resultado %d motivo %d endereco %06X linha %u\n",
+                   q, (int)r, (int)stop.reason, (unsigned)stop.address, (unsigned)stop.scanline);
+            erro = 1;
+            break;
+        }
+        if (js_v10_2_frame_ready(&m)) {
+            double t = agora(), dq = t - tq;  /* so o nucleo desde o fim do quadro anterior */
+            nucleo += dq;
+            if (dq > pior) pior = dq;
+            crc_img = crc32_add(crc_img, m.published_framebuffer, sizeof(m.published_framebuffer));
+            if (pasta && (q % 300u == 0u || q + 1u == quadros) && !grava_ppm(&m, pasta, q)) erro = 1;
+            js_v10_2_frame_acknowledge(&m);
+            q++;
+#ifdef _EE
+            if (q % 10u == 0u)
+                printf("quadro %u: %.1f ms por quadro (so o nucleo)\n", q, nucleo * 1000.0 / q);
+#endif
+            tq = agora();
+        }
+    }
+    double total = agora() - inicio;
+    double ms = q ? nucleo * 1000.0 / q : 0.0;
+    printf("quadros %u: nucleo %.3f ms por quadro (pior %.3f ms), %.2fx o tempo real; total com CRC/PPM %.1f s\n",
+           q, ms, pior * 1000.0, nucleo > 0.0 ? (q / 60.0988) / nucleo : 0.0, total);
+    printf("instrucoes %llu (%.0f por quadro)\n", (unsigned long long)passos,
+           q ? (double)passos / q : 0.0);
+    printf("som: %llu amostras (%.1f por quadro) crc %08X\n", (unsigned long long)g_amostras,
+           q ? (double)g_amostras / q : 0.0, (unsigned)~g_crc_som);
+    printf("imagem: crc %08X\n", (unsigned)~crc_img);
+    js_v10_2_shutdown(&m);
+    free(rom);
+    return erro;
+}

@@ -1,0 +1,20 @@
+# Base de terceiros e saidas de compilacao
+referencia/
+build/
+*.o
+*.elf
+*.ELF
+*.a
+# O jogo do usuario nunca entra no git
+*.sfc
+*.smc
+*.zip
+*.iso
+*.srm
+*.SRM
+# Medidas e capturas
+*.ppm
+*.log
+saida*.txt
+gmon.out
+revisoes/
