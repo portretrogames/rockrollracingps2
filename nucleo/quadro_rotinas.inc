@@ -162,26 +162,42 @@ static int q_laco_espera(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento, unsigne
     return 1;
 }
 
-/* Tenta um laco em C no PC atual. 1 = rodou (pelo menos uma volta). */
+/* Tenta um laco em C no PC atual. 1 = rodou (pelo menos uma volta). O switch e a unica
+ * lista dos PCs; o perfil (RNRR_PERFIL) so mede quando o PC e de um laco. */
+static int q_rotina_c_pc(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento) {
+    const int mx8 = (cpu->p & (JS_P_M | JS_P_X)) == (JS_P_M | JS_P_X), mx16 = !(cpu->p & (JS_P_M | JS_P_X));
+    switch (cpu->pc) {
+    case 0xFC6Fu: return mx8 ? q_laco_espera(m, cpu, evento, 0) : 0;
+    case 0xFC9Eu: return mx8 ? q_laco_espera(m, cpu, evento, 1) : 0;
+    case 0x9DB5u: return mx16 ? q_laco_mult(m, cpu, evento) : 0;
+    case 0xC759u: return mx16 ? q_laco_copia(m, cpu, evento, 0) : 0;
+    case 0xC76Cu: return mx16 ? q_laco_copia(m, cpu, evento, 1) : 0;
+    case 0xC781u: return mx16 ? q_laco_copia(m, cpu, evento, 2) : 0;
+    case 0xC794u: return mx16 ? q_laco_copia(m, cpu, evento, 3) : 0;
+    default: return 0;
+    }
+}
+
 static inline int q_rotina_c(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento) {
-    uint16_t pc = cpu->pc;
-    switch (pc) {   /* v3o: o PC primeiro (quase nunca e um destes) */
+    int feito;
+    switch (cpu->pc) {   /* filtro rapido: quase nunca e um destes */
     case 0xFC6Fu: case 0xFC9Eu: case 0x9DB5u: case 0xC759u: case 0xC76Cu: case 0xC781u: case 0xC794u: break;
     default: return 0;
     }
     if (cpu->pbr != 0x80u || cpu->e) return 0;
-    if ((cpu->p & (JS_P_M | JS_P_X)) == (JS_P_M | JS_P_X)) {
-        if (pc == 0xFC6Fu) return q_laco_espera(m, cpu, evento, 0);
-        if (pc == 0xFC9Eu) return q_laco_espera(m, cpu, evento, 1);
-        return 0;
+    {
+        PERFIL_INICIO(trc);
+#ifdef RNRR_PERFIL
+        const uint64_t som0 = g_perfil[PERFIL_SOM], somv0 = g_perfil_vezes[PERFIL_SOM];
+#endif
+        feito = q_rotina_c_pc(m, cpu, evento);
+        PERFIL_FIM(PERFIL_ROTINAS_C, trc);
+#ifdef RNRR_PERFIL
+        g_perfil[PERFIL_SOM_ROTINAS] += g_perfil[PERFIL_SOM] - som0;
+        g_perfil_vezes[PERFIL_SOM_ROTINAS] += g_perfil_vezes[PERFIL_SOM] - somv0;
+#endif
     }
-    if (cpu->p & (JS_P_M | JS_P_X)) return 0;
-    if (pc == 0x9DB5u) return q_laco_mult(m, cpu, evento);
-    if (pc == 0xC759u) return q_laco_copia(m, cpu, evento, 0);
-    if (pc == 0xC76Cu) return q_laco_copia(m, cpu, evento, 1);
-    if (pc == 0xC781u) return q_laco_copia(m, cpu, evento, 2);
-    if (pc == 0xC794u) return q_laco_copia(m, cpu, evento, 3);
-    return 0;
+    return feito;
 }
 
 #ifdef RNRR_CONFERE_ROTINAS

@@ -176,3 +176,12 @@ Revisão (Antigravity + Codex):
 | `perfil.h`, `quadro.c`, `testes/bench_pc.c` | Com `RNRR_PERFIL`: tempo dos laços em C e quanto do som roda dentro dos corpos, dos eventos e dos laços em C. | Console: som 7,47 ms, quase todo no VBlank (5,84 ms dentro dos eventos; os eventos sem o som são 0,28 ms). Corpos do 65816 sem o som: 5,34 ms (~256 ciclos do EE por instrução do SNES). |
 
 CRCs iguais (2400 e 7200, `RNRR_CONFERIR`); laços em C conferidos: 18.494 iguais.
+
+## Corpos do 65816 numa unidade só (v3p, 27/11/2026)
+
+| Arquivo | Mudança | Por que / resultado |
+|---|---|---|
+| `corpos_unidade.c` (novo), `testes/fontes_nucleo.sh` | Os modelos de corpo (`js_v10_2_compact_templates.c` da base, sem editar) e as funções auxiliares (`v05c_static_cpu.c`) compilados juntos, para o GCC pôr em linha as 3 a 5 chamadas de cada instrução (endereço, leitura ou escrita, operação, conferência do sucessor). Mesmo código. `-DRNRR_SEM_UNIDADE` no OPT volta aos dois separados. | Os modelos mais usados são espalhados (os 25 primeiros são 57% das execuções, nenhum passa de 5%; `-DRNRR_PERFIL_MODELO` no bench do PC), então um caminho rápido por modelo ganharia pouco. Console (A/B, mesma árvore): 16,50 para 15,61 ms. Testado e descartado: o laço do quadro na mesma unidade (15,18 para 15,67 ms, pior). |
+| `quadro_rotinas.inc`, `quadro.c`, `testes/bench_pc.c` | Revisão do v3o: o `switch` dos laços em C é a única lista dos PCs; o perfil dos laços só mede quando um laço roda; as linhas de som por origem contam as chamadas. `RNRR_PERFIL_MODELO` (PC): execuções por modelo. | Corrida: 119 laços em C por quadro; 557 sincronizações do som dentro da espera em C. |
+
+CRCs iguais (2400 e 7200, `RNRR_CONFERIR`); laços em C conferidos: 18.494 iguais.

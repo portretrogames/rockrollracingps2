@@ -31,6 +31,9 @@
 #ifdef RNRR_PERFIL
 #include "perfil.h"   /* so existe no nucleo/ (BASE=1 nao tem perfil) */
 #endif
+#ifdef RNRR_PERFIL_MODELO
+uint32_t g_perfil_modelo[65536];   /* execucoes por modelo de corpo do 65816 (modo quadro) */
+#endif
 #ifdef RNRR_PERFIL_SPC
 /* Perfil por endereco do SPC700 (PC): grava <pasta>/perfil_spc.csv ("AAAA,execucoes"). */
 uint32_t g_perfil_spc[65536];
@@ -305,6 +308,9 @@ int main(int argc, char **argv) {
 #ifdef RNRR_PERFIL_SPC
             if (q + 1u == medir_desde) memset(g_perfil_spc, 0, sizeof(g_perfil_spc));
 #endif
+#ifdef RNRR_PERFIL_MODELO
+            if (q + 1u == medir_desde) memset(g_perfil_modelo, 0, sizeof(g_perfil_modelo));
+#endif
 #if defined(_EE) && defined(RNRR_CONTADORES)
             if (q + 1u == medir_desde) contadores_liga();
 #endif
@@ -387,6 +393,12 @@ int main(int argc, char **argv) {
                    (double)total / (q > medir_desde ? q - medir_desde : 1));
         }
     }
+#endif
+#ifdef RNRR_PERFIL_MODELO
+    { unsigned long long tot = 0; for (unsigned k = 0; k < 65536u; k++) tot += g_perfil_modelo[k];
+      for (unsigned n = 0; n < 25u; n++) { unsigned mk = 0; for (unsigned k = 1; k < 65536u; k++) if (g_perfil_modelo[k] > g_perfil_modelo[mk]) mk = k;
+        if (!g_perfil_modelo[mk]) break;
+        printf("modelo %5u: %10u execucoes (%.1f%%)\n", mk, g_perfil_modelo[mk], tot ? 100.0 * g_perfil_modelo[mk] / tot : 0.0); g_perfil_modelo[mk] = 0; } }
 #endif
 #ifdef RNRR_CONTA_LENTOS
     { extern unsigned long g_lentos[8]; static const char *mot[8]={"need_irq","irq H/V ligada","irq_level","hclock<=10","autojoy no bit","evento da linha","desenho","outro"};

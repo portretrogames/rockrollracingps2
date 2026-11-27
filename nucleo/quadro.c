@@ -497,19 +497,7 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
             q_confere_sai(m, cpu);
             q_confere_entra(m, cpu, evento);
 #else
-            {
-                int feito;
-                PERFIL_INICIO(trc);
-#ifdef RNRR_PERFIL
-                const uint64_t som0 = g_perfil[PERFIL_SOM];
-#endif
-                feito = q_rotina_c(m, cpu, evento);
-                PERFIL_FIM(PERFIL_ROTINAS_C, trc);
-#ifdef RNRR_PERFIL
-                g_perfil[PERFIL_SOM_ROTINAS] += g_perfil[PERFIL_SOM] - som0;
-#endif
-                if (feito) continue;
-            }
+            if (q_rotina_c(m, cpu, evento)) continue;
 #endif
 #endif
             {
@@ -529,15 +517,19 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
 #ifdef RNRR_PERFIL_PC
             { extern uint32_t *g_perfil_pc; if (g_perfil_pc) g_perfil_pc[((uint32_t)cpu->pbr << 16) | cpu->pc]++; }
 #endif
+#ifdef RNRR_PERFIL_MODELO
+            { extern uint32_t g_perfil_modelo[65536]; g_perfil_modelo[modelo]++; }   /* PC: execucoes por modelo */
+#endif
             {
                 PERFIL_INICIO(tco);
 #ifdef RNRR_PERFIL
-                const uint64_t som0 = g_perfil[PERFIL_SOM];
+                const uint64_t som0 = g_perfil[PERFIL_SOM], somv0 = g_perfil_vezes[PERFIL_SOM];
 #endif
                 r = js_v10_2_compact_execute(cpu, &bus, &v05, modelo, par);
                 PERFIL_FIM(PERFIL_CORPO, tco);
 #ifdef RNRR_PERFIL
                 g_perfil[PERFIL_SOM_CORPO] += g_perfil[PERFIL_SOM] - som0;
+                g_perfil_vezes[PERFIL_SOM_CORPO] += g_perfil_vezes[PERFIL_SOM] - somv0;
 #endif
             }
             if (r != JS_EXEC_OK) {
@@ -551,11 +543,12 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
         }
         { int pr; PERFIL_INICIO(tev);
 #ifdef RNRR_PERFIL
-          const uint64_t som0 = g_perfil[PERFIL_SOM];
+          const uint64_t som0 = g_perfil[PERFIL_SOM], somv0 = g_perfil_vezes[PERFIL_SOM];
 #endif
           pr = q_eventos(); PERFIL_FIM(PERFIL_RELOGIO, tev);
 #ifdef RNRR_PERFIL
           g_perfil[PERFIL_SOM_EVENTOS] += g_perfil[PERFIL_SOM] - som0;
+          g_perfil_vezes[PERFIL_SOM_EVENTOS] += g_perfil_vezes[PERFIL_SOM] - somv0;
 #endif
           if (pr) { q_sai_execucao(); return 1; } }
     }

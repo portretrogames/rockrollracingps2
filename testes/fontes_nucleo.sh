@@ -46,6 +46,16 @@ if [ "${BASE:-0}" != 1 ]; then
   INC+=(-I"$AQUI/build/gerado" -I"$AQUI/gs")
   FONTES_NUCLEO+=("$RT/perfil.c" "$IDX" "$RT/quadro.c" "$RT/quadro_dma.c" "$AQUI/gs/desenho_gs.c"
                  "$RT/v10_2_audio/dsp/dsp_rapido.c")
+  # v3p: modelos de corpo e auxiliares numa unidade so (nucleo/corpos_unidade.c), para o
+  # compilador por as chamadas em linha; -DRNRR_SEM_UNIDADE no OPT volta aos dois separados
+  if [[ "${OPT:-}" != *RNRR_SEM_UNIDADE* ]]; then
+    TMPL="$R/generated/current/v10_2/scpu/js_v10_2_compact_templates.c"
+    NOVAS=()
+    for f in "${FONTES_NUCLEO[@]}"; do
+      [ "$f" = "$RT/v05c_static_cpu.c" ] || [ "$f" = "$TMPL" ] || NOVAS+=("$f")
+    done
+    FONTES_NUCLEO=("${NOVAS[@]}" "$RT/corpos_unidade.c")
+  fi
   # rasterizador de teste do desenho pelo GS (so no PC)
   if [[ "${OPT:-}" == *RNRR_GS_PC* ]]; then FONTES_NUCLEO+=("$AQUI/gs/gs_pc.c"); fi
 fi
