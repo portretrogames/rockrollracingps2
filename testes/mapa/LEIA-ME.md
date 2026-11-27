@@ -26,3 +26,19 @@ tenta o espelho LoROM (bit 7 do banco); o que sobra vai em "(fora de funcoes)".
 
 Limites: a cobertura é 100% por construção (toda instrução da análise foi alcançada a
 partir de alguma entrada); `00:81BB` (COP/BRK/ABORT) não tem código analisado.
+
+# Mapa do programa de som (SPC700)
+
+`gerar_mapa_som.py` lê `V10.2-SMP-DIRECT-REDISCOVERY.json` e grava em `build/mapa_som/`
+(fora do git): `rotinas.csv`, `rotinas/S_AAAA.txt` (listagem) e `resumo.txt` (árvore a partir
+de 0400, tabelas de despacho, rotinas que usam as portas $F4-$F7 e o DSP $F2/$F3).
+
+```
+python3 testes/mapa/gerar_mapa_som.py [--saida build/mapa_som]
+```
+
+# Perfil por endereço
+
+`OPT="-O2 -DRNRR_PERFIL_PC" bash testes/compilar_bench_pc.sh` e
+`build/bench_pc/bench ROM 2400 build/perfil_corrida - 2100` gravam
+`build/perfil_corrida/perfil_pc.csv` (só os quadros desde o 2100). Recompile sem o define depois.
