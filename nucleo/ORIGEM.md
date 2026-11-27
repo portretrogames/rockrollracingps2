@@ -75,3 +75,15 @@ Revisão do Codex + Antigravity (13 achados) e depois do ChatGPT + Gemini (4 ach
   - **Progressão da leitura automática dos controles:** o jogo lê $4218/$421A depois do VBlank, já prontos.
   - **Bits de barramento aberto em $4210-$4212:** o jogo testa só os bits definidos.
   - **"$4211 não zera a linha de IRQ":** já zerava (`q_le_io`).
+
+## DSP rápido (v3f, 27/11/2026)
+
+| Arquivo | Mudança | Por que |
+|---|---|---|
+| `v10_2_audio/dsp/project_static_dsp.c` | `DSP_RAPIDO` (padrão; `-DRNRR_DSP_EXATO` ou `-DRNRR_CONFERIR` voltam): leituras/escritas da ARAM direto (o `smp.cpp` marca os 64 KB como conhecidos no power-on, então a máscara nunca muda o resultado), sem os contadores de leitura e o registro do último registrador; o `% 12` da interpolação vira subtração (posição < 19); o `% período` do envelope vira máscara de 2^k mais `% 3`/`% 5` constantes (conferido nos 30720 valores do contador). | DSP no PS2 14,6 → 7,2 ms por quadro na corrida; total 60 → 50 ms. Som com o mesmo CRC (modo quadro 2400: D1C6861A; exato 7200: 6595B005). |
+
+Revisão (Antigravity + Codex), todos descartados:
+- **"O eco marca bytes como desconhecidos no começo":** é só a contabilidade da prova. O DSP de verdade usa o que está na ARAM, como o modo rápido, e o CRC do som é igual em 7200 quadros.
+- **"ARAM nula":** os únicos chamadores (power-on e restauração do estado em `sc_static_apu.cpp`) passam os 64 KB alocados.
+- **"Estado salvo com posição de interpolação fora da faixa":** o port não tem estados salvos. O estado só vem do próprio DSP, que limita a posição a 0x7FFF.
+- **"Falta `#else`":** estilo.

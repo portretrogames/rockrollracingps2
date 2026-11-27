@@ -3,6 +3,15 @@
 #include "project_static_dsp.h"
 #include "gaussian_table_v10_32.inc"
 
+/* PS2 v3f: DSP rapido (padrao; -DRNRR_DSP_EXATO ou -DRNRR_CONFERIR voltam ao da base).
+ * Mesmo resultado, sem a contabilidade da prova: a ARAM e toda conhecida desde o power-on
+ * (smp.cpp marca os 64 KB), entao as leituras vao direto e as escritas nao mexem na
+ * mascara; sem os contadores de leitura/escrita; o "% 12" da interpolacao e o "% periodo"
+ * do envelope sem divisao (no EE cada divisao custa ~37 ciclos; eram ~2 por voz por amostra). */
+#if !defined(RNRR_DSP_EXATO) && !defined(RNRR_CONFERIR)
+#define DSP_RAPIDO 1
+#endif
+
 static int mask_get(const uint8_t *mask, uint16_t a) {
     return mask && ((mask[a >> 3u] & (uint8_t)(1u << (a & 7u))) != 0u);
 }
@@ -26,8 +35,10 @@ static int16_t clamp16(int32_t x) {
 }
 static int16_t even16(int32_t x) { return (int16_t)(clamp16(x) & (int16_t)~1); }
 static uint8_t reg_read(js_dsp_v10_33 *d, uint8_t r) {
+#ifndef DSP_RAPIDO
     d->last_latched_reg = (uint8_t)(r & 0x7fu);
     d->last_latch_phase = d->phase;
+#endif
     return d->regs[r & 0x7fu];
 }
 static void reg_internal_write(js_dsp_v10_33 *d, uint8_t r, uint8_t v) {
@@ -36,6 +47,10 @@ static void reg_internal_write(js_dsp_v10_33 *d, uint8_t r, uint8_t v) {
     reg_mark(d, r);
 }
 static uint8_t aram_read_optional(js_dsp_v10_33 *d, uint16_t a, uint8_t *known) {
+#ifdef DSP_RAPIDO
+    if (known) *known = 1u;
+    return d->aram[a];
+#endif
     d->aram_reads++;
     d->last_aram_phase = d->phase;
     d->last_aram_address = a;
@@ -56,6 +71,11 @@ static js_stop_reason require_known(js_dsp_v10_33 *d, uint8_t known) {
     return d->last_stop;
 }
 static void aram_write_value(js_dsp_v10_33 *d, uint16_t a, uint8_t v, uint8_t known) {
+#ifdef DSP_RAPIDO
+    (void)known;
+    d->aram[a] = v;
+    return;
+#endif
     if (d->aram) d->aram[a] = v;
     if (d->aram_known) {
         if (known) mask_set(d->aram_known, a);
@@ -68,6 +88,24 @@ static void aram_write_value(js_dsp_v10_33 *d, uint16_t a, uint8_t v, uint8_t kn
 }
 
 static int check_counter(const js_dsp_v10_33 *d, unsigned rate) {
+#ifdef DSP_RAPIDO
+    /* periodo = 2^k * m (m = 1, 3 ou 5); a taxa 0 nunca dispara. Conferido contra a
+     * versao com divisao em todos os 30720 valores do contador. */
+    static const uint8_t k_[32] = {0,11,9,8,10,8,7,9,7,6,8,6,5,7,5,4,6,4,3,5,3,2,4,2,1,3,1,0,2,0,1,0};
+    static const uint8_t m_[32] = {0,1,3,5,1,3,5,1,3,5,1,3,5,1,3,5,1,3,5,1,3,5,1,3,5,1,3,5,1,3,1,1};
+    static const uint16_t o_[32] = {
+        1u,0u,1040u,536u,0u,1040u,536u,0u,1040u,536u,0u,1040u,536u,0u,1040u,536u,
+        0u,1040u,536u,0u,1040u,536u,0u,1040u,536u,0u,1040u,536u,0u,1040u,0u,0u
+    };
+    unsigned x, k;
+    rate &= 31u;
+    if (!rate) return 0;
+    x = (unsigned)d->counter + o_[rate];
+    k = k_[rate];
+    if (x & ((1u << k) - 1u)) return 0;
+    x >>= k;
+    return m_[rate] == 1u ? 1 : m_[rate] == 3u ? (x % 3u) == 0u : (x % 5u) == 0u;
+#else
     static const uint16_t periods[32] = {
         UINT16_MAX,2048u,1536u,1280u,1024u,768u,640u,512u,384u,320u,256u,192u,
         160u,128u,96u,80u,64u,48u,40u,32u,24u,20u,16u,12u,10u,8u,6u,5u,4u,3u,2u,1u
@@ -77,15 +115,25 @@ static int check_counter(const js_dsp_v10_33 *d, unsigned rate) {
         0u,1040u,536u,0u,1040u,536u,0u,1040u,536u,0u,1040u,536u,0u,1040u,0u,0u
     };
     return (uint16_t)(d->counter + offsets[rate & 31u]) % periods[rate & 31u] == 0u;
+#endif
 }
 static void update_counter(js_dsp_v10_33 *d) { d->counter = d->counter ? (uint16_t)(d->counter - 1u) : 0x77ffu; }
 
 static int16_t gaussian4(const int16_t *buf, uint8_t pos, uint32_t interp) {
     uint8_t off = (uint8_t)((interp >> 4u) & 0xffu);
+#ifdef DSP_RAPIDO
+    /* pos < 12 e interp <= 0x7fff: pos + (interp >> 12) < 19 */
+    unsigned s0 = (unsigned)pos + (unsigned)(interp >> 12u), s1, s2, s3;
+    if (s0 >= 12u) s0 -= 12u;
+    s1 = s0 + 1u; if (s1 >= 12u) s1 -= 12u;
+    s2 = s1 + 1u; if (s2 >= 12u) s2 -= 12u;
+    s3 = s2 + 1u; if (s3 >= 12u) s3 -= 12u;
+#else
     unsigned s0 = (unsigned)((pos + (interp >> 12u)) % 12u);
     unsigned s1 = (s0 + 1u) % 12u;
     unsigned s2 = (s0 + 2u) % 12u;
     unsigned s3 = (s0 + 3u) % 12u;
+#endif
     int32_t out = ((int32_t)js_v10_32_gaussian_table[255u - off] * buf[s0]) >> 11;
     out += ((int32_t)js_v10_32_gaussian_table[511u - off] * buf[s1]) >> 11;
     out += ((int32_t)js_v10_32_gaussian_table[256u + off] * buf[s2]) >> 11;
