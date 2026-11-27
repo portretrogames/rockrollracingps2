@@ -1,4 +1,4 @@
-# CLAUDE.md — Rock n' Roll Racing, port SNES → PS2 (<PREENCHER: código do disco/ID do OPL>), Retrogames
+# CLAUDE.md — Rock n' Roll Racing, port SNES → PS2 (ID homebrew do OPL: `RNRR_000.01`, mesmo padrão do `SMWG_000.01` do Mario), Retrogames
 
 Este arquivo tem só o que é estável (arquitetura, regras, comandos, ciclo de trabalho).
 O estado do projeto (versão atual, medidas, bugs abertos, o que foi testado onde) fica em
@@ -20,7 +20,11 @@ núcleo e a regra do CRC: `nucleo/ORIGEM.md`. Não existe `CHECKLISTS.md` neste 
   A camada do PS2 (vídeo gsKit, som audsrv, libpad, pendrive/Memory Card, telas) ainda não
   existe; vai em `Codigo/ps2/`, tirada da `Biblioteca` do port do Mario
   (`SNES/Super Mario World/Codigo/Biblioteca`).
-- **Pacote:** ainda não há. <PREENCHER: quais arquivos vão para o pendrive (ELF, ROM do usuário em qual pasta)?>
+- **Pacote:** ainda não existe (só há o bench). Quando existir, segue o padrão do Mario: pasta
+  `APPS/RNRR/` no pendrive com `RNRR.ELF` + a ROM do usuário `RNRR.SFC` (1.048.576 bytes, sem
+  cabeçalho, LoROM; SHA-256 no LEIA-PRIMEIRO), lida em tempo de execução e conferida pelo SHA-256
+  antes de rodar. A ROM nunca vai no pacote. ISO de teste só no PC do dono, com o ID `RNRR_000.01`.
+  A saída de teste fica em `../ELF OU ISO TESTE/APPS/RNRR/` (LEIA-PRIMEIRO).
 - **Para os revisores, nesta ordem (só defeito real; sem estilo; categoria sem achado =
   "nenhum"):** núcleo que deixa de ser igual à base (CRC de imagem/som muda sem
   motivo declarado); atalho de tempo/ciclo do 65816, SPC700 ou DSP que perde evento
@@ -34,7 +38,11 @@ núcleo e a regra do CRC: `nucleo/ORIGEM.md`. Não existe `CHECKLISTS.md` neste 
   divisão por variável são caras. Cache do EE: 16 KB de instruções e 8 KB de dados, contra
   ~2,6 MB de código gerado e tabelas grandes: reduzir trocas entre 65816, SPC700/DSP e
   desenho conta tanto quanto reduzir instruções.
-- RAM: <PREENCHER: tamanho do ELF + bss e folga do heap nos 32 MB, com ROM de 1 MB carregada>.
+- RAM: o `bench.elf` de hoje tem 4,8 MB de arquivo (`build/bench_ps2/bench.elf`, com símbolos) e
+  carrega a ROM de 1 MB com um `malloc` único na partida (`testes/bench_pc.c`); roda no console
+  (medida de 27/11, LEIA-PRIMEIRO). Ainda não há medida de bss e folga do heap: ao criar o `ps2/`,
+  medir com `mips64r5900el-ps2-elf-size` e registrar no LEIA-PRIMEIRO; a ROM continua sendo o
+  único `malloc` grande, feito uma vez, fora do laço do jogo.
 - Pendrive: ~250 KB/s, ~160 setores/s no máximo (valor geral da bancada; este port ainda
   não tem música em fluxo).
 - Alvo: 60 passos de jogo por segundo; meta de tela hoje: 33 ms por quadro na corrida
@@ -50,7 +58,10 @@ núcleo e a regra do CRC: `nucleo/ORIGEM.md`. Não existe `CHECKLISTS.md` neste 
    cada commit.
 3. **Licença:** o núcleo é zlib (`THIRD-PARTY-NOTICES.txt` da base); o gerador do SPC700 usa
    Snes9x/byuu como referência (`nucleo/v10_2_audio/SNES9X-LICENSE.txt`: não comercial; o port
-   é gratuito). Conferir de novo antes da primeira release. <PREENCHER: licença dos arquivos nossos?>
+   é gratuito). Conferir de novo antes da primeira release.
+   **Decisão:** os arquivos nossos (`testes/`, `ps2/`, scripts) são zlib, igual à base, e o port é
+   gratuito (exigência do Snes9x/byuu). Antes da primeira release: criar `LICENSE` (zlib) e
+   `THIRD-PARTY-NOTICES.txt` (base + `SNES9X-LICENSE.txt`) no pacote e no repositório.
 4. **Português** nas respostas, nos comentários e nas mensagens de commit.
 5. **Tipos no EE:** `long` e ponteiros têm 64 bits no EE; em structs que espelham dados do
    SNES/da base use `int32_t`/`uint32_t`/`int16_t`.
@@ -76,8 +87,10 @@ núcleo e a regra do CRC: `nucleo/ORIGEM.md`. Não existe `CHECKLISTS.md` neste 
     no PS2 real via PS2LINK.
 13. **Não invente API:** confira a assinatura em `$PS2SDK/ee/include` antes de usar.
 14. **Flags de diagnóstico** (`RNRR_PERFIL`, `RNRR_PERFIL_INSTR`, `RNRR_CONTADORES`,
-    `RNRR_CONFERIR`, `RNRR_CONTA_LENTOS`, `RNRR_CALLGRIND`) nunca no pacote. <PREENCHER: o script de
-    pacote ainda não existe; ele deve zerar todas essas flags, e flag nova entra na lista.>
+    `RNRR_CONFERIR`, `RNRR_CONTA_LENTOS`, `RNRR_CALLGRIND`) nunca no pacote. O script de
+    pacote ainda não existe; quando existir, deve compilar sem `OPT`/`PG`/`BASE` do ambiente e sem
+    nenhuma dessas flags, e recusar o ELF se alguma estiver ligada. Flag nova entra nesta lista e
+    no `check.sh` (que já zera `OPT`, `PG` e `BASE`).
 15. **Bancada:** um `ps2ctl` por vez; nunca `pkill -f` com texto que está no próprio comando
     (catálogo B3/B4); contadores do EE em "ciclos" só em poucos quadros (catálogo B6).
 
@@ -96,10 +109,15 @@ núcleo e a regra do CRC: `nucleo/ORIGEM.md`. Não existe `CHECKLISTS.md` neste 
   PC com `OPT="-O3 -g -DRNRR_CALLGRIND"` (detalhes no LEIA-PRIMEIRO).
 - **Geradores (rodam na compilação do bench):** `testes/gerar_indice_corpos.py`,
   `testes/gerar_smp_por_opcode.py`; lista de fontes em `testes/fontes_nucleo.sh`.
-- **Verificação rápida:** <PREENCHER: ainda não há `check.sh`; usar a conferência do CRC (regra 9)
-  + `git status` até criar um>.
-- **PCSX2:** <PREENCHER: sem script do PCSX2 neste port; vai ser usado?>
-- **Pacote:** <PREENCHER: ainda não existe; ver "Pacote" acima>.
+- **Verificação rápida:** `./check.sh` (build do bench PC e PS2 com flags de diagnóstico zeradas +
+  CRC da regra 9 em 400 e 7.200 quadros + `git status` com arquivos proibidos); `./check.sh rapido`
+  só confere os 400 quadros; `SEM_PS2=1` pula o build do PS2. Sai com código != 0 se algo falhar.
+  Não cobre tempo nem CRC no console (`testes/medir_ps2.sh`).
+- **PCSX2:** ainda não existe script. Decisão: só entra com a camada `ps2/` (hoje o bench não tem
+  vídeo nem som); então copiar o fluxo do Mario (`pcsx2_auto.py`, `testes/video_pcsx2/`) e usar só
+  para fluxo, nunca para tempo nem hardware (regra 6).
+- **Pacote:** ainda não existe; ver "Pacote" acima. Quando existir, o script de pacote vai em
+  `testes/` e deve rodar o `check.sh` antes.
 - **Revisão:** `~/PROJETOS/revisar.sh HEAD~1` → `revisoes/<data>-completa.md` (o LEIA-PRIMEIRO
   cita `~/PROJETOS/_BACKUPS/revisar.sh`: conferir qual é o certo). Arquivo novo só entra com
   `git add -N` antes.
