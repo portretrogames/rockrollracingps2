@@ -53,3 +53,25 @@ corridas de demonstração) dá imagem `D53C3CC4` e som `6595B005`, os mesmos co
 |---|---|---|
 | `quadro.c/.h` (Claude) | O jogo roda instrução por instrução (os mesmos corpos e provas da base) sem relógio por acesso: o tempo é estimado pelo plano de cada instrução e só os eventos do quadro (desenho e HDMA de cada linha, IRQ por V, VBlank/NMI/controles, fim do quadro) fazem o resto andar. O som sincroniza pelo relógio virtual em cada acesso às portas $2140-$2143 e no VBlank. O laço de espera do quadro (80:BD06) pula para o próximo evento quando a fila de som está vazia. Registradores de CPU ($4200-$421F), porta da WRAM e multiplicação/divisão próprios. Ligado por `-DRNRR_QUADRO` (o port usa por padrão; `EXATO=1` no `compilar_port_ps2.sh` volta ao exato). | Corrida no PS2 (1 em 2): 100 → **60 ms** (com o perfil; desenho 18,7, som 23,4, 65816 18,1). Imagem igual à do exato nas telas paradas; a demonstração da corrida diverge na posição dos carros (tempo aproximado). |
 | `quadro_dma.c/.h` (Copilot) | DMA geral e HDMA (direto, indireto, repetir) sem relógio, com teste `testes/teste_quadro_dma.c`. | O DMA do núcleo antigo é preso ao agendador. |
+
+### Correções do modo quadro após a revisão (27/11/2026)
+
+Revisão do Codex + Antigravity (13 achados) e depois do ChatGPT + Gemini (4 achados). CRCs de imagem e som iguais aos de antes nos 2400 quadros (3BC0F1DB / D1C6861A): o jogo não passa por nenhum desses casos, então as mudanças valem para a exatidão, não para o que aparece.
+
+- **Corrigido:**
+  - **DMA/HDMA, lado A:** não alcança $2100-$21FF nem $4000-$43FF nos bancos de sistema.
+  - **DMA $2180 ↔ WRAM:** não funciona (de A para B não faz nada; de B para A grava $FF).
+  - **HDMA:** contador de linhas de 8 bits (`$80` = 128 linhas).
+  - **Modo emulação:** a IRQ/NMI empilha P com B=0.
+  - **Linhas:** cada linha 0..224 é desenhada (a 0 não aparece) e só depois roda o HDMA dela.
+  - **Linha de IRQ:** fica de pé até ler `$4211`, ou até `$4200` desligar o temporizador.
+  - **Temporizador:** modos H, V e HV, disparando só quando o contador cruza o alvo, com várias IRQs por quadro. Conferido antes de cada escrita em $4200/$4207-$420A. A escrita refaz o prazo do laço. Na virada do quadro o cursor volta a 0.
+  - **Fim do quadro:** em laço.
+  - **`$4201`:** guardado (`$4213`/latch).
+  - **Valores do power-on:** `$4202`, `$4204/5`, H/VTIME.
+  - **Cache do plano:** 16K posições; a corrida no PC caiu de 0,869 para 0,809 ms.
+- **Descartado:**
+  - **DMA geral de uma vez,** sem se dividir em pedaços: aproximação de propósito. O jogo só faz DMA em VBlank ou com a tela desligada.
+  - **Progressão da leitura automática dos controles:** o jogo lê $4218/$421A depois do VBlank, já prontos.
+  - **Bits de barramento aberto em $4210-$4212:** o jogo testa só os bits definidos.
+  - **"$4211 não zera a linha de IRQ":** já zerava (`q_le_io`).

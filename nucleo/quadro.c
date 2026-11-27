@@ -36,10 +36,12 @@ static struct {
     QuadroDma dma;
     uint32_t vclock;                /* ciclos desde o comeco do quadro */
     uint64_t base;                  /* relogio mestre no comeco do quadro (som) */
-    unsigned prox_linha;            /* proxima linha a desenhar (1..224; 225 = acabou) */
-    uint8_t nmitimen, hdmaen, rdnmi, timeup, irq_linha, irq_feita, nmi_pendente, vblank_feito;
+    unsigned prox_linha;            /* proxima linha a tratar (0..224; 225 = acabou) */
+    uint32_t irq_visto;             /* o temporizador de IRQ ja foi conferido ate aqui */
+    uint8_t nmitimen, hdmaen, rdnmi, timeup, irq_linha, nmi_pendente, vblank_feito;
+    uint8_t reagenda;               /* o temporizador mudou: recalcular o proximo evento */
     uint16_t vtime, htime;
-    uint8_t mpya, mpyb, divb;
+    uint8_t mpya, mpyb, divb, wrio;
     uint16_t dividendo, rddiv, rdmpy;
     uint8_t joy[8];
     uint8_t desenhar;
@@ -50,10 +52,13 @@ const JSQuadroInfo *js_quadro_info(void) { return &Q.info; }
 
 /* ------------------------------------------------------------- planos e corpos --- */
 typedef struct { uint32_t chave; const JSV10_2TimingPlan *p; const uint32_t *par; uint16_t modelo; uint16_t ciclos[2]; } QPlano;
-static QPlano g_qplano[4096];
+/* 16384 posicoes: a corrida usa ~7.400 contextos; com 4096 as colisoes faziam a busca
+ * binaria do plano e do corpo de novo a cada volta. */
+enum { Q_CACHE_BITS = 14 };
+static QPlano g_qplano[1u << Q_CACHE_BITS];
 
 static const QPlano *q_plano(uint32_t chave) {
-    QPlano *c = &g_qplano[(chave * 2654435761u) >> 20];
+    QPlano *c = &g_qplano[(chave * 2654435761u) >> (32 - Q_CACHE_BITS)];
     const JSV10_2TimingPlan *p;
     const JSV10_2Corpo *k;
     const uint32_t *par = 0;
@@ -84,7 +89,7 @@ static void q_acesso_ppu(JSV10_2PpuAccess *a) {
     a->vblank_start = Q_VBLANK;
     a->nmi_scanline = Q_VBLANK;
     a->odd_frame = m->scheduler.field_odd;
-    a->io_port_output = 0xFFu;
+    a->io_port_output = Q.wrio;
     a->external_open_bus = m->open_bus;
 }
 
@@ -114,7 +119,7 @@ static uint8_t q_le_io(uint16_t off) {
         if (h >= Q_HBLANK || h < 16u) v |= 0x40u;
         if ((Q.nmitimen & 1u) && linha >= Q_VBLANK && linha < Q_VBLANK + 3u) v |= 0x01u;
         return v;
-    case 0x4213: return 0xFFu;
+    case 0x4213: return Q.wrio;
     case 0x4214: return (uint8_t)Q.rddiv;
     case 0x4215: return (uint8_t)(Q.rddiv >> 8);
     case 0x4216: return (uint8_t)Q.rdmpy;
@@ -193,11 +198,23 @@ static void q_escreve_b(void *ctx, uint8_t r, uint8_t v) {
     else if (r == 0x83u) m->wram_position = (m->wram_position & 0x0FFFFu) | ((uint32_t)(v & 1u) << 16);
 }
 
-static uint8_t q_le_a(void *ctx, uint32_t a) { (void)ctx; return q_le(Q.m, a & 0xFFFFFFu); }
-static void q_escreve_a(void *ctx, uint32_t a, uint8_t v) { (void)ctx; q_escreve(Q.m, a & 0xFFFFFFu, v); }
+/* Lado A do DMA/HDMA: no SNES ele nao alcanca o barramento B ($21xx) nem os registradores
+ * da CPU/DMA ($4000-$43FF): leitura da o barramento aberto, escrita e descartada. */
+static int q_a_bloqueado(uint32_t a) {
+    uint16_t off = (uint16_t)a;
+    return q_sistema((uint8_t)(a >> 16)) && ((off >= 0x2100u && off <= 0x21FFu) || (off >= 0x4000u && off <= 0x43FFu));
+}
+static uint8_t q_le_a(void *ctx, uint32_t a) { (void)ctx; a &= 0xFFFFFFu; return q_a_bloqueado(a) ? Q.m->open_bus : q_le(Q.m, a); }
+static void q_escreve_a(void *ctx, uint32_t a, uint8_t v) { (void)ctx; a &= 0xFFFFFFu; if (!q_a_bloqueado(a)) q_escreve(Q.m, a, v); }
 static const QuadroBarramento g_qbarra = {0, q_le_a, q_escreve_a, q_le_b, q_escreve_b};
 
+static void q_irq_confere(void);
+
 static void q_escreve_io(uint16_t off, uint8_t v) {
+    if (off == 0x4200u || (off >= 0x4207u && off <= 0x420Au)) {
+        q_irq_confere();   /* o que o contador ja cruzou vale pela configuracao antiga */
+        Q.reagenda = 1;
+    }
     switch (off) {
     case 0x4200:
         /* NMI ligada durante o VBlank com o pedido ainda de pe dispara na hora */
@@ -205,6 +222,7 @@ static void q_escreve_io(uint16_t off, uint8_t v) {
         Q.nmitimen = v;
         if (!(v & 0x30u)) { Q.timeup = 0; Q.irq_linha = 0; }
         break;
+    case 0x4201: Q.wrio = v; break;
     case 0x4202: Q.mpya = v; break;
     case 0x4203: Q.mpyb = v; Q.rdmpy = (uint16_t)(Q.mpya * v); Q.rddiv = v; break;
     case 0x4204: Q.dividendo = (uint16_t)((Q.dividendo & 0xFF00u) | v); break;
@@ -240,7 +258,7 @@ static int q_interrupcao(JSV10_2Machine *m, int nmi) {
     uint16_t vetor;
     if (m->cpu.e) {
         q_empilha(m, (uint8_t)(m->cpu.pc >> 8)); q_empilha(m, (uint8_t)m->cpu.pc);
-        q_empilha(m, (uint8_t)(m->cpu.p | 0x20u));
+        q_empilha(m, (uint8_t)((m->cpu.p | 0x20u) & ~0x10u));   /* B = 0: interrupcao de hardware */
         vetor = nmi ? 0xFFFAu : 0xFFFEu;
     } else {
         q_empilha(m, m->cpu.pbr);
@@ -258,14 +276,42 @@ static int q_interrupcao(JSV10_2Machine *m, int nmi) {
 }
 
 /* -------------------------------------------------------------------- eventos --- */
+enum { Q_SEM_IRQ = 0xFFFFFFFFu };
+
+/* Primeiro instante >= desde (neste quadro) em que o temporizador pede IRQ.
+ * $4200 bits 5:4: 01 = toda linha no H, 10 = linha V no comeco, 11 = linha V no H. */
+static uint32_t q_irq_alvo(uint32_t desde) {
+    unsigned modo = (Q.nmitimen >> 4) & 3u;
+    uint32_t h = (uint32_t)Q.htime * 4u, t;
+    if (!modo) return Q_SEM_IRQ;
+    if (modo != 2u && Q.htime > 339u) return Q_SEM_IRQ;
+    if (modo == 1u) {
+        t = (desde / Q_LINHA) * (uint32_t)Q_LINHA + h;
+        if (t < desde) t += Q_LINHA;
+        return t < Q_QUADRO ? t : Q_SEM_IRQ;
+    }
+    if (Q.vtime >= Q_LINHAS) return Q_SEM_IRQ;
+    t = Q.vtime * (uint32_t)Q_LINHA + (modo == 3u ? h : 0u);
+    return t >= desde ? t : Q_SEM_IRQ;
+}
+
+/* Registra os cruzamentos do temporizador ate vclock (neste quadro). irq_visto = primeiro
+ * ciclo ainda nao conferido. */
+static void q_irq_confere(void) {
+    uint32_t t;
+    while ((t = q_irq_alvo(Q.irq_visto)) != Q_SEM_IRQ && Q.vclock >= t) {
+        Q.timeup = 1; Q.irq_linha = 1;
+        Q.irq_visto = t + 1u;
+    }
+    if (Q.vclock + 1u > Q.irq_visto) Q.irq_visto = Q.vclock + 1u;
+}
+
 static uint32_t q_proximo_evento(void) {
-    uint32_t e = Q_QUADRO;
+    uint32_t e = Q_QUADRO, t;
     if (Q.prox_linha <= Q_VISIVEIS) e = Q.prox_linha * (uint32_t)Q_LINHA + Q_PONTO_DESENHO;
     if (!Q.vblank_feito && Q_VBLANK * (uint32_t)Q_LINHA < e) e = Q_VBLANK * (uint32_t)Q_LINHA;
-    if ((Q.nmitimen & 0x20u) && !Q.irq_feita && Q.vtime < Q_LINHAS) {
-        uint32_t t = Q.vtime * (uint32_t)Q_LINHA + ((Q.nmitimen & 0x10u) ? (uint32_t)Q.htime * 4u : 0u);
-        if (t >= Q.vclock && t < e) e = t;
-    }
+    t = q_irq_alvo(Q.irq_visto);
+    if (t < e) e = t;
     return e;
 }
 
@@ -273,15 +319,13 @@ static uint32_t q_proximo_evento(void) {
 static int q_eventos(void) {
     JSV10_2Machine *m = Q.m;
     int pronto = 0;
-    /* IRQ por V (e H, se ligada) */
-    if ((Q.nmitimen & 0x20u) && !Q.irq_feita && Q.vtime < Q_LINHAS) {
-        uint32_t t = Q.vtime * (uint32_t)Q_LINHA + ((Q.nmitimen & 0x10u) ? (uint32_t)Q.htime * 4u : 0u);
-        if (Q.vclock >= t) { Q.irq_feita = 1; Q.timeup = 1; Q.irq_linha = 1; }
-    }
-    /* linhas visiveis: HDMA da linha e desenho */
+    /* IRQ do temporizador: so quando o contador cruza o alvo (pode haver varias por quadro) */
+    q_irq_confere();
+    /* linhas 0..224: desenha a linha (a 0 nao aparece) e depois roda o HDMA do HBlank dela,
+     * que vale para a linha seguinte */
     while (Q.prox_linha <= Q_VISIVEIS && Q.vclock >= Q.prox_linha * (uint32_t)Q_LINHA + Q_PONTO_DESENHO) {
+        if (Q.desenhar && Q.prox_linha >= 1u) js_v10_2_ppu_render_scanline(&m->ppu, Q.prox_linha, Q.prox_linha - 1u);
         Q.vclock += quadro_hdma_linha(&Q.dma, Q.hdmaen, &g_qbarra);
-        if (Q.desenhar) js_v10_2_ppu_render_scanline(&m->ppu, Q.prox_linha, Q.prox_linha - 1u);
         Q.prox_linha++;
         Q.info.linhas++;
     }
@@ -305,15 +349,18 @@ static int q_eventos(void) {
         pronto = 1;
     }
     /* fim do quadro */
-    if (Q.vclock >= Q_QUADRO) {
+    /* while: um DMA enorme pode passar de um quadro (o quadro do meio fica sem linhas,
+     * VBlank e IRQ; aproximacao aceita, o jogo nao faz isso) */
+    while (Q.vclock >= Q_QUADRO) {
         Q.vclock -= Q_QUADRO;
         Q.base += Q_QUADRO;
-        Q.prox_linha = 1;
+        Q.irq_visto = 0;          /* o trecho ja andado do quadro novo e conferido abaixo */
+        Q.prox_linha = 0;
         Q.vblank_feito = 0;
-        Q.irq_feita = 0;
         Q.rdnmi = 0;
         m->scheduler.field_odd ^= 1u;
         quadro_hdma_inicia_quadro(&Q.dma, Q.hdmaen, &g_qbarra);
+        q_irq_confere();
     }
     return pronto;
 }
@@ -324,9 +371,11 @@ int js_quadro_liga(JSV10_2Machine *m) {
     memset(&Q, 0, sizeof(Q));
     Q.m = m;
     quadro_dma_inicia(&Q.dma);
-    Q.prox_linha = 1;
+    Q.prox_linha = 0;
     Q.base = m->scheduler.master_clock;
     Q.desenhar = 1;
+    Q.wrio = 0xFFu; Q.mpya = 0xFFu; Q.dividendo = 0xFFFFu;   /* valores do power-on */
+    Q.htime = Q.vtime = 0x1FFu;
     quadro_hdma_inicia_quadro(&Q.dma, Q.hdmaen, &g_qbarra);
     return 1;
 }
@@ -362,8 +411,7 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
             }
             if (Q.irq_linha && !(cpu->p & JS_P_I)) {
                 if (!q_interrupcao(m, 0)) goto parou;
-                Q.irq_linha = 0;   /* o tratador le $4211; no console a linha cai ali */
-                continue;
+                continue;   /* a linha de IRQ fica de pe ate o tratador ler $4211 (ou $4200 desligar) */
             }
             if (q_espera(m)) { Q.vclock = evento; Q.info.saltos_espera++; break; }
             c = q_plano(js_cpu_context_key(cpu));
@@ -377,6 +425,7 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
             }
             Q.vclock += c->ciclos[m->memsel ? 1 : 0];
             Q.info.instrucoes++;
+            if (Q.reagenda) { Q.reagenda = 0; break; }   /* IRQ reprogramada: novo prazo */
         }
         if (q_eventos()) return 1;
     }

@@ -40,8 +40,19 @@ uint8_t quadro_dma_le(const QuadroDma *d, uint16_t endereco) {
     return d->reg[(endereco >> 4) & 7][endereco & 15];
 }
 
-/* Um byte entre o barramento A (banco:off) e o B. */
+static int e_wram(uint32_t a) {
+    uint8_t banco = (uint8_t)(a >> 16);
+    uint16_t off = (uint16_t)a;
+    return (banco & 0xFE) == 0x7E || ((banco <= 0x3F || (banco >= 0x80 && banco <= 0xBF)) && off <= 0x1FFF);
+}
+
+/* Um byte entre o barramento A (banco:off) e o B. WRAM <-> $2180 (a porta da propria
+ * WRAM) nao funciona no SNES: A->B nao faz nada; B->A grava $FF (como o nucleo base). */
 static void passa_byte(const QuadroBarramento *b, int b_para_a, uint32_t ea, uint8_t rb) {
+    if (rb == 0x80 && e_wram(ea)) {
+        if (b_para_a) b->escreve_a(b->ctx, ea, 0xFF);
+        return;
+    }
     if (b_para_a) b->escreve_a(b->ctx, ea, b->le_b(b->ctx, rb));
     else b->escreve_b(b->ctx, rb, b->le_a(b->ctx, ea));
 }
@@ -126,10 +137,11 @@ uint32_t quadro_hdma_linha(QuadroDma *d, uint8_t hdmaen, const QuadroBarramento 
             }
             grava16(d, c, indireto ? 5 : 8, p);
         }
-        uint8_t n = NLTR(c);
-        uint8_t resto = (uint8_t)((n - 1) & 0x7F);
-        NLTR(c) = (uint8_t)((n & 0x80) | resto);
-        if (resto == 0) {
+        /* contador de 8 bits: decrementa e so entao olha o bit 7 (repete) e os 7 de baixo
+         * ($80 = 128 linhas com uma transferencia so, como no SNES) */
+        uint8_t n = (uint8_t)(NLTR(c) - 1u);
+        NLTR(c) = n;
+        if ((n & 0x7F) == 0) {
             ciclos += hdma_le_contador(d, c, b);
         } else {
             d->hdma_transfere[c] = (n & 0x80) ? 1 : 0;
