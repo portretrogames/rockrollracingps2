@@ -1,0 +1,116 @@
+# CLAUDE.md — Rock n' Roll Racing, port SNES → PS2 (<PREENCHER: código do disco/ID do OPL>), Retrogames
+
+Este arquivo tem só o que é estável (arquitetura, regras, comandos, ciclo de trabalho).
+O estado do projeto (versão atual, medidas, bugs abertos, o que foi testado onde) fica em
+`../INSTRUÇÕES IA/LEIA-PRIMEIRO.md`; os erros já vistos e corrigidos, em
+`../INSTRUÇÕES IA/erros/CATALOGO-DE-ERROS.md`. Regras do time (Copilot, revisores,
+nunca apagar sem perguntar, bancada): `~/PROJETOS/CLAUDE.md`. A lista das mudanças no
+núcleo e a regra do CRC: `nucleo/ORIGEM.md`. Não existe `CHECKLISTS.md` neste port ainda.
+
+## Sobre o projeto
+<!-- O revisar.sh manda esta seção (até o próximo "## ") aos revisores: mantenha curta. -->
+- **Dono:** Guilherme (Retrogames Patos de Minas). Publicado como Retrogames (`portretrogames`).
+- **Base:** recompilação estática de Junior-Jones (`Rock-N-Roll-Racing-SNES-Static-Recomp`,
+  v1.0.0, commit `84fe9a7`, licença zlib; clone em `referencia/rnrr-recomp`, fora do git).
+  O 65816 e o SPC700 do jogo já vêm traduzidos para C/C++ (`generated/current/v10_2`, lido
+  da `referencia/`, nunca copiado nem editado). O hardware do SNES (PPU, DMA/HDMA, S-DSP,
+  relógio) é o `runtime/` da base, copiado para `nucleo/` com as mudanças do port, todas
+  marcadas `PS2:` no comentário.
+- **Estado do backend PS2:** por enquanto só o bench (`testes/bench_pc.c`) roda no console.
+  A camada do PS2 (vídeo gsKit, som audsrv, libpad, pendrive/Memory Card, telas) ainda não
+  existe; vai em `Codigo/ps2/`, tirada da `Biblioteca` do port do Mario
+  (`SNES/Super Mario World/Codigo/Biblioteca`).
+- **Pacote:** ainda não há. <PREENCHER: quais arquivos vão para o pendrive (ELF, ROM do usuário em qual pasta)?>
+- **Para os revisores, nesta ordem (só defeito real; sem estilo; categoria sem achado =
+  "nenhum"):** núcleo que deixa de ser igual à base (CRC de imagem/som muda sem
+  motivo declarado); atalho de tempo/ciclo do 65816, SPC700 ou DSP que perde evento
+  (IRQ H/V, NMI, DMA, portas do APU); ponteiro cru ou acesso desalinhado; DMA desalinhado/cache;
+  malloc/pilha grande no laço; `double`/divisão de 64 bits novos em caminho quente;
+  guarda removida (`RNRR_CONFERIR`, conferências do índice de corpos); espera de hardware
+  sem saída. O que o PCSX2 aceita e o console não pesa mais.
+
+## Limites do PS2 (não extrapolar)
+- EE R5900 294,912 MHz, FPU só simples e não-IEEE; divisão de 64 bits (`__udivdi3`) e
+  divisão por variável são caras. Cache do EE: 16 KB de instruções e 8 KB de dados, contra
+  ~2,6 MB de código gerado e tabelas grandes: reduzir trocas entre 65816, SPC700/DSP e
+  desenho conta tanto quanto reduzir instruções.
+- RAM: <PREENCHER: tamanho do ELF + bss e folga do heap nos 32 MB, com ROM de 1 MB carregada>.
+- Pendrive: ~250 KB/s, ~160 setores/s no máximo (valor geral da bancada; este port ainda
+  não tem música em fluxo).
+- Alvo: 60 passos de jogo por segundo; meta de tela hoje: 33 ms por quadro na corrida
+  (30 imagens/s). Números medidos ficam no LEIA-PRIMEIRO; o perfil (`RNRR_PERFIL`) custa
+  ~10% e o ELF com log distorce o tempo.
+
+## Regras
+1. **Leia antes de mexer** no LEIA-PRIMEIRO e no catálogo de erros; ao corrigir um erro
+   novo, acrescente uma linha no catálogo.
+2. **Nada do jogo no git nem no pacote:** ROM (`.sfc`/`.smc`/`.zip`), `.srm`, `*.elf`,
+   `build/`, `.ppm`, logs, `referencia/`, `revisoes/`. Para o bench no PS2 a ROM é copiada
+   para `build/bench_ps2/rom.sfc` (fora do git) e apagada depois. `git status` antes de
+   cada commit.
+3. **Licença:** o núcleo é zlib (`THIRD-PARTY-NOTICES.txt` da base); o gerador do SPC700 usa
+   Snes9x/byuu como referência (`nucleo/v10_2_audio/SNES9X-LICENSE.txt`: não comercial; o port
+   é gratuito). Conferir de novo antes da primeira release. <PREENCHER: licença dos arquivos nossos?>
+4. **Português** nas respostas, nos comentários e nas mensagens de commit.
+5. **Tipos no EE:** `long` e ponteiros têm 64 bits no EE; em structs que espelham dados do
+   SNES/da base use `int32_t`/`uint32_t`/`int16_t`.
+6. **O PCSX2 perdoa o que o console não perdoa:** acesso desalinhado, endereço fora da RAM,
+   RAM não zerada, IRX com tamanho desalinhado, arredondamento de UV no GS. O que for de
+   hardware ou de tempo se confirma na bancada.
+7. **DMA/GS:** buffers alinhados a 16 bytes e cache escrita antes do envio (quando a camada
+   do PS2 existir).
+8. **Desempenho:** nada de `malloc` nem pilha grande no laço do jogo; tempo se mede no
+   console, nunca só no PC (o PC não representa o EE: catálogo D3).
+9. **O jogo tem de ficar igual à base (regra do CRC):** toda mudança no `nucleo/` mantém, no
+   `bench_pc` com 7.200 quadros sem botão, imagem `D53C3CC4` e som `6595B005` (iguais a
+   `BASE=1`); em 400 quadros, `5D420C16` e `9003AD58` (PC e PS2). Exceção só por decisão do
+   Guilherme (ex.: tempo por instrução em vez de por acesso, que muda o CRC), registrada em
+   `ORIGEM.md` e no LEIA-PRIMEIRO.
+10. **Código de terceiros:** `referencia/` nunca é editada nem publicada. Mudança na base vai
+    como mudança marcada `PS2:` no `nucleo/` (com a opção `-DRNRR_...` que volta ao original,
+    quando existir). Conferências (`RNRR_CONFERIR`, o "certificado de eventos") não se
+    afrouxam para ganhar tempo: os caminhos rápidos ficam desligados sob `RNRR_CONFERIR`.
+11. **Flags:** o padrão do bench é `-O3` (`OPT=` muda); não trocar flag para calar aviso. A base
+    compila sem avisos (`-w`) e o código nosso (`testes/`) com `-Wall -Wextra`.
+12. **Diga onde testou:** PC, PCSX2, rede (`host:`/PS2LINK) ou pendrive real; hoje só há medida
+    no PS2 real via PS2LINK.
+13. **Não invente API:** confira a assinatura em `$PS2SDK/ee/include` antes de usar.
+14. **Flags de diagnóstico** (`RNRR_PERFIL`, `RNRR_PERFIL_INSTR`, `RNRR_CONTADORES`,
+    `RNRR_CONFERIR`, `RNRR_CONTA_LENTOS`, `RNRR_CALLGRIND`) nunca no pacote. <PREENCHER: o script de
+    pacote ainda não existe; ele deve zerar todas essas flags, e flag nova entra na lista.>
+15. **Bancada:** um `ps2ctl` por vez; nunca `pkill -f` com texto que está no próprio comando
+    (catálogo B3/B4); contadores do EE em "ciclos" só em poucos quadros (catálogo B6).
+
+## Comandos (dentro de `Codigo/`)
+- **Bench no PC:** `bash testes/compilar_bench_pc.sh` → `build/bench_pc/bench` (`PG=1` gprof;
+  `BASE=1` runtime original; `OPT="..."`). Rodar:
+  `build/bench_pc/bench "../ROM/Rock N' Roll Racing (USA).sfc" 7200 [pasta_ppm|-] [roteiro|-] [medir_desde]`.
+- **Bench no PS2:** `bash testes/compilar_bench_ps2.sh` → `build/bench_ps2/bench.elf`
+  (`BASE=1`, `OPT`, `JOBS`).
+- **Medir no PS2 da bancada:** `bash testes/medir_ps2.sh 400 <rótulo> 300` (liga, abre o PS2LINK,
+  mede quadros 300-400, apaga a ROM de `build/` e desliga; `DEIXAR_LIGADO=1` para várias
+  medidas). Saída em `../ELF OU ISO TESTE/resultados_video/bench_<data>_<rótulo>.txt`; o bench
+  termina com `fim do bench: OK` ou `ERRO`. PS2LINK do Memory Card: `bash testes/abrir_ps2link_mc0.sh`.
+- **Perfil:** `OPT="-O3 -DRNRR_PERFIL"` (por parte; no EE conta ciclos do Count);
+  `-DRNRR_CONTADORES -DEVENTO0=n -DEVENTO1=n` (PCR0/PCR1); `-DRNRR_PERFIL_INSTR`; callgrind no
+  PC com `OPT="-O3 -g -DRNRR_CALLGRIND"` (detalhes no LEIA-PRIMEIRO).
+- **Geradores (rodam na compilação do bench):** `testes/gerar_indice_corpos.py`,
+  `testes/gerar_smp_por_opcode.py`; lista de fontes em `testes/fontes_nucleo.sh`.
+- **Verificação rápida:** <PREENCHER: ainda não há `check.sh`; usar a conferência do CRC (regra 9)
+  + `git status` até criar um>.
+- **PCSX2:** <PREENCHER: sem script do PCSX2 neste port; vai ser usado?>
+- **Pacote:** <PREENCHER: ainda não existe; ver "Pacote" acima>.
+- **Revisão:** `~/PROJETOS/revisar.sh HEAD~1` → `revisoes/<data>-completa.md` (o LEIA-PRIMEIRO
+  cita `~/PROJETOS/_BACKUPS/revisar.sh`: conferir qual é o certo). Arquivo novo só entra com
+  `git add -N` antes.
+
+## Ciclo de cada tarefa
+1. Ler os arquivos envolvidos, `nucleo/ORIGEM.md` e o catálogo de erros.
+2. Plano curto (até 5 itens), os 2 maiores riscos e o que está sendo assumido.
+3. Mudança pequena e no lugar certo (`nucleo/`, `testes/`, depois `ps2/`), marcada `PS2:`.
+4. Compilar PC e PS2, conferir o CRC (regra 9) no PC e no console; medir no console o que
+   for de desempenho.
+5. Commit (português, com as linhas de coautoria), `revisar.sh HEAD~1`, conferir cada achado
+   (descartados com o motivo).
+6. Atualizar o LEIA-PRIMEIRO (e o catálogo, se foi erro; versão nova também em `ORIGEM.md`) e
+   reportar: o que mudou, onde foi testado (PC ou console) e a medida antes/depois.
