@@ -5,6 +5,9 @@
 #include "ajustes/formato.h"
 #include "arquivos/files.h"
 #include "jogo.h"
+#ifdef RNRR_QUADRO
+#include "gs_ps2.h"
+#endif
 #include <audsrv.h>
 #include <debug.h>
 #include <dmaKit.h>
@@ -44,6 +47,13 @@ static uint32_t pixels[RNRR_LARGURA * RNRR_ALTURA] __attribute__((aligned(64)));
 static int16_t stereo[RNRR_MAX_AMOSTRAS * 2] __attribute__((aligned(64)));
 static GSGLOBAL *gs;
 static GSTEXTURE texture;
+/* v3h: a imagem do jogo sai pelo GS direto na textura (gs_ps2.c); gs_quer = o jogador nao
+   desligou (L2+R2+L1 troca entre o GS e o desenhador de software, para comparar). */
+#ifdef RNRR_GS_DESLIGADO
+static bool gs_desenho, gs_quer = false;   /* teste: comeca no desenhador de software */
+#else
+static bool gs_desenho, gs_quer = true;
+#endif
 static bool pad_open[2];
 static bool sound;
 static int audio_capacity;  /* bytes no buffer circular do audsrv */
@@ -109,11 +119,15 @@ static bool start_audio(void) {
   return audio_capacity >= RNRR_AMOSTRAS * 4 * 2;
 }
 
-static void start_drivers(bool from_disc) {
+static void start_drivers(bool from_disc, bool from_host) {
   SifInitRpc(0);
-  while (!SifIopReset("", 0)) {}
-  while (!SifIopSync()) {}
-  SifInitRpc(0);
+  /* Aberto pelo PS2LINK da bancada (host:, so em teste): sem reset do IOP, que
+     derrubaria o host: de onde vem a ROM. */
+  if (!from_host) {
+    while (!SifIopReset("", 0)) {}
+    while (!SifIopSync()) {}
+    SifInitRpc(0);
+  }
   sbv_patch_enable_lmb();
   sbv_patch_disable_prefix_check();
   /* De uma imagem de disco (modo ISO do OPL) o pendrive esta em uso pelo
@@ -253,6 +267,12 @@ static void video_abre(int modo, bool compat) {
   video.modo = modo;
   video.p480 = modo == RNRR_VIDEO_480P;
   video.compat = compat;
+#ifdef RNRR_QUADRO
+  /* a VRAM foi zerada: o GS refaz os caches; sem VRAM ou alvo desalinhado, software */
+  gs_ps2_prepara(gs, texture.Vram);   /* sempre: o atalho L1 pode ligar depois */
+  gs_desenho = gs_quer && gs_ps2_pronto() && rnrr_jogo_gs(gs_ps2_alvo());
+  if (!gs_desenho) rnrr_jogo_gs(NULL);
+#endif
 }
 
 /* Menus (carregando, AJUSTES, "A IMAGEM APARECEU?"): o lado IOP do audsrv
@@ -292,7 +312,7 @@ static void draw_text(unsigned x, unsigned y, const char *msg, uint32_t bg) {
     {7,4,7,1,7},{7,4,7,5,7},{7,1,1,1,1},{7,5,7,5,7},{7,5,7,1,7},
     {0,0,7,0,0},{0,2,0,2,0},{0,0,0,0,2}
   };
-  unsigned width = (unsigned)strlen(msg) * 4 + 2;
+  unsigned width = ((unsigned)strlen(msg) * 4 + 2 + 3) & ~3u;   /* multiplo de 4 (sobe pelo GS) */
   if (x + width > RNRR_LARGURA) width = RNRR_LARGURA - x;
   for (unsigned row = 0; row < 7; ++row)
     for (unsigned col = 0; col < width; ++col)
@@ -305,6 +325,9 @@ static void draw_text(unsigned x, unsigned y, const char *msg, uint32_t bg) {
       for (unsigned col = 0; col < 3; ++col)
         if (g[row] & (4 >> col)) pixels[(y + 1 + row) * RNRR_LARGURA + x + 1 + i*4 + col] = 0x00ffffff;
   }
+#ifdef RNRR_QUADRO
+  if (gs_desenho) gs_ps2_sobe_ret(pixels, RNRR_LARGURA, x, y, width, 7);   /* por cima do quadro do GS */
+#endif
 }
 
 /* "AJUSTES CARREGADOS: ..." e "AJUSTES SALVOS: ...", por 4 segundos. */
@@ -321,11 +344,18 @@ static void draw_notice(void) {
 static void present(void) {
   draw_notice();
   if (perf.on && perf.text[0]) draw_text(8, RNRR_ALTURA - 26, perf.text, 0x00402000);
-  SyncDCache(pixels, pixels + RNRR_LARGURA * RNRR_ALTURA);
+#ifdef RNRR_QUADRO
+  if (gs_desenho && !gs_ps2_pronto()) {   /* o GIF nao respondeu: volta ao desenhador do EE */
+    gs_desenho = false;
+    rnrr_jogo_gs(NULL);
+  }
+#endif
+  if (!gs_desenho) SyncDCache(pixels, pixels + RNRR_LARGURA * RNRR_ALTURA);
   gs->PrimAlphaEnable = GS_SETTING_OFF;
   gsKit_clear(gs, GS_SETREG_RGBAQ(0, 0, 0, 0, 0));
-  gsKit_texture_send_inline(gs, texture.Mem, texture.Width, texture.Height,
-                            texture.Vram, texture.PSM, texture.TBW, GS_CLUT_NONE);
+  if (!gs_desenho)   /* com o GS, o quadro ja esta na textura */
+    gsKit_texture_send_inline(gs, texture.Mem, texture.Width, texture.Height,
+                              texture.Vram, texture.PSM, texture.TBW, GS_CLUT_NONE);
   /* 480p: 224 linhas do SNES -> 448 da TV, centradas nas 480 visiveis. */
   float top = video.p480 ? 16.0f : 0.0f;
   float height = video.p480 ? 2.0f * RNRR_ALTURA : (float)gs->Height;
@@ -350,7 +380,7 @@ static void present(void) {
 
 /* L2+R2 + Quadrado: scanlines ligadas/desligadas (480p). L2+R2 + Circulo:
    suavizacao (desligada, media, forte).
-   L2+R2 + Triangulo: medidor de desempenho. L2+R2 + Xis: 4:3 / 16:9 (tela).
+   L2+R2 + Triangulo: medidor de desempenho. L2+R2 + Xis: 4:3 / 16:9 (tela). L2+R2 + L1: desenho pelo GS / pelo EE.
    Enquanto L2+R2 estao apertados o controle nao manda nada ao jogo. */
 static uint16_t video_hotkeys(uint16_t game, uint16_t raw, uint16_t *previous) {
   uint16_t pressed = raw & ~*previous;
@@ -364,6 +394,14 @@ static uint16_t video_hotkeys(uint16_t game, uint16_t raw, uint16_t *previous) {
     opcoes_trocadas = true;
   }
   if (pressed & PAD_TRIANGLE) perf.on = !perf.on, perf.text[0] = 0;
+#ifdef RNRR_QUADRO
+  if (pressed & PAD_L1) {   /* GS <-> desenhador de software */
+    gs_quer = !gs_quer;
+    if (gs_quer) gs_ps2_tudo_sujo();
+    gs_desenho = gs_quer && gs_ps2_pronto() && rnrr_jogo_gs(gs_ps2_alvo());
+    if (!gs_desenho) rnrr_jogo_gs(NULL);
+  }
+#endif
   if (pressed & PAD_CROSS) {
     video.wide = !video.wide;
     opcoes.tela = video.wide;
@@ -517,7 +555,7 @@ int main(int argc, char **argv) {
   bool from_disc = rnrr_path_is_disc(folder);
   video_abre(VIDEO_AJUSTES, false);
   carregando(from_disc ? "Controles e Memory Card..." : "Pendrive, controles e Memory Card...", 1);
-  start_drivers(from_disc);
+  start_drivers(from_disc, strncmp(folder, "host", 4) == 0);
   if (!sound) printf("RNRR: audio indisponivel, continuando.\n");
   carregando("Procurando o jogo...", 2);
   uint8_t *rom = NULL;
@@ -567,6 +605,11 @@ int main(int argc, char **argv) {
     if (fontes[i]->suave >= 0) opcoes.suave = fontes[i]->suave;
     if (fontes[i]->compat >= 0) opcoes.compat = fontes[i]->compat;
   }
+#ifdef RNRR_TESTE_VIDEO
+  /* so na bancada (testes/rodar_port_ps2.sh): modo fixo, sem confirmar e sem gravar */
+  opcoes.video = salvo.video = RNRR_TESTE_VIDEO;
+  salvo.tela = opcoes.tela; salvo.suave = opcoes.suave; salvo.compat = opcoes.compat;
+#endif
   const bool conhecido = salvo.video >= 0 && salvo.tela >= 0 && salvo.suave >= 0;
   const RnrrOptions inicio = opcoes;
   const char *lugar = rnrr_save_location();

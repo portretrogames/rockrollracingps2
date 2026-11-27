@@ -1,0 +1,57 @@
+#!/bin/bash
+# Roda o RNRR.ELF do port no PS2 da bancada pelo PS2LINK (host:), sem pendrive, e tira
+# fotos da tela pela captura. A ROM vai numa copia temporaria (pasta em /tmp, apagada
+# no fim, nunca no git). Sem reset do IOP quando aberto por host: (ps2/main.c), o
+# PS2LINK continua servindo a ROM e os ajustes.
+# O ELF de teste e compilado com PS2_OPT="-DRNRR_TESTE_VIDEO=2" (480i, sem confirmar nem
+# gravar; a captura da bancada nao mostra o 240p).
+# Uso: bash testes/rodar_port_ps2.sh [segundos de jogo=60] [rotulo] ["botoes durante o jogo"]
+#   botoes: sequencia do ps2ctl seq feita depois de entrar no jogo (ex. "WAIT:20000 START").
+# Saida: "../ELF OU ISO TESTE/resultados_video/port_<data>_<rotulo>/" (fotos t*.jpg e log.txt).
+# Desliga o PS2 no fim (DEIXAR_LIGADO=1 nao desliga). Um teste por vez na bancada.
+set -euo pipefail
+AQUI="$(cd "$(dirname "$0")/.." && pwd)"
+export PATH="$HOME/PROJETOS/_BACKUPS/AUTOMACAO_PS2/pc:$PATH"
+SEG="${1:-60}"; ROT="${2:-port}"; BOT="${3:-}"
+ELF="$AQUI/../ELF OU ISO TESTE/APPS/RNRR/RNRR.ELF"
+ROM="$AQUI/../ROM/Rock N' Roll Racing (USA).sfc"
+SAI="$AQUI/../ELF OU ISO TESTE/resultados_video/port_$(date +%Y-%m-%d_%H%M)_$ROT"
+TMP="$(mktemp -d /tmp/rnrr_port.XXXXXX)"
+mkdir -p "$SAI"
+BOTPID=""
+fim() {
+  [ -n "$BOTPID" ] && { kill "$BOTPID" 2>/dev/null; wait "$BOTPID" 2>/dev/null; } || true
+  pkill -x ps2client 2>/dev/null || true   # -x: so o ps2client
+  rm -rf "$TMP"                             # a copia da ROM sai daqui
+  [ "${DEIXAR_LIGADO:-0}" = 1 ] || ps2ctl off >/dev/null || true
+}
+trap fim EXIT
+# Foto direta da placa (a captura de fundo do ps2tela ficava presa num quadro velho
+# depois das trocas de modo de video); pula ~1 s de quadros.
+foto() {
+  ps2tela --parar >/dev/null 2>&1 || true
+  timeout 25 ffmpeg -loglevel quiet -y -f v4l2 -input_format mjpeg -video_size 1280x720 -i "${PS2_VIDEO:-/dev/video0}" \
+    -vf "select=gte(n\\,30)" -frames:v 1 "$1" >/dev/null 2>&1 || true
+}
+B="$(ps2tela --brilho 2>/dev/null || echo 0)"
+if [ "${B%%.*}" -lt 10 ] 2>/dev/null; then ps2ctl power >/dev/null; sleep 3; fi
+bash "$AQUI/testes/abrir_ps2link_mc0.sh"
+cp "$ELF" "$TMP/RNRR.ELF"
+cp "$ROM" "$TMP/RNRR.SFC"
+( cd "$TMP" && exec ps2run RNRR.ELF > "$SAI/log.txt" 2>&1 ) &
+sleep 25
+foto "$SAI/t00_ajustes.jpg"
+# VIDEO=n: n vezes para a direita no ajuste de video (0 = o salvo; 1 = 480p a partir de
+# 240p; a captura da bancada nao mostra o 240p). Depois JOGAR, "a imagem apareceu?" e a abertura
+for ((i = 0; i < ${VIDEO:-0}; i++)); do ps2ctl press RIGHT 80 >/dev/null; sleep 0.6; done
+ps2ctl press CROSS 100 >/dev/null; sleep 3
+ps2ctl press CROSS 100 >/dev/null; sleep 2
+ps2ctl press CROSS 100 >/dev/null; sleep 2
+if [ -n "$BOT" ]; then ( ps2ctl seq "$BOT" >/dev/null || true ) & BOTPID=$!; fi
+for ((s = 0; s < SEG; s += 10)); do
+  sleep 10
+  foto "$SAI/t$(printf %03d $((s + 10))).jpg"
+done
+[ -n "$BOTPID" ] && wait "$BOTPID" 2>/dev/null || true
+grep -v '^\.*$' "$SAI/log.txt" | grep -E 'RNRR|GS|parou|erro|Exception|EPC' | tail -40 || true
+echo "fotos e log em: $SAI"

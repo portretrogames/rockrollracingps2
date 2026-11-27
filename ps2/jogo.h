@@ -52,4 +52,11 @@ const uint16_t *rnrr_jogo_quadro16(void);
 /* Quadros mostrados desde rnrr_jogo_inicia. */
 uint32_t rnrr_jogo_quadros(void);
 
+/* v3h: a imagem passa a sair pelo GS (alvo de gs/desenho_gs.h; NULL volta ao desenhador de
+   software). Com o GS, rnrr_jogo_quadro nao preenche pixels (so diz se desenha) e o
+   quadro de 16 bits (rnrr_jogo_quadro16) fica sem a imagem: ninguem o le nesse modo. false
+   se o jogo nao esta ligado ou se o port nao tem o modo quadro. */
+struct GsAlvo;
+bool rnrr_jogo_gs(const struct GsAlvo *alvo);
+
 #endif

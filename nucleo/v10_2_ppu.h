@@ -42,6 +42,18 @@ typedef struct JSV10_2PpuFrameInfo {
     uint64_t bgr555_digest;
 } JSV10_2PpuFrameInfo;
 
+struct JSV10_2Ppu;
+/* PS2 (desenho no GS, gs/desenho_gs.c): com ps2_gs ligado, o render_scanline entrega a
+ * linha ao gancho em vez de desenhar (ou alem de desenhar, com ps2_gs_tambem_soft, para o
+ * teste no PC); o PPU avisa antes de mudar a VRAM ou a CGRAM (o que ja foi gravado das
+ * linhas anteriores e desenhado antes, com o estado da epoca). */
+typedef struct JSV10_2PpuGanchos {
+    void (*linha)(void *ctx, struct JSV10_2Ppu *p, unsigned raster_y, unsigned output_y, int ja_desenhada);
+    void (*antes_vram)(void *ctx, struct JSV10_2Ppu *p, uint16_t byte);
+    void (*antes_cgram)(void *ctx, struct JSV10_2Ppu *p);
+    void (*fim_quadro)(void *ctx, struct JSV10_2Ppu *p);
+} JSV10_2PpuGanchos;
+
 typedef struct JSV10_2Ppu {
     uint8_t vram[JSV10_2_VRAM_BYTES], vram_known[JSV10_2_VRAM_BYTES];
     uint8_t oam[JSV10_2_OAM_BYTES], oam_known[JSV10_2_OAM_BYTES];
@@ -84,6 +96,9 @@ typedef struct JSV10_2Ppu {
     uint32_t ps2_geracao;      /* PS2: muda a cada power_on (o cache do desenho recomeca) */
     uint8_t ps2_sem_desenho;   /* PS2 v3: 1 = o quadro em andamento nao e desenhado nem publicado
                                   (quem chama decide antes do quadro; 0 = igual a base) */
+    uint8_t ps2_gs_tambem_soft;              /* PS2: com ganchos, desenha tambem (teste) */
+    const JSV10_2PpuGanchos *ps2_gs;         /* PS2: ganchos do desenho no GS (0 = sem) */
+    void *ps2_gs_ctx;
 } JSV10_2Ppu;
 
 void js_v10_2_ppu_power_on(JSV10_2Ppu *p);
@@ -94,6 +109,14 @@ uint16_t js_v10_2_ppu_vram_word_address(const JSV10_2Ppu *p);
 int js_v10_2_ppu_render_scanline(JSV10_2Ppu *p, unsigned raster_y, unsigned output_y);
 int js_v10_2_ppu_render_frame(JSV10_2Ppu *p, JSV10_2PpuFrameInfo *info);
 int js_v10_2_ppu_read_frame_bgr555(const JSV10_2Ppu *p, uint32_t offset, void *out, size_t size);
+/* PS2 (desenho no GS): a linha pelo desenhador de software (no framebuffer), os OBJ de
+ * uma linha (como o desenhador: paleta 128-255 ou 0, prioridade 0-3; liga as flags de
+ * sobra) e as prioridades do SNES (as mesmas que o desenhador compara). */
+int js_v10_2_ppu_desenha_linha_soft(JSV10_2Ppu *p, unsigned raster_y, unsigned output_y);
+void js_v10_2_ppu_obj_linha(JSV10_2Ppu *p, unsigned output_y, uint8_t pals[256], uint8_t pris[256]);
+unsigned js_v10_2_ppu_prio_bg(const JSV10_2Ppu *p, unsigned mode, unsigned l, unsigned hi);
+unsigned js_v10_2_ppu_prio_obj(const JSV10_2Ppu *p, unsigned mode, unsigned pri);
+unsigned js_v10_2_ppu_bpp(unsigned mode, unsigned l);
 #ifdef __cplusplus
 }
 #endif

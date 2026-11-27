@@ -52,13 +52,13 @@ JSV10_2PpuResult js_v10_2_ppu_write(JSV10_2Ppu*p,uint16_t addr,uint8_t v,const J
  case 0x2115u:p->vram_increment=(v&3u)==0u?1u:(v&3u)==1u?32u:128u;p->vram_remap=(v>>2)&3u;p->vram_inc_on_high=(v&0x80u)!=0;break;
  case 0x2116u:p->vram_address=(uint16_t)((p->vram_address&0x7F00u)|v);r=update_vram_buffer(p,a);if(r!=JSV10_2_PPU_OK)return r;break;
  case 0x2117u:p->vram_address=(uint16_t)((p->vram_address&0x00FFu)|((uint16_t)(v&0x7Fu)<<8));r=update_vram_buffer(p,a);if(r!=JSV10_2_PPU_OK)return r;break;
- case 0x2118u:case 0x2119u:b=(uint32_t)js_v10_2_ppu_vram_word_address(p)<<1;b+=(addr==0x2119u);if(can_vram(p,a)){p->vram[b]=v;p->vram_known[b]=1u;}if((addr==0x2118u&&!p->vram_inc_on_high)||(addr==0x2119u&&p->vram_inc_on_high))p->vram_address=(uint16_t)((p->vram_address+p->vram_increment)&0x7FFFu);break;
+ case 0x2118u:case 0x2119u:b=(uint32_t)js_v10_2_ppu_vram_word_address(p)<<1;b+=(addr==0x2119u);if(can_vram(p,a)){/* PS2: aviso ao desenho pelo GS */if(p->ps2_gs&&p->vram[b]!=v)p->ps2_gs->antes_vram(p->ps2_gs_ctx,p,(uint16_t)b);p->vram[b]=v;p->vram_known[b]=1u;}if((addr==0x2118u&&!p->vram_inc_on_high)||(addr==0x2119u&&p->vram_inc_on_high))p->vram_address=(uint16_t)((p->vram_address+p->vram_increment)&0x7FFFu);break;
  case 0x211Au:p->mode7_large_map=(v&0x80u)!=0;p->mode7_fill_tile0=(v&0x40u)!=0;p->mode7_hmirror=v&1u;p->mode7_vmirror=(v>>1)&1u;break;
  case 0x211Bu:case 0x211Cu:case 0x211Du:case 0x211Eu:i=addr-0x211Bu;p->mode7_matrix[i]=(int16_t)(((uint16_t)v<<8)|p->mode7_latch);p->mode7_latch=v;break;
  case 0x211Fu:p->mode7_center_x=(int16_t)(((uint16_t)v<<8)|p->mode7_latch);p->mode7_latch=v;break;
  case 0x2120u:p->mode7_center_y=(int16_t)(((uint16_t)v<<8)|p->mode7_latch);p->mode7_latch=v;break;
  case 0x2121u:p->cgram_address=v;p->cgram_latch=0u;break;
- case 0x2122u:if(!can_cgram(p,a))return renderer(p);ca=p->cgram_address;if(p->cgram_latch){v&=0x7Fu;if(!p->cgram_write_buffer_known)return unknown(p);p->cgram[ca]=(uint16_t)(p->cgram_write_buffer|((uint16_t)v<<8));p->cgram_known_lo[ca]=1u;p->cgram_known_hi[ca]=1u;p->cgram_address=(uint8_t)(p->cgram_address+1u);}else{p->cgram_write_buffer=v;p->cgram_write_buffer_known=1u;}p->cgram_latch^=1u;break;
+ case 0x2122u:if(!can_cgram(p,a))return renderer(p);ca=p->cgram_address;if(p->cgram_latch){v&=0x7Fu;if(!p->cgram_write_buffer_known)return unknown(p);/* PS2: aviso ao desenho pelo GS */if(p->ps2_gs&&p->cgram[ca]!=(uint16_t)(p->cgram_write_buffer|((uint16_t)v<<8)))p->ps2_gs->antes_cgram(p->ps2_gs_ctx,p);p->cgram[ca]=(uint16_t)(p->cgram_write_buffer|((uint16_t)v<<8));p->cgram_known_lo[ca]=1u;p->cgram_known_hi[ca]=1u;p->cgram_address=(uint8_t)(p->cgram_address+1u);}else{p->cgram_write_buffer=v;p->cgram_write_buffer_known=1u;}p->cgram_latch^=1u;break;
  case 0x2123u:process_window(p,v,0u);break;case 0x2124u:process_window(p,v,2u);break;case 0x2125u:process_window(p,v,4u);break;
  case 0x2126u:p->window[0].left=v;break;case 0x2127u:p->window[0].right=v;break;case 0x2128u:p->window[1].left=v;break;case 0x2129u:p->window[1].right=v;break;
  case 0x212Au:for(i=0;i<4;i++)p->mask_logic[i]=(v>>(2u*i))&3u;break;case 0x212Bu:p->mask_logic[4]=v&3u;p->mask_logic[5]=(v>>2)&3u;break;

@@ -4,7 +4,7 @@
 # Saida: build/port_ps2/game.elf (com simbolos) e "../ELF OU ISO TESTE/APPS/RNRR/RNRR.ELF"
 # (sem simbolos). A ROM nunca e copiada: o jogador poe RNRR.SFC na pasta APPS/RNRR.
 # Variaveis: OPT (padrao -O3 no nucleo; a camada ps2/ usa -O2, como o Mario),
-#   VERSAO (padrao "dev"), JOBS (padrao nproc).
+#   VERSAO (padrao "dev"), JOBS (padrao nproc), PS2_OPT (-D... so da camada ps2/, para testes).
 set -euo pipefail
 AQUI="$(cd "$(dirname "$0")/.." && pwd)"
 [ "${BASE:-0}" = 1 ] && { echo "BASE=1 so serve para o bench"; exit 1; }
@@ -21,7 +21,7 @@ PS2INC=(-I"$PS2SDK/ee/include" -I"$PS2SDK/common/include" -I"$PS2SDK/ports/inclu
 # O port usa o modo quadro (nucleo/quadro.c); EXATO=1 volta ao nucleo ciclo a ciclo.
 [ "${EXATO:-0}" = 1 ] || OPT="$OPT -DRNRR_QUADRO"
 FL_NUCLEO=(-D_EE -G0 $OPT -DSC_SMP_AOT=1 "${PS2INC[@]}" "${INC[@]}")
-FL_PS2=(-D_EE -G0 -O2 $([ "${EXATO:-0}" = 1 ] || echo -DRNRR_QUADRO) -fno-strict-aliasing -fwrapv -Wall -Wextra -Wno-unknown-pragmas
+FL_PS2=(-D_EE -G0 -O2 $([ "${EXATO:-0}" = 1 ] || echo -DRNRR_QUADRO) ${PS2_OPT:-} -fno-strict-aliasing -fwrapv -Wall -Wextra -Wno-unknown-pragmas
         -DRNRR_VERSAO="\"$VERSAO\"" "${PS2INC[@]}" "${INC[@]}" -I"$AQUI/ps2" -I"$AQUI/ps2/compat"
         -I"$AQUI/ps2/audsrv/include")
 
@@ -70,7 +70,7 @@ for p in "${PIDS[@]}"; do wait "$p" || FALHOU=1; done
 ( cd "$SAI"
   mips64r5900el-ps2-elf-g++ -T"$PS2SDK/ee/startup/linkfile" -G0 -Wl,--gc-sections,-zmax-page-size=128 \
     -L"$PS2SDK/ee/lib" -L"$PS2SDK/ports/lib" -L"$GSKIT/lib" "${OBJS[@]#"$SAI/"}" "${IRX_OBJS[@]#"$SAI/"}" \
-    -lgskit -ldmakit -lpatches -lpad -lmc -laudsrv -ldebug -lunzip -lz -lm -o game.elf )
+    -lgskit -ldmakit -ldma -lpatches -lpad -lmc -laudsrv -ldebug -lunzip -lz -lm -o game.elf )
 mips64r5900el-ps2-elf-size "$SAI/game.elf"
 mips64r5900el-ps2-elf-strip --strip-all -o "$DESTINO/RNRR.ELF" "$SAI/game.elf"
 echo "ELF: $DESTINO/RNRR.ELF ($VERSAO)"

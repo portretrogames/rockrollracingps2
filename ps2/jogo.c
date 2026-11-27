@@ -7,11 +7,13 @@
 #include "v10_2_machine.h"
 #ifdef RNRR_QUADRO
 #include "quadro.h"   /* v3e: modo quadro (padrao do port; o bench escolhe) */
+#include "desenho_gs.h"   /* v3h: desenho pelo GS (so no modo quadro) */
 #endif
 
 /* A maquina tem ~511 KB: fica no bss, nunca na pilha nem em malloc. */
 static JSV10_2Machine g_m;
 static bool g_ligado;
+static bool g_gs;   /* v3h: a imagem sai pelo GS (rnrr_jogo_gs); pixels nao e preenchido */
 static uint32_t g_quadros;
 
 /* Passos (instrucoes do 65816) sem quadro pronto antes de desistir. Um quadro
@@ -126,7 +128,7 @@ bool rnrr_jogo_quadro(uint16_t p1, uint16_t p2, uint32_t *pixels, unsigned pitch
       return false;
     }
   }
-  if (pixels) converte(pixels, pitch ? pitch : RNRR_LARGURA);
+  if (pixels && !g_gs) converte(pixels, pitch ? pitch : RNRR_LARGURA);
   js_v10_2_frame_acknowledge(&g_m);
   ++g_quadros;
   g_som = NULL;
@@ -142,3 +144,16 @@ const uint16_t *rnrr_jogo_quadro16(void) {
 }
 
 uint32_t rnrr_jogo_quadros(void) { return g_quadros; }
+
+bool rnrr_jogo_gs(const struct GsAlvo *alvo) {
+#ifdef RNRR_QUADRO
+  if (!g_ligado) return false;
+  if (alvo) gs_liga(&g_m.ppu, alvo, 0);
+  else gs_desliga(&g_m.ppu);
+  g_gs = alvo != NULL;
+  return true;
+#else
+  (void)alvo;
+  return false;
+#endif
+}

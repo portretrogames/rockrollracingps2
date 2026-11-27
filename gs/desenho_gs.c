@@ -1,0 +1,173 @@
+/* Desenho do PPU pelo GS: faixas de linhas e a lista de tiles (veja desenho_gs.h). */
+#include <stddef.h>
+#include <string.h>
+#include "desenho_gs.h"
+
+typedef struct Faixa {
+    unsigned y0, y1;
+    uint8_t inid, r05, r07[4], r0b, r0c, main;
+    uint16_t scroll[8];
+    uint8_t prio[4][2];
+} Faixa;
+
+static struct {
+    const GsAlvo *alvo;
+    Faixa f[GS_LINHAS];
+    unsigned n;
+    uint16_t obj_cor[GS_LINHAS][256];
+    uint8_t obj_z[GS_LINHAS][256];
+    uint8_t brilho[GS_LINHAS];
+    GsInfo info;
+} G;
+
+const GsInfo *gs_info(void) { return &G.info; }
+
+static uint16_t vr16(const JSV10_2Ppu *p, uint32_t a) {
+    return (uint16_t)(p->vram[a & 0xffffu] | ((uint16_t)p->vram[(a + 1u) & 0xffffu] << 8));
+}
+
+/* Linha que o GS desenha igual ao desenhador (o resto vai pelo software). */
+static int suportada(const JSV10_2Ppu *p) {
+    const uint8_t *r = p->registers;
+    unsigned mode = r[0x05] & 7u, main = r[0x2c] & 0x1fu, cgw = r[0x30], cga = r[0x31];
+    if (r[0x00] & 0x80u) return 1;                          /* tela apagada: preto */
+    if (mode != 0u && mode != 1u && mode != 3u) return 0;
+    if (r[0x05] & 0xf0u) return 0;                          /* tiles 16x16 */
+    if ((r[0x06] & 0xf0u) && (r[0x06] & main & 0x0fu)) return 0;   /* mosaico */
+    if (r[0x2e] & main) return 0;                           /* janelas na tela principal */
+    if ((cgw >> 6) & 3u) return 0;                          /* recorte para preto */
+    if ((cga & 0x3fu) && ((cgw >> 4) & 3u) != 3u) return 0; /* mistura de cor possivel */
+    if (mode == 3u && (cgw & 1u)) return 0;                 /* cor direta */
+    if (r[0x33] & 0x0fu) return 0;                          /* hires, entrelacado, overscan */
+    return 1;
+}
+
+static void emite_faixa(const JSV10_2Ppu *p, const Faixa *f) {
+    const GsAlvo *a = G.alvo;
+    unsigned mode = f->r05 & 7u, l;
+    int apagada = (f->inid & 0x80u) != 0;
+    a->faixa(a->ctx, f->y0, f->y1, (uint16_t)(p->cgram[0] & 0x7fffu), apagada);
+    G.info.faixas++;
+    if (apagada) return;
+    for (l = 0; l < 4u; l++) {
+        unsigned bb = js_v10_2_ppu_bpp(mode, l), sc, mw, mh, nba, base2, tsh;
+        uint32_t mapbase, charbase;
+        int hs, vs, R, R0, R1, C, C0, C1;
+        if (!(f->main & (1u << l)) || !bb) continue;
+        sc = f->r07[l]; mw = (sc & 1u) ? 64u : 32u; mh = (sc & 2u) ? 64u : 32u;
+        mapbase = (uint32_t)(sc & 0xfcu) << 9;
+        nba = l < 2u ? f->r0b : f->r0c;
+        charbase = (uint32_t)((l & 1u) ? (nba >> 4) : (nba & 15u)) << 13;
+        base2 = mode == 0u ? l * 32u : 0u;
+        tsh = bb == 2u ? 4u : bb == 4u ? 5u : 6u;   /* 8*bpp bytes por tile, sem divisao no EE */
+        hs = f->scroll[l * 2u]; vs = f->scroll[l * 2u + 1u];
+        /* a linha de saida y usa a linha do raster y+1 (como o render_scanline) */
+        R0 = ((int)f->y0 + 1 + vs) >> 3; R1 = ((int)f->y1 + 1 + vs) >> 3;
+        C0 = hs >> 3; C1 = (hs + 255) >> 3;
+        for (R = R0; R <= R1; R++) {
+            unsigned ty = (unsigned)R & (mh - 1u);
+            int ytop = R * 8 - vs - 1;
+            for (C = C0; C <= C1; C++) {
+                unsigned tx = (unsigned)C & (mw - 1u);
+                unsigned screen = (ty >> 5) * (mw == 64u ? 2u : 1u) + (tx >> 5);
+                uint16_t e = vr16(p, mapbase + screen * 0x800u + (((ty & 31u) * 32u + (tx & 31u)) * 2u));
+                unsigned tile = e & 0x3ffu, pg = (e >> 10) & 7u;
+                uint32_t ad = (charbase + (tile << tsh)) & 0xffffu;
+                unsigned bloco = bb == 2u ? base2 / 4u + pg : bb == 4u ? pg : 0u;
+                a->tile(a->ctx, C * 8 - hs, ytop, bb, ad >> tsh, bloco,
+                        (e >> 14) & 1u, (e >> 15) & 1u, f->prio[l][(e >> 13) & 1u]);
+                G.info.tiles++;
+            }
+        }
+    }
+}
+
+static void desenha_pendentes(const JSV10_2Ppu *p) {
+    unsigned i;
+    if (!G.n) return;
+    G.alvo->lote(G.alvo->ctx, p);
+    G.info.lotes++;
+    for (i = 0; i < G.n; i++) emite_faixa(p, &G.f[i]);
+    G.n = 0;
+}
+
+static void g_linha(void *ctx, JSV10_2Ppu *p, unsigned raster_y, unsigned y, int ja) {
+    uint8_t pals[256], pris[256];
+    const uint8_t *r = p->registers;
+    unsigned mode, main, l, x, existem;
+    Faixa k;
+    (void)ctx;
+    if (y >= GS_LINHAS) return;
+    if (!suportada(p)) {
+        if (!ja) js_v10_2_ppu_desenha_linha_soft(p, raster_y, y);
+        G.alvo->linha_soft(G.alvo->ctx, y, p->framebuffer + y * 512u);
+        G.brilho[y] = 15u;
+        memset(G.obj_z[y], 0, 256);
+        G.info.linhas_soft++;
+        return;
+    }
+    G.info.linhas_gs++;
+    js_v10_2_ppu_obj_linha(p, y, pals, pris);   /* as flags de sobra, como o desenhador */
+    mode = r[0x05] & 7u;
+    existem = 0x10u;
+    for (l = 0; l < 4u; l++) if (js_v10_2_ppu_bpp(mode, l)) existem |= 1u << l;
+    main = r[0x2c] & 0x1fu & existem;
+    memset(&k, 0, sizeof(k));
+    k.inid = r[0x00]; k.r05 = r[0x05]; memcpy(k.r07, r + 0x07, 4); k.r0b = r[0x0b]; k.r0c = r[0x0c];
+    k.main = (uint8_t)main;
+    memcpy(k.scroll, p->bg_scroll, sizeof(k.scroll));
+    for (l = 0; l < 4u; l++) {
+        k.prio[l][0] = (uint8_t)js_v10_2_ppu_prio_bg(p, mode, l, 0u);
+        k.prio[l][1] = (uint8_t)js_v10_2_ppu_prio_bg(p, mode, l, 1u);
+    }
+    if (G.n) {
+        Faixa *u = &G.f[G.n - 1u];
+        if (u->y1 + 1u == y && !memcmp(&u->inid, &k.inid, sizeof(Faixa) - offsetof(Faixa, inid))) {
+            u->y1 = y;
+            goto obj;
+        }
+    }
+    k.y0 = k.y1 = y;
+    if (G.n >= GS_LINHAS) desenha_pendentes(p);
+    G.f[G.n++] = k;
+obj:
+    G.brilho[y] = (k.inid & 0x80u) ? 15u : (uint8_t)(k.inid & 15u);
+    if ((k.inid & 0x80u) || !(main & 0x10u)) { memset(G.obj_z[y], 0, 256); return; }
+    {
+        uint8_t objp[4];
+        for (l = 0; l < 4u; l++) objp[l] = (uint8_t)js_v10_2_ppu_prio_obj(p, mode, l);
+        for (x = 0; x < 256u; x++) {
+            if (pals[x]) { G.obj_cor[y][x] = (uint16_t)(p->cgram[pals[x]] & 0x7fffu); G.obj_z[y][x] = objp[pris[x] & 3u]; }
+            else G.obj_z[y][x] = 0;
+        }
+    }
+}
+
+static void g_antes_vram(void *ctx, JSV10_2Ppu *p, uint16_t byte) {
+    (void)ctx;
+    desenha_pendentes(p);
+    if (G.alvo->vram) G.alvo->vram(G.alvo->ctx, byte);
+}
+static void g_antes_cgram(void *ctx, JSV10_2Ppu *p) { (void)ctx; desenha_pendentes(p); }
+static void g_fim(void *ctx, JSV10_2Ppu *p) {
+    (void)ctx;
+    desenha_pendentes(p);
+    G.alvo->fim(G.alvo->ctx, (const uint16_t (*)[256])G.obj_cor, (const uint8_t (*)[256])G.obj_z, G.brilho);
+    G.info.quadros++;
+}
+
+static const JSV10_2PpuGanchos g_ganchos = { g_linha, g_antes_vram, g_antes_cgram, g_fim };
+
+void gs_liga(JSV10_2Ppu *p, const GsAlvo *alvo, int tambem_soft) {
+    memset(&G, 0, sizeof(G));
+    memset(G.brilho, 15, sizeof(G.brilho));
+    G.alvo = alvo;
+    p->ps2_gs_tambem_soft = (uint8_t)(tambem_soft != 0);
+    p->ps2_gs_ctx = 0;
+    p->ps2_gs = &g_ganchos;
+}
+
+void gs_desliga(JSV10_2Ppu *p) {
+    p->ps2_gs = 0;
+    p->ps2_gs_tambem_soft = 0;
+}

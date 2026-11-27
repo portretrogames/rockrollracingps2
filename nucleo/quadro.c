@@ -333,7 +333,10 @@ static int q_eventos(void) {
     if (!Q.vblank_feito && Q.vclock >= Q_VBLANK * (uint32_t)Q_LINHA) {
         unsigned i;
         Q.vblank_feito = 1;
-        if (Q.desenhar) memcpy(m->published_framebuffer, m->ppu.framebuffer, sizeof(m->published_framebuffer));
+        if (Q.desenhar && m->ppu.ps2_gs) m->ppu.ps2_gs->fim_quadro(m->ppu.ps2_gs_ctx, &m->ppu);
+        /* com o GS a imagem nao passa pelo framebuffer (so no teste, que desenha os dois) */
+        if (Q.desenhar && (!m->ppu.ps2_gs || m->ppu.ps2_gs_tambem_soft))
+            memcpy(m->published_framebuffer, m->ppu.framebuffer, sizeof(m->published_framebuffer));
         m->frame_ready = 1u;
         m->frame_sequence++;
         Q.rdnmi = 1;

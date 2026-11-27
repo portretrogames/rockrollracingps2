@@ -99,3 +99,12 @@ Revisão (Antigravity + Codex; o Codex não achou nada):
 - **Corrigido:** a restauração de estado zera o atraso do DSP (`dsp_reinicia`).
 - **Descartado:** "o cache do opcode pula conferências". O `sc_aot_prepare` só olha o endereço e o primeiro byte, e o único efeito dele é contar a instrução. O cache guardado pelo byte lido dá o mesmo resultado, até na faixa da IPL ROM.
 - **Descartado:** "72 KB sobram no modo exato". Não muda o resultado.
+
+## Desenho pelo GS (v3h, 27/11/2026)
+
+| Arquivo | Mudança | Por que |
+|---|---|---|
+| `v10_2_ppu.h/.c` | `ps2_gs` (ganchos `linha`, `antes_vram`, `antes_cgram`, `fim_quadro`), `ps2_gs_ctx`, `ps2_gs_tambem_soft`. Antes de a VRAM ou a CGRAM mudar de valor, o PPU avisa (só com os ganchos ligados). | O desenho pelo GS (`gs/desenho_gs.c`) guarda as linhas em faixas e precisa desenhá-las antes de a VRAM ou a CGRAM mudar. |
+| `v10_2_renderer.c` | Com ganchos, `render_scanline` entrega a linha ao gancho (e desenha também com `tambem_soft`). Exporta `desenha_linha_soft`, `obj_linha`, `prio_bg`, `prio_obj`, `bpp` (o mesmo código do desenhador). | O GS usa as mesmas prioridades e os mesmos OBJ por linha do desenhador. |
+| `quadro.c` | No VBlank, chama `fim_quadro`; com o GS, não copia o framebuffer (ninguém o lê). | — |
+| `gs/desenho_gs.c` (Claude) | Faixas de linhas com o mesmo estado; por faixa, tiles 8x8 com o Z = prioridade do SNES (distintas nos modos 0/1/3); OBJ por linha (como o desenhador); brilho por linha. O que o GS não faz (outros modos, janelas, mistura, mosaico, 16x16, hires) vai pelo desenhador de software, linha a linha. | Conferido no PC contra o desenhador (`-DRNRR_GS_PC`, rasterizador `gs/gs_pc.c`): 0 quadros diferentes em 7200. Na corrida: 1 faixa e ~2.800 tiles por quadro. |

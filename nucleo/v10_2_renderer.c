@@ -236,6 +236,51 @@ static inline Escolha escolhe(const Lista*L,unsigned x,uint8_t opal,uint8_t opri
     return r;
 }
 
+#ifdef RNRR_ESTAT_PPU
+/* PS2 (so PC, levantamento para o desenho no GS): o que o jogo liga linha a linha. */
+#include <stdio.h>
+int js_ppu_estat_ativo;
+static struct { unsigned long linhas,quadros,modo[8],main[32],sub[32],muda[0x34],scroll_muda[8],fixo_muda,
+  janela_linhas,janela_camada[6],mosaico,sobra_obj,math_linhas,brilho_nao15,faixas,
+  par_n;unsigned par[64][3];unsigned sc[4][8];unsigned nsc[4]; } E;
+static uint8_t E_ant[0x34];static uint16_t E_scr_ant[8],E_fixo_ant;static unsigned E_y_ant=999;
+static void estat_linha(const JSV10_2Ppu*i,unsigned y){
+  unsigned r,l,cgw=i->registers[0x30],cga=i->registers[0x31],k,mudou=0;
+  if(!js_ppu_estat_ativo)return;
+  E.linhas++;
+  if(y<=E_y_ant){E.quadros++;mudou=1;E.faixas++;}
+  else{
+    for(r=0;r<0x34;r++)if(i->registers[r]!=E_ant[r]){E.muda[r]++;mudou=1;}
+    for(r=0;r<8;r++)if(i->bg_scroll[r]!=E_scr_ant[r]){E.scroll_muda[r]++;mudou=1;}
+    if(i->fixed_color!=E_fixo_ant){E.fixo_muda++;mudou=1;}
+    if(mudou)E.faixas++;
+  }
+  memcpy(E_ant,i->registers,0x34);memcpy(E_scr_ant,i->bg_scroll,sizeof(E_scr_ant));E_fixo_ant=i->fixed_color;E_y_ant=y;
+  E.modo[i->registers[5]&7]++;E.main[i->registers[0x2c]&31]++;E.sub[i->registers[0x2d]&31]++;
+  if((i->registers[0x2e]|i->registers[0x2f])&31){E.janela_linhas++;for(l=0;l<5;l++)if((i->registers[0x2e]|i->registers[0x2f])&(1u<<l))E.janela_camada[l]++;}
+  if(((cgw>>4)&15u)) E.janela_camada[5]++;
+  if((i->registers[6]&0xf0)&&(i->registers[6]&15))E.mosaico++;
+  if(cga&0x3f)E.math_linhas++;
+  if((i->registers[0]&15)!=15)E.brilho_nao15++;
+  if(i->range_over||i->time_over)E.sobra_obj++;
+  for(k=0;k<E.par_n;k++)if(E.par[k][0]==cgw&&E.par[k][1]==cga){E.par[k][2]++;break;}
+  if(k==E.par_n&&k<64){E.par[k][0]=cgw;E.par[k][1]=cga;E.par[k][2]=1;E.par_n++;}
+  for(l=0;l<4;l++){unsigned v=i->registers[7+l]|((unsigned)i->registers[5]&(0x10u<<l)?0x100u:0u);for(k=0;k<E.nsc[l];k++)if(E.sc[l][k]==v)break;if(k==E.nsc[l]&&k<8)E.sc[l][E.nsc[l]++]=v;}
+}
+void js_ppu_estat_imprime(void){
+  unsigned r,l,k;
+  printf("PPU: %lu linhas desenhadas, %lu quadros, %.1f faixas por quadro (estado igual)\n",E.linhas,E.quadros,E.quadros?(double)E.faixas/E.quadros:0.0);
+  printf("modo:");for(r=0;r<8;r++)if(E.modo[r])printf(" %u=%lu",r,E.modo[r]);printf("\n");
+  printf("tela principal ($212C):");for(r=0;r<32;r++)if(E.main[r])printf(" %02X=%lu",r,E.main[r]);printf("\n");
+  printf("sub-tela ($212D):");for(r=0;r<32;r++)if(E.sub[r])printf(" %02X=%lu",r,E.sub[r]);printf("\n");
+  printf("mistura ($2130,$2131 = linhas):");for(k=0;k<E.par_n;k++)printf(" %02X,%02X=%u",E.par[k][0],E.par[k][1],E.par[k][2]);printf("\n");
+  printf("linhas com mistura %lu, com janela de camada %lu (BG1..OBJ:",E.math_linhas,E.janela_linhas);for(l=0;l<5;l++)printf(" %lu",E.janela_camada[l]);printf("), janela de cor %lu, mosaico %lu, brilho<15 %lu, sobra de OBJ %lu\n",E.janela_camada[5],E.mosaico,E.brilho_nao15,E.sobra_obj);
+  printf("muda entre linhas do mesmo quadro (registrador=linhas):");for(r=0;r<0x34;r++)if(E.muda[r])printf(" %04X=%lu",0x2100u+r,E.muda[r]);
+  for(r=0;r<8;r++)if(E.scroll_muda[r])printf(" scroll%u=%lu",r,E.scroll_muda[r]);if(E.fixo_muda)printf(" cor_fixa=%lu",E.fixo_muda);printf("\n");
+  for(l=0;l<4;l++){printf("BG%u mapa/tam:",l+1);for(k=0;k<E.nsc[l];k++)printf(" %03X",E.sc[l][k]);printf("\n");}
+}
+#endif
+
 static uint16_t g_brilho[16][32];   /* c*b/15, igual ao bright() */
 static int g_brilho_pronto;
 
@@ -251,6 +296,9 @@ static int desenha_linha(JSV10_2Ppu *i,unsigned raster_y,unsigned output_y){
     inid=regv(0x2100u);main=regv(0x212cu)&0x1fu;sub=regv(0x212du)&0x1fu;mw=regv(0x212eu)&0x1fu;
     swm=regv(0x212fu)&0x1fu;cgw=regv(0x2130u);cga=regv(0x2131u);br=inid&15u;
     fb=i->framebuffer+output_y*512u;
+#ifdef RNRR_ESTAT_PPU
+    estat_linha(i,output_y);
+#endif
     if(inid&0x80u){memset(fb,0,512u);return 1;}
     mode=regv(0x2105u)&7u;
     existem=0x10u;for(l=0;l<4;l++)if(mode==7||bpp(mode,l))existem|=1u<<l;
@@ -321,13 +369,24 @@ static int desenha_linha(JSV10_2Ppu *i,unsigned raster_y,unsigned output_y){
 }
 
 int js_v10_2_ppu_render_scanline(JSV10_2Ppu *i,unsigned raster_y,unsigned output_y){
-    int r;
+    int r=1;
     if(i->ps2_sem_desenho)return 1;   /* PS2 v3: quadro pulado (as flags de $213E ficam as do ultimo desenhado) */
     PERFIL_INICIO(t0);
-    r=desenha_linha(i,raster_y,output_y);
+    if(i->ps2_gs){   /* PS2: desenho no GS (gs/desenho_gs.c) */
+        if(raster_y>(i->overscan?239u:224u)||output_y>=(i->overscan?239u:224u))return 0;
+        if(i->ps2_gs_tambem_soft)r=desenha_linha(i,raster_y,output_y);
+        i->ps2_gs->linha(i->ps2_gs_ctx,i,raster_y,output_y,i->ps2_gs_tambem_soft);
+    } else r=desenha_linha(i,raster_y,output_y);
     PERFIL_FIM(PERFIL_DESENHO,t0);
     return r;
 }
+int js_v10_2_ppu_desenha_linha_soft(JSV10_2Ppu *i,unsigned raster_y,unsigned output_y){return desenha_linha(i,raster_y,output_y);}
+void js_v10_2_ppu_obj_linha(JSV10_2Ppu *i,unsigned output_y,uint8_t pals[256],uint8_t pris[256]){
+    i->range_over=0u;i->time_over=0u;g_i=i;objline(output_y,pals,pris);
+}
+unsigned js_v10_2_ppu_prio_bg(const JSV10_2Ppu *i,unsigned mode,unsigned l,unsigned hi){return bgpri(mode,l,hi,(i->registers[5]&8u)!=0);}
+unsigned js_v10_2_ppu_prio_obj(const JSV10_2Ppu *i,unsigned mode,unsigned pri){g_i=(JSV10_2Ppu*)i;return objpri(mode,pri);}
+unsigned js_v10_2_ppu_bpp(unsigned mode,unsigned l){return bpp(mode,l);}
 
 int js_v10_2_ppu_render_frame(JSV10_2Ppu *i,JSV10_2PpuFrameInfo *info){unsigned x,y;uint8_t opal[256],opri[256];uint32_t non=0;uint8_t seen[32768/8];if(!i||!info)return 0;memset(info,0,sizeof(*info));memset(seen,0,sizeof(seen));g_i=i;i->range_over=0u;i->time_over=0u;for(y=0;y<(i->overscan?239u:224u);y++){unsigned mode=regv(0x2105u)&7u;uint8_t inid=regv(0x2100u),main=regv(0x212cu)&0x1fu,sub=regv(0x212du)&0x1fu,mw=regv(0x212eu)&0x1fu,swm=regv(0x212fu)&0x1fu,cgw=regv(0x2130u),cga=regv(0x2131u);unsigned br=inid&15u;int blank=(inid&0x80u)!=0;objline(y,opal,opri);for(x=0;x<256;x++){TgPixel mp,sp;uint16_t color,add=g_i->fixed_color;int cw,clip,prevent,math;if(blank){color=0;}else{mp=screenpx(main,mw,x,y,opal[x],opri[x]);color=mp.color;cw=wmask(5,x);clip=applies((cgw>>6)&3u,cw);prevent=applies((cgw>>4)&3u,cw);math=(cga&(1u<<mp.layer))!=0;if(clip)color=0;if(cgw&2u){sp=screenpx(sub,swm,x,y,opal[x],opri[x]);add=sp.color;}if(mp.layer==4&&mp.obj_palette<4)math=0;if(prevent)math=0;if(math)color=(cga&0x80u)?csub(color,add,(cga&0x40u)!=0):cadd(color,add,(cga&0x40u)!=0);color=bright(color,br);}i->framebuffer[(y*256u+x)*2u]=(uint8_t)color;i->framebuffer[(y*256u+x)*2u+1u]=(uint8_t)(color>>8);if(color)non++;seen[(color&0x7fffu)>>3]|=(uint8_t)(1u<<(color&7u));} (void)mode;}info->width=JSV10_2_FRAME_WIDTH;info->height=(uint16_t)(i->overscan?239u:224u);info->mode=(uint8_t)(regv(0x2105u)&7u);info->brightness=(uint8_t)(regv(0x2100u)&15u);info->forced_blank=(uint8_t)((regv(0x2100u)>>7)&1u);info->main_screen_mask=regv(0x212cu)&0x1fu;info->sub_screen_mask=regv(0x212du)&0x1fu;info->non_backdrop_pixels=non;for(x=0;x<sizeof(seen);x++){uint8_t v=seen[x];while(v){info->unique_colors+=(uint32_t)(v&1u);v>>=1;}}{uint64_t d=UINT64_C(1469598103934665603);for(x=0;x<sizeof(i->framebuffer);x++){d^=i->framebuffer[x];d*=UINT64_C(1099511628211);}info->bgr555_digest=d;}info->tiled_modes_0_to_6=1u;info->mode7=1u;info->objects=1u;info->windows=1u;info->main_sub_screen=1u;info->color_math=1u;info->brightness_and_forced_blank=1u;info->current_state_not_natural_frame=1u;info->passed=1u;i->frame_count++;i->non_backdrop_pixels=non;return 1;}
 int js_v10_2_ppu_read_frame_bgr555(const JSV10_2Ppu *i,uint32_t off,void *out,size_t n){if(!i||!out||off+n>sizeof(i->framebuffer))return 0;memcpy(out,i->framebuffer+off,n);return 1;}

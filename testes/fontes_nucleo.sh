@@ -43,8 +43,10 @@ if [ "${BASE:-0}" != 1 ]; then
       "$R/generated/current/v10_2/timing/js_v10_2_timing.c" "$ENC" >/dev/null \
       || { echo "ERRO ao gerar $ENC"; exit 1; }
   fi
-  INC+=(-I"$AQUI/build/gerado")
-  FONTES_NUCLEO+=("$RT/perfil.c" "$IDX" "$RT/quadro.c" "$RT/quadro_dma.c")
+  INC+=(-I"$AQUI/build/gerado" -I"$AQUI/gs")
+  FONTES_NUCLEO+=("$RT/perfil.c" "$IDX" "$RT/quadro.c" "$RT/quadro_dma.c" "$AQUI/gs/desenho_gs.c")
+  # rasterizador de teste do desenho pelo GS (so no PC)
+  if [[ "${OPT:-}" == *RNRR_GS_PC* ]]; then FONTES_NUCLEO+=("$AQUI/gs/gs_pc.c"); fi
 fi
 if [ "${BASE:-0}" = 1 ] && [[ "${OPT:-}" == *RNRR_PERFIL* ]]; then
   echo "BASE=1 nao tem o perfil (RNRR_PERFIL so existe no nucleo/)"; exit 1; fi

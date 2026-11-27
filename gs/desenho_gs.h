@@ -1,0 +1,60 @@
+/* Desenho do PPU do SNES pelo GS do PS2 (Rock n' Roll Racing, v3h).
+ *
+ * O nucleo entrega cada linha (gancho do PPU); aqui as linhas com o mesmo estado viram
+ * faixas, e cada faixa vira comandos simples para um "alvo" (o GS no PS2, ou o
+ * rasterizador de teste no PC, gs/gs_pc.c):
+ *   - faixa: limpa as linhas com a cor de fundo e Z = 0 (ou preto, tela apagada);
+ *   - tile: um tile 8x8 de uma camada, com o Z = prioridade do SNES (teste de Z "maior");
+ *     as prioridades de camadas e OBJ sao todas diferentes nos modos 0, 1 e 3, entao o
+ *     Z da a mesma escolha do desenhador de software;
+ *   - no fim do quadro: os OBJ (calculados aqui por linha, como o desenhador: limite de
+ *     32 por linha, ordem pela OAM) com o Z deles, e o brilho por linha.
+ * Linhas com o que o GS nao faz (outros modos, janelas, mistura de cor, mosaico, tiles
+ * 16x16...) sao desenhadas pelo desenhador de software e vao prontas ("linha_soft").
+ * Antes de a VRAM ou a CGRAM mudar, as faixas pendentes sao desenhadas (com o estado da
+ * epoca). */
+#ifndef RNRR_DESENHO_GS_H
+#define RNRR_DESENHO_GS_H
+#include <stdint.h>
+#include "v10_2_ppu.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum { GS_LINHAS = 224 };
+
+typedef struct GsAlvo {
+    void *ctx;
+    /* antes de desenhar faixas pendentes: VRAM e CGRAM como estavam nas linhas delas */
+    void (*lote)(void *ctx, const JSV10_2Ppu *p);
+    /* o byte da VRAM vai mudar (as faixas pendentes ja foram desenhadas); pode ser 0 */
+    void (*vram)(void *ctx, uint16_t byte);
+    /* linhas y0..y1 (inclusive): recorte, cor de fundo (BGR555) e Z = 0; apagada: preto */
+    void (*faixa)(void *ctx, unsigned y0, unsigned y1, uint16_t fundo, int apagada);
+    /* tile 8x8 com o canto em (x,y) na tela (pode sair dela; recorta na faixa atual).
+     * bpp 2/4/8; indice = numero do tile no cache dessa profundidade (endereco/(8*bpp));
+     * bloco = paleta: 2 bpp cgram[bloco*4..], 4 bpp cgram[bloco*16..], 8 bpp cgram[0..] */
+    void (*tile)(void *ctx, int x, int y, unsigned bpp, unsigned indice, unsigned bloco,
+                 unsigned hflip, unsigned vflip, unsigned z);
+    /* linha pronta pelo desenhador de software (BGR555, 256 pontos, ja com brilho) */
+    void (*linha_soft)(void *ctx, unsigned y, const uint8_t *bgr555);
+    /* fim do quadro: OBJ (cor BGR555 e Z por ponto; Z 0 = sem OBJ) e o brilho de cada
+     * linha (0-14 escurece; 15 = sem mudanca, tambem nas linhas de software) */
+    void (*fim)(void *ctx, const uint16_t (*obj_cor)[256], const uint8_t (*obj_z)[256],
+                const uint8_t *brilho_linha);
+} GsAlvo;
+
+typedef struct GsInfo {
+    unsigned long faixas, tiles, linhas_gs, linhas_soft, lotes, quadros;
+} GsInfo;
+
+/* Liga o desenho pelo alvo no PPU (tambem_soft: o desenhador de software tambem desenha,
+ * para comparar no teste). */
+void gs_liga(JSV10_2Ppu *p, const GsAlvo *alvo, int tambem_soft);
+void gs_desliga(JSV10_2Ppu *p);
+const GsInfo *gs_info(void);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

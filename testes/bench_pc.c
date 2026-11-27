@@ -161,6 +161,10 @@ static int le_roteiro(const char *texto, Passo *rot, unsigned max) {
     return (int)n;
 }
 
+#ifdef RNRR_GS_PC
+#include "gs_pc.h"
+static unsigned gs_quadros_dif;
+#endif
 int main(int argc, char **argv) {
     if (argc < 3) {
         fprintf(stderr, "uso: %s rom.sfc quadros [pasta] [roteiro]\n", argv[0]);
@@ -205,6 +209,9 @@ int main(int argc, char **argv) {
     printf("tamanho da maquina: %u bytes\n", (unsigned)sizeof(m));
 #ifdef RNRR_QUADRO
     js_quadro_liga(&m);
+#ifdef RNRR_GS_PC
+    gs_liga(&m.ppu, &gs_pc_alvo, 1);   /* os dois desenham; cada quadro e comparado */
+#endif
     printf("modo quadro\n");
 #endif
 
@@ -251,6 +258,9 @@ int main(int argc, char **argv) {
 #ifdef RNRR_PERFIL
             if (q + 1u == medir_desde) { memset(g_perfil, 0, sizeof(g_perfil)); memset(g_perfil_vezes, 0, sizeof(g_perfil_vezes)); }
 #endif
+#ifdef RNRR_ESTAT_PPU
+            { extern int js_ppu_estat_ativo; if (q + 1u == medir_desde || medir_desde == 0) js_ppu_estat_ativo = 1; }
+#endif
 #ifdef RNRR_PERFIL_PC
             if (q + 1u == medir_desde) memset(g_perfil_pc, 0, (1u << 24) * sizeof(uint32_t));
 #endif
@@ -259,6 +269,17 @@ int main(int argc, char **argv) {
 #endif
 #ifdef RNRR_CALLGRIND
             if (q + 1u == medir_desde) CALLGRIND_START_INSTRUMENTATION;
+#endif
+#ifdef RNRR_GS_PC
+            if (memcmp(m.published_framebuffer, gs_pc_imagem, sizeof(gs_pc_imagem))) {
+                unsigned k, dif = 0, pri = 0;
+                for (k = 0; k < sizeof(gs_pc_imagem) / 2u; k++)
+                    if (m.published_framebuffer[k * 2u] != gs_pc_imagem[k * 2u] || m.published_framebuffer[k * 2u + 1u] != gs_pc_imagem[k * 2u + 1u]) { if (!dif) pri = k; dif++; }
+                if (gs_quadros_dif++ < 8u)
+                    printf("GS: quadro %u difere em %u pontos (primeiro x=%u y=%u: soft %04X gs %04X)\n", q, dif, pri % 256u, pri / 256u,
+                           (unsigned)(m.published_framebuffer[pri * 2u] | (m.published_framebuffer[pri * 2u + 1u] << 8)),
+                           (unsigned)(gs_pc_imagem[pri * 2u] | (gs_pc_imagem[pri * 2u + 1u] << 8)));
+            }
 #endif
             crc_img = crc32_add(crc_img, m.published_framebuffer, sizeof(m.published_framebuffer));
             if (pasta && (q % 300u == 0u || q + 1u == quadros) && !grava_ppm(&m, pasta, q)) erro = 1;
@@ -345,6 +366,17 @@ int main(int argc, char **argv) {
     js_v10_2_shutdown(&m);
     free(rom);
     /* Ultima linha: o medir_ps2.sh espera por ela para saber que a saida acabou. */
+#ifdef RNRR_ESTAT_PPU
+    { extern void js_ppu_estat_imprime(void); js_ppu_estat_imprime(); }
+#endif
+#ifdef RNRR_GS_PC
+    { const GsInfo *gi = gs_info();
+      printf("GS: %lu quadros, %u diferentes; por quadro: %.1f faixas, %.0f tiles, %.1f lotes; linhas GS %lu, software %lu\n",
+             gi->quadros, gs_quadros_dif, gi->quadros ? (double)gi->faixas / gi->quadros : 0.0,
+             gi->quadros ? (double)gi->tiles / gi->quadros : 0.0, gi->quadros ? (double)gi->lotes / gi->quadros : 0.0,
+             gi->linhas_gs, gi->linhas_soft);
+      if (gs_quadros_dif) erro = 1; }
+#endif
     printf("fim do bench: %s\n", erro ? "ERRO" : "OK");
     fflush(stdout);
     return erro;

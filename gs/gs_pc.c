@@ -1,0 +1,77 @@
+/* Alvo de teste no PC do desenho pelo GS: faz o que o GS vai fazer com a lista (Z
+ * "maior", indice 0 transparente, recorte na faixa), lendo os tiles direto da VRAM, e
+ * monta a imagem em BGR555 como o framebuffer do PPU, com o brilho exato (c*b/15).
+ * Serve para conferir a lista contra o desenhador de software ponto a ponto. */
+#include <string.h>
+#include "gs_pc.h"
+
+static struct {
+    const JSV10_2Ppu *p;
+    uint16_t cor[GS_LINHAS][256];
+    uint8_t z[GS_LINHAS][256];
+    unsigned y0, y1;
+} P;
+
+uint8_t gs_pc_imagem[GS_LINHAS * 512];
+
+static void pc_lote(void *ctx, const JSV10_2Ppu *p) { (void)ctx; P.p = p; }
+
+static void pc_faixa(void *ctx, unsigned y0, unsigned y1, uint16_t fundo, int apagada) {
+    unsigned y, x;
+    (void)ctx;
+    P.y0 = y0; P.y1 = y1;
+    for (y = y0; y <= y1; y++)
+        for (x = 0; x < 256u; x++) { P.cor[y][x] = apagada ? 0u : fundo; P.z[y][x] = apagada ? 255u : 0u; }
+}
+
+static unsigned indice_ponto(const uint8_t *vram, unsigned bpp, unsigned indice, unsigned row, unsigned col) {
+    uint32_t base = indice * 8u * bpp;
+    unsigned plane, c = 0, bit = 7u - col;
+    for (plane = 0; plane < bpp; plane++) {
+        uint8_t b = vram[(base + row * 2u + (plane >> 1) * 16u + (plane & 1u)) & 0xffffu];
+        c |= ((b >> bit) & 1u) << plane;
+    }
+    return c;
+}
+
+static void pc_tile(void *ctx, int x, int y, unsigned bpp, unsigned indice, unsigned bloco,
+                    unsigned hflip, unsigned vflip, unsigned z) {
+    int py, px;
+    (void)ctx;
+    for (py = 0; py < 8; py++) {
+        int sy = y + py;
+        if (sy < (int)P.y0 || sy > (int)P.y1) continue;
+        for (px = 0; px < 8; px++) {
+            int sx = x + px;
+            unsigned c;
+            if (sx < 0 || sx > 255) continue;
+            c = indice_ponto(P.p->vram, bpp, indice, vflip ? 7u - (unsigned)py : (unsigned)py, hflip ? 7u - (unsigned)px : (unsigned)px);
+            if (!c || z <= P.z[sy][sx]) continue;
+            P.z[sy][sx] = (uint8_t)z;
+            P.cor[sy][sx] = (uint16_t)(P.p->cgram[(bpp == 2u ? bloco * 4u + c : bpp == 4u ? bloco * 16u + c : c) & 255u] & 0x7fffu);
+        }
+    }
+}
+
+static void pc_soft(void *ctx, unsigned y, const uint8_t *l) {
+    unsigned x;
+    (void)ctx;
+    for (x = 0; x < 256u; x++) { P.cor[y][x] = (uint16_t)(l[x * 2u] | (l[x * 2u + 1u] << 8)); P.z[y][x] = 255u; }
+}
+
+static void pc_fim(void *ctx, const uint16_t (*oc)[256], const uint8_t (*oz)[256], const uint8_t *br) {
+    unsigned y, x;
+    (void)ctx;
+    for (y = 0; y < GS_LINHAS; y++) {
+        unsigned b = br[y];
+        for (x = 0; x < 256u; x++) {
+            uint16_t c = P.cor[y][x];
+            if (oz[y][x] && oz[y][x] > P.z[y][x]) c = oc[y][x];
+            if (b != 15u) c = (uint16_t)(((c & 31u) * b / 15u) | ((((c >> 5) & 31u) * b / 15u) << 5) | ((((c >> 10) & 31u) * b / 15u) << 10));
+            gs_pc_imagem[(y * 256u + x) * 2u] = (uint8_t)c;
+            gs_pc_imagem[(y * 256u + x) * 2u + 1u] = (uint8_t)(c >> 8);
+        }
+    }
+}
+
+const GsAlvo gs_pc_alvo = { 0, pc_lote, 0, pc_faixa, pc_tile, pc_soft, pc_fim };
