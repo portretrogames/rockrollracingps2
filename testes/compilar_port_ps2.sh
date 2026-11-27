@@ -1,0 +1,74 @@
+#!/bin/bash
+# Compila o port (ps2/ + o nucleo) para o PS2: o RNRR.ELF de verdade, com video,
+# som, controle e telas (o bench e o compilar_bench_ps2.sh).
+# Saida: build/port_ps2/game.elf (com simbolos) e "../ELF OU ISO TESTE/APPS/RNRR/RNRR.ELF"
+# (sem simbolos). A ROM nunca e copiada: o jogador poe RNRR.SFC na pasta APPS/RNRR.
+# Variaveis: OPT (padrao -O3 no nucleo; a camada ps2/ usa -O2, como o Mario),
+#   VERSAO (padrao "dev"), JOBS (padrao nproc).
+set -euo pipefail
+AQUI="$(cd "$(dirname "$0")/.." && pwd)"
+[ "${BASE:-0}" = 1 ] && { echo "BASE=1 so serve para o bench"; exit 1; }
+source "$AQUI/testes/fontes_nucleo.sh"
+export PS2DEV="${PS2DEV:-$HOME/ps2dev/ps2dev}" PS2SDK="${PS2SDK:-$HOME/ps2dev/ps2dev/ps2sdk}"
+export PATH="$PS2DEV/bin:$PS2DEV/ee/bin:$PS2DEV/iop/bin:$PATH"
+GSKIT="${GSKIT:-$PS2DEV/gsKit}"
+OPT="${OPT:--O3}"; JOBS="${JOBS:-$(nproc)}"; VERSAO="${VERSAO:-dev}"
+SAI="$AQUI/build/port_ps2"
+DESTINO="$AQUI/../ELF OU ISO TESTE/APPS/RNRR"
+mkdir -p "$SAI/o" "$SAI/irx" "$DESTINO"
+
+PS2INC=(-I"$PS2SDK/ee/include" -I"$PS2SDK/common/include" -I"$PS2SDK/ports/include" -I"$GSKIT/include")
+FL_NUCLEO=(-D_EE -G0 $OPT -DSC_SMP_AOT=1 "${PS2INC[@]}" "${INC[@]}")
+FL_PS2=(-D_EE -G0 -O2 -fno-strict-aliasing -fwrapv -Wall -Wextra -Wno-unknown-pragmas
+        -DRNRR_VERSAO="\"$VERSAO\"" "${PS2INC[@]}" "${INC[@]}" -I"$AQUI/ps2" -I"$AQUI/ps2/compat"
+        -I"$AQUI/ps2/audsrv/include")
+
+# audsrv: sai do codigo em ps2/audsrv (PS2SDK com o volume do PCM corrigido, LEIA-ME.txt de la).
+# Caminhos relativos: o make nao aceita os espacos do caminho do projeto.
+make -s -C "$AQUI/ps2/audsrv" IOP_BIN=../../build/port_ps2/irx/audsrv.irx \
+  IOP_OBJS_DIR=../../build/port_ps2/irx/audsrv_obj/ >/dev/null
+# Os outros modulos do IOP vem do PS2SDK; todos entram no ELF (bin2c), como no Mario.
+IRX_OBJS=()
+for n in bdm bdmfs_fatfs usbd usbmass_bd sio2man padman mcman mcserv freesd audsrv; do
+  src="$PS2SDK/iop/irx/$n.irx"; [ "$n" = audsrv ] && src="$SAI/irx/audsrv.irx"
+  [ -f "$src" ] || { echo "ERRO: falta $src"; exit 1; }
+  bin2c "$src" "$SAI/irx/$n.c" "${n}_irx" >/dev/null
+  mips64r5900el-ps2-elf-gcc -G0 -c "$SAI/irx/$n.c" -o "$SAI/irx/$n.o"
+  IRX_OBJS+=("$SAI/irx/$n.o")
+done
+
+objeto() { local rel="${1#"$AQUI/"}"; rel="${rel%.*}"; echo "$SAI/o/${rel//\//__}.o"; }
+compila() {
+  local f="$1" o; o="$(objeto "$f")"
+  rm -f "$o"
+  if [[ "$f" == "$AQUI/ps2/"* ]]; then
+    mips64r5900el-ps2-elf-gcc -std=gnu11 "${FL_PS2[@]}" -c "$f" -o "$o"     # codigo nosso: com avisos
+  elif [[ "$f" == *.cpp ]]; then
+    mips64r5900el-ps2-elf-g++ -std=gnu++17 -fno-exceptions -fno-rtti -w "${FL_NUCLEO[@]}" -c "$f" -o "$o"
+  else
+    mips64r5900el-ps2-elf-gcc -std=gnu11 -w "${FL_NUCLEO[@]}" -c "$f" -o "$o"
+  fi
+}
+
+# Camada do PS2: todos os .c de ps2/, menos o modulo do IOP (ps2/audsrv) e as ferramentas.
+mapfile -t CAMADA < <(find "$AQUI/ps2" -name '*.c' -not -path "$AQUI/ps2/audsrv/*" -not -path "$AQUI/ps2/ferramentas/*" | sort)
+OBJS=(); PIDS=(); FALHOU=0
+for f in "${FONTES_NUCLEO[@]}" "${CAMADA[@]}"; do
+  OBJS+=("$(objeto "$f")")
+  compila "$f" & PIDS+=($!)
+  if (( ${#PIDS[@]} >= JOBS )); then
+    for p in "${PIDS[@]}"; do wait "$p" || FALHOU=1; done; PIDS=()
+  fi
+done
+for p in "${PIDS[@]}"; do wait "$p" || FALHOU=1; done
+(( FALHOU == 0 )) || { echo "ERRO: algum fonte nao compilou (nada foi ligado)"; exit 1; }
+
+# Liga de dentro de build/port_ps2 com nomes relativos: o LTO das bibliotecas do PS2SDK
+# (lto-wrapper) quebra com os espacos do caminho do projeto no -o e nos objetos.
+( cd "$SAI"
+  mips64r5900el-ps2-elf-g++ -T"$PS2SDK/ee/startup/linkfile" -G0 -Wl,--gc-sections,-zmax-page-size=128 \
+    -L"$PS2SDK/ee/lib" -L"$PS2SDK/ports/lib" -L"$GSKIT/lib" "${OBJS[@]#"$SAI/"}" "${IRX_OBJS[@]#"$SAI/"}" \
+    -lgskit -ldmakit -lpatches -lpad -lmc -laudsrv -ldebug -lunzip -lz -lm -o game.elf )
+mips64r5900el-ps2-elf-size "$SAI/game.elf"
+mips64r5900el-ps2-elf-strip --strip-all -o "$DESTINO/RNRR.ELF" "$SAI/game.elf"
+echo "ELF: $DESTINO/RNRR.ELF ($VERSAO)"

@@ -18,3 +18,4 @@ build/
 saida*.txt
 gmon.out
 revisoes/
+.equipe/

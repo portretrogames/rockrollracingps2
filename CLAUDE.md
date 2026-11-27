@@ -16,14 +16,15 @@ núcleo e a regra do CRC: `nucleo/ORIGEM.md`. Não existe `CHECKLISTS.md` neste 
   da `referencia/`, nunca copiado nem editado). O hardware do SNES (PPU, DMA/HDMA, S-DSP,
   relógio) é o `runtime/` da base, copiado para `nucleo/` com as mudanças do port, todas
   marcadas `PS2:` no comentário.
-- **Estado do backend PS2:** por enquanto só o bench (`testes/bench_pc.c`) roda no console.
-  A camada do PS2 (vídeo gsKit, som audsrv, libpad, pendrive/Memory Card, telas) ainda não
-  existe; vai em `Codigo/ps2/`, tirada da `Biblioteca` do port do Mario
-  (`SNES/Super Mario World/Codigo/Biblioteca`).
-- **Pacote:** ainda não existe (só há o bench). Quando existir, segue o padrão do Mario: pasta
-  `APPS/RNRR/` no pendrive com `RNRR.ELF` + a ROM do usuário `RNRR.SFC` (1.048.576 bytes, sem
-  cabeçalho, LoROM; SHA-256 no LEIA-PRIMEIRO), lida em tempo de execução e conferida pelo SHA-256
-  antes de rodar. A ROM nunca vai no pacote. ISO de teste só no PC do dono, com o ID `RNRR_000.01`.
+- **Estado do backend PS2:** a camada do PS2 (vídeo gsKit, som audsrv, libpad, pendrive/Memory
+  Card, telas) está em `Codigo/ps2/`, tirada da `Biblioteca` do port do Mario
+  (`SNES/Super Mario World/Codigo/Biblioteca`, v0.13.3; origem de cada arquivo em
+  `ps2/LEIA-ME.md`). `ps2/jogo.c` é a ponte com o núcleo. Compila com
+  `testes/compilar_port_ps2.sh`; testada no PCSX2, ainda não no console.
+- **Pacote:** ainda não existe (há o `RNRR.ELF` de teste). Segue o padrão do Mario: pasta
+  `APPS/RNRR/` no pendrive com `RNRR.ELF` + a ROM do usuário `RNRR.SFC` (ou o .zip; 1.048.576
+  bytes, sem cabeçalho, LoROM), lida em tempo de execução e conferida pelo tamanho e pelo CRC32
+  `7D06F473` antes de rodar (`ps2/arquivos/files.c`, como o Mario; o SHA-256 está no LEIA-PRIMEIRO). A ROM nunca vai no pacote. ISO de teste só no PC do dono, com o ID `RNRR_000.01`.
   A saída de teste fica em `../ELF OU ISO TESTE/APPS/RNRR/` (LEIA-PRIMEIRO).
 - **Para os revisores, nesta ordem (só defeito real; sem estilo; categoria sem achado =
   "nenhum"):** núcleo que deixa de ser igual à base (CRC de imagem/som muda sem

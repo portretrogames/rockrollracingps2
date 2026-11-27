@@ -1,0 +1,55 @@
+#ifndef RNRR_JOGO_H
+#define RNRR_JOGO_H
+/* jogo.h - a ponte entre a camada do PS2 e o nucleo (nucleo/). E o papel do
+   game.h do port do Mario: o main.c so fala com o jogo por aqui.
+
+   Diferencas do Mario (que valem para o main.c):
+   - o nucleo e o SNES inteiro, ciclo a ciclo: ele decide quantas amostras de
+     som saem em cada quadro (533,3 em media a 32 kHz, as vezes o dobro). O main.c
+     nao pede um numero de amostras; manda ao audsrv o que veio.
+   - o jogo nao tem SRAM (o progresso e por senha): nao ha save de jogo.
+   - nao ha tela larga: o quadro tem sempre 256 colunas. */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* Tambem em arquivos/files.h (os dois podem ser incluidos juntos). */
+#ifndef RNRR_ROM_BYTES
+#define RNRR_ROM_BYTES 1048576u
+#endif
+
+enum {
+  RNRR_LARGURA = 256,
+  RNRR_ALTURA = 224,          /* linhas mostradas; com overscan (239) as de baixo ficam de fora */
+  RNRR_AMOSTRAS = 534,        /* por quadro normal (533,3 em media a 32 kHz) */
+  /* Buffer de som que o main.c passa, em pares. Alguns quadros trazem o dobro
+     (ate 1067 nos 7200 quadros do teste de 27/11; causa ainda nao vista); o
+     que nao couber e perdido. testes/teste_jogo_pc.c mostra o maior. */
+  RNRR_MAX_AMOSTRAS = 2048
+};
+
+/* Liga o SNES com a ROM (RNRR_ROM_BYTES, ja conferida pelo files.c). A ROM tem
+   que continuar valida enquanto o jogo roda. false se o nucleo recusar. */
+bool rnrr_jogo_inicia(const uint8_t *rom);
+
+/* Roda o SNES ate o proximo quadro pronto.
+   p1, p2: botoes na ordem serial do SNES, bit 0 = B ... bit 11 = R (a mesma
+     ordem do read_pad do Mario).
+   pixels: RNRR_LARGURA x RNRR_ALTURA pontos de 32 bits no formato CT32 do GS
+     (0x00BBGGRR, como o Mario), em linhas de pitch pontos; NULL = nao converte
+     (quadro pulado).
+   stereo: recebe as amostras do quadro (esquerda, direita intercaladas), no
+     maximo max_amostras pares; *amostras = quantos pares vieram.
+   false se o nucleo parou; *erro diz por que (texto fixo, nao liberar). */
+bool rnrr_jogo_quadro(uint16_t p1, uint16_t p2, uint32_t *pixels, unsigned pitch, int16_t *stereo,
+                      int max_amostras, int *amostras, const char **erro);
+
+/* O quadro como o nucleo entrega (BGR555 do SNES: vermelho nos bits 0-4, como o
+   PSMCT16 do GS), 256 x 240 com 512 bytes por linha. Para mandar ao GS sem
+   converter, mais tarde. */
+const uint16_t *rnrr_jogo_quadro16(void);
+
+/* Quadros mostrados desde rnrr_jogo_inicia. */
+uint32_t rnrr_jogo_quadros(void);
+
+#endif

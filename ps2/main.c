@@ -1,0 +1,642 @@
+/* main.c do port Rock n' Roll Racing (RNRR) para PS2. Adaptado do main.c do port
+   do Super Mario World v0.13.3: o jogo agora vem de jogo.h (o nucleo e o SNES
+   inteiro), sem save de jogo e sem tela larga. */
+#include "abertura/intro.h"
+#include "ajustes/formato.h"
+#include "arquivos/files.h"
+#include "jogo.h"
+#include <audsrv.h>
+#include <debug.h>
+#include <dmaKit.h>
+#include <gsKit.h>
+#include <iopcontrol.h>
+#include <kernel.h>
+#include <libmc.h>
+#include <libpad.h>
+#include <loadfile.h>
+#include <sbv_patches.h>
+#include <sifrpc.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <timer.h>
+#include <unistd.h>
+
+#ifndef RNRR_VERSAO
+#define RNRR_VERSAO "dev"
+#endif
+
+#define DECLARE_DRIVER(n) extern unsigned char n##_irx[]; extern unsigned int size_##n##_irx
+DECLARE_DRIVER(bdm);
+DECLARE_DRIVER(bdmfs_fatfs);
+DECLARE_DRIVER(usbd);
+DECLARE_DRIVER(usbmass_bd);
+DECLARE_DRIVER(sio2man);
+DECLARE_DRIVER(padman);
+DECLARE_DRIVER(mcman);
+DECLARE_DRIVER(mcserv);
+DECLARE_DRIVER(audsrv);
+DECLARE_DRIVER(freesd);
+
+static unsigned char pad_buf[2][256] __attribute__((aligned(64)));
+/* O quadro do jogo: sempre 256 colunas por 224 linhas (a textura tem TBW 4). */
+static uint32_t pixels[RNRR_LARGURA * RNRR_ALTURA] __attribute__((aligned(64)));
+static int16_t stereo[RNRR_MAX_AMOSTRAS * 2] __attribute__((aligned(64)));
+static GSGLOBAL *gs;
+static GSTEXTURE texture;
+static bool pad_open[2];
+static bool sound;
+static int audio_capacity;  /* bytes no buffer circular do audsrv */
+static const char *card_drivers = "nenhum";
+
+/* Video. 240p: como o SNES; o mais nitido pelo cabo AV em qualquer TV
+   (testado numa TV de tubo e numa de tela plana). 480i: as mesmas 224 linhas
+   mostradas nos dois campos de uma imagem entrelacada, para TVs que nao
+   mostram 240p; TVs de tela plana desentrelacam e fica mais suave. 480p:
+   componente ou adaptador HDMI; ali cada linha do SNES vira duas da TV, e as
+   scanlines opcionais escurecem uma linha em duas como um CRT em RGB. suave:
+   0 nitida (padrao: pelo cabo AV a TV ja suaviza), 1 media, 2 forte (filtro
+   bilinear do GS). wide: tela == 1 (TV em 16:9). */
+static struct { int modo; bool p480, scanlines, wide, compat; int suave; } video = {
+    RNRR_VIDEO_240P, false, true, false, false, 0};
+static RnrrOptions opcoes;  /* o que e gravado em RNRR.OPT */
+static bool opcoes_trocadas;  /* troca feita no jogo ainda nao gravada */
+
+/* L2+R2 + Triangulo: medidor de desempenho. A cada 60 quadros de jogo mostra
+   quantos foram desenhados e o tempo medio do EE de um quadro com e sem
+   desenho (logica do jogo + PPU), sem contar a espera da TV. */
+static struct {
+  bool on;
+  unsigned steps, drawn;
+  uint32_t draw_ticks, logic_ticks;
+  char text[64];
+} perf;
+
+/* Erros fatais usam a tela de texto do PS2SDK, que nao precisa de outro video. */
+static void stop_with(const char *reason) {
+  init_scr();
+  scr_printf("RETROGAMES  |  ROCK N' ROLL RACING  |  PS2 v" RNRR_VERSAO "\n\n%s\n", reason);
+  printf("RNRR: %s\n", reason);
+  /* O IOP repete o que ficou no buffer do audsrv se nada novo chega. */
+  if (sound) audsrv_stop_audio();
+  for (;;) SleepThread();
+}
+
+void Die(const char *error) { stop_with(error); }
+
+static bool load_driver(void *image, unsigned int size, const char *name) {
+  int status = -1;
+  int id = SifExecModuleBuffer(image, size, 0, NULL, &status);
+  /* Um modulo residente removivel tambem esta pronto para uso (IOP modload >= 1.3). */
+  if (id >= 0 && (status == 0 || status == 2)) return true;
+  if (SifSearchModuleByName(name) > 0) return true;
+  printf("RNRR: %s: id %d, status %d\n", name, id, status);
+  return false;
+}
+#define LOAD(n) load_driver(n##_irx, size_##n##_irx, #n)
+
+static bool start_audio(void) {
+  if (SifLoadModule("rom0:LIBSD", 0, NULL) < 0 && !LOAD(freesd)) return false;
+  if (!LOAD(audsrv) || audsrv_init() != 0) return false;
+  struct audsrv_fmt_t fmt = {.freq = 32000, .bits = 16, .channels = 2};
+  if (audsrv_set_format(&fmt) != 0 || audsrv_set_volume(MAX_VOLUME) != 0) return false;
+  audio_capacity = audsrv_available();  /* buffer vazio = sua capacidade */
+  /* Dois quadros normais, como no Mario. O buffer do audsrv a 32 kHz estereo
+     tem 13.640 bytes (10 x feed_size, audsrv.c), mas o set_format comeca com a
+     leitura no meio: o primeiro audsrv_available da 6.820. Exigir
+     RNRR_MAX_AMOSTRAS * 8 (16 KB) deixava o jogo sempre sem som. Os quadros raros
+     com o dobro de som vao inteiros se couberem, ou ficam de fora. */
+  return audio_capacity >= RNRR_AMOSTRAS * 4 * 2;
+}
+
+static void start_drivers(bool from_disc) {
+  SifInitRpc(0);
+  while (!SifIopReset("", 0)) {}
+  while (!SifIopSync()) {}
+  SifInitRpc(0);
+  sbv_patch_enable_lmb();
+  sbv_patch_disable_prefix_check();
+  /* De uma imagem de disco (modo ISO do OPL) o pendrive esta em uso pelo
+     driver do proprio OPL. Carregar uma segunda pilha USB falha ou atrapalha
+     a leitura da ISO, entao os ajustes vao para o Memory Card. */
+  if (!from_disc) {
+    /* bdmfs_fatfs registra mass: com a interface de arquivos padrao do IOMAN. */
+    bool block = LOAD(bdm);
+    bool fat = LOAD(bdmfs_fatfs);
+    bool usb = LOAD(usbd);
+    bool storage = LOAD(usbmass_bd);
+    if (!(block && fat && usb && storage))
+      printf("RNRR: USB: tentando os dispositivos ja montados.\n");
+  }
+  /* Drivers de controle e Memory Card: primeiro os modulos da propria BIOS do
+     console, exatamente como os jogos comerciais os carregam. O modo ISO do
+     OPL e feito para esse arranjo. As copias do SDK embutidas no ELF so
+     servem de reserva para consoles cuja BIOS nao tem os modulos X. */
+  bool cards;
+  if (SifLoadModule("rom0:XSIO2MAN", 0, NULL) >= 0) {
+    if (SifLoadModule("rom0:XPADMAN", 0, NULL) < 0 && !LOAD(padman))
+      stop_with("Falha ao iniciar o controle.");
+    cards = SifLoadModule("rom0:XMCMAN", 0, NULL) >= 0;
+    if (!cards) {  /* o XMCMAN precisa do SECRMAN; carrega se o reset o deixou de fora */
+      SifLoadModule("rom0:SECRMAN", 0, NULL);
+      cards = SifLoadModule("rom0:XMCMAN", 0, NULL) >= 0;
+    }
+    cards = cards && SifLoadModule("rom0:XMCSERV", 0, NULL) >= 0;
+    card_drivers = "BIOS";
+  } else {
+    if (!LOAD(sio2man) || !LOAD(padman))
+      stop_with("Falha ao iniciar o controle.");
+    cards = LOAD(mcman);
+    if (!cards) {  /* o mcman precisa do SECRMAN; carrega da BIOS se faltar */
+      SifLoadModule("rom0:SECRMAN", 0, NULL);
+      cards = LOAD(mcman);
+    }
+    cards = cards && LOAD(mcserv);
+    card_drivers = "embutidos";
+  }
+  if (padInit(0) < 0) stop_with("Falha ao iniciar o controle.");
+  for (int i = 0; i < 2; ++i) pad_open[i] = padPortOpen(i, 0, pad_buf[i]) != 0;
+  cards = cards && mcInit(MC_TYPE_XMC) >= 0;
+  rnrr_enable_memory_card(cards);
+
+  sound = start_audio();
+}
+
+/* A palavra de entrada usa a ordem serial do SNES: bit 0 = B ... bit 11 = R
+   (jogo.h faz o resto da conversao). */
+static uint16_t read_pad(int port, unsigned *connected, uint16_t *raw) {
+  if (!pad_open[port]) return 0;
+  int state = padGetState(port, 0);
+  if (state != PAD_STATE_STABLE && state != PAD_STATE_FINDCTP1) return 0;
+  struct padButtonStatus pad;
+  if (padRead(port, 0, &pad) <= 0) return 0;
+  *connected |= 1u << port;
+  uint16_t held = (uint16_t)~pad.btns;
+  if (raw) *raw = held;
+  static const uint16_t mapping[12] = {PAD_CROSS, PAD_SQUARE, PAD_SELECT, PAD_START,
+       PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_CIRCLE, PAD_TRIANGLE, PAD_L1, PAD_R1};
+  uint16_t result = 0;
+  for (int i = 0; i < 12; ++i)
+    if (held & mapping[i]) result |= (uint16_t)(1u << i);
+  return result;
+}
+
+/* Telas de ajustes (quadro de 320 x 224, formato.c). */
+static uint32_t quadro[FORMATO_W * FORMATO_H] __attribute__((aligned(64)));
+static GSTEXTURE quadro_tex;
+extern unsigned char msx[];  /* fonte 8x8 da libdebug do PS2SDK */
+
+/* Modos de video. VIDEO_AJUSTES e o da tela de ajustes: 480i com 640
+   colunas, o modo da tela de texto do PS2SDK, que toda TV mostra. O jogo usa
+   1280 colunas (5 por ponto do SNES em 4:3): com 512 em 240p/480i e 640 em
+   480p os pontos do SNES tinham larguras desiguais. O 480p de 1280 x 480 usa
+   buffer de 16 bits (dois de 32 bits nao cabem nos 4 MB de VRAM); as cores do
+   SNES tem 5 bits por canal, entao nada se perde. compat: as larguras antigas
+   (512, ou 640 no 480p) para uma TV que nao mostra 1280. */
+enum { VIDEO_AJUSTES = 100 };
+
+static void video_abre(int modo, bool compat) {
+  static bool dma_ready;
+  if (!dma_ready) {
+    dmaKit_init(D_CTRL_RELE_OFF, D_CTRL_MFD_OFF, D_CTRL_STS_UNSPEC,
+                D_CTRL_STD_OFF, D_CTRL_RCYC_8, 1 << DMA_CHANNEL_GIF);
+    dmaKit_chan_init(DMA_CHANNEL_GIF);
+    dma_ready = true;
+  }
+  if (gs) {
+    gsKit_vram_clear(gs);
+    gsKit_deinit_global(gs);
+  }
+  gs = gsKit_init_global();
+  if (!gs) stop_with("Sem memoria para iniciar o video.");
+  gs->PSM = GS_PSM_CT32;
+  if (modo == RNRR_VIDEO_480P) {
+    gs->Mode = GS_MODE_DTV_480P;
+    gs->Interlace = GS_NONINTERLACED;
+    gs->Field = GS_FRAME;
+    gs->Width = compat ? 640 : 1280;
+    gs->Height = 480;
+    if (!compat) gs->PSM = GS_PSM_CT16;
+  } else {
+    gs->Mode = GS_MODE_NTSC;
+    /* 480i em modo FIELD com 224 linhas: cada linha aparece nos dois campos. */
+    bool entrelacado = modo == RNRR_VIDEO_480I || modo == VIDEO_AJUSTES;
+    gs->Interlace = entrelacado ? GS_INTERLACED : GS_NONINTERLACED;
+    gs->Field = entrelacado ? GS_FIELD : GS_FRAME;
+    gs->Width = modo == VIDEO_AJUSTES ? 640 : compat ? 512 : 1280;
+    gs->Height = RNRR_ALTURA;
+  }
+  gs->ZBuffering = GS_SETTING_OFF;
+  gs->DoubleBuffering = GS_SETTING_ON;
+  gs->PrimAlphaEnable = GS_SETTING_OFF;
+  gsKit_init_screen(gs);
+  gsKit_mode_switch(gs, GS_ONESHOT);
+
+  texture.Width = RNRR_LARGURA;
+  texture.Height = RNRR_ALTURA;
+  texture.PSM = GS_PSM_CT32;
+  texture.Filter = GS_FILTER_NEAREST;
+  texture.TBW = RNRR_LARGURA / 64;
+  texture.Mem = (u32 *)pixels;
+  texture.Vram = gsKit_vram_alloc(gs, gsKit_texture_size(RNRR_LARGURA, RNRR_ALTURA, texture.PSM),
+                                   GSKIT_ALLOC_USERBUFFER);
+  quadro_tex.Width = FORMATO_W;
+  quadro_tex.Height = FORMATO_H;
+  quadro_tex.PSM = GS_PSM_CT32;
+  quadro_tex.Filter = GS_FILTER_NEAREST;
+  quadro_tex.TBW = FORMATO_W / 64;
+  quadro_tex.Mem = (u32 *)quadro;
+  quadro_tex.Vram = gsKit_vram_alloc(gs, gsKit_texture_size(FORMATO_W, FORMATO_H, GS_PSM_CT32),
+                                     GSKIT_ALLOC_USERBUFFER);
+  if (texture.Vram == GSKIT_ALLOC_ERROR || quadro_tex.Vram == GSKIT_ALLOC_ERROR)
+    stop_with("Sem memoria de video para a textura.");
+  video.modo = modo;
+  video.p480 = modo == RNRR_VIDEO_480P;
+  video.compat = compat;
+}
+
+/* Menus (carregando, AJUSTES, "A IMAGEM APARECEU?"): o lado IOP do audsrv
+   continua lendo o buffer circular mesmo quando nada novo chega, entao o que
+   sobrou la toca de novo a cada ~0,1 s (um bip isolado ficava repetindo).
+   Cada quadro de menu manda, portanto, som (o bip ou silencio), mantendo a
+   fila no mesmo nivel do jogo (cerca de 3 quadros). */
+static void som_menu(void) {
+  if (!sound) return;
+  int target = 3 * 535 * 4;
+  if (target > audio_capacity / 2) target = audio_capacity / 2;
+  int frames = (target - (audio_capacity - audsrv_available())) / 4;
+  while (frames > 0) {
+    int n = frames < RNRR_MAX_AMOSTRAS ? frames : RNRR_MAX_AMOSTRAS;
+    rnrr_som_menu(stereo, n);
+    audsrv_play_audio((const char *)stereo, n * 4);
+    frames -= n;
+  }
+}
+
+/* Um quadro de uma tela de ajustes (ja desenhado em quadro). */
+static void mostra_quadro(int bright) {
+  som_menu();
+  rnrr_mostra_quadro(gs, &quadro_tex, quadro, video.p480, bright, video.suave);
+}
+
+/* Mensagens pequenas na tela: de onde os ajustes foram lidos e a
+   confirmacao de que foram gravados. Maiusculas de 3x5. */
+static void draw_text(unsigned x, unsigned y, const char *msg, uint32_t bg) {
+  static const char letters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-:.";
+  static const unsigned char glyph[][5] = {
+    {2,5,7,5,5},{6,5,6,5,6},{3,4,4,4,3},{6,5,5,5,6},{7,4,6,4,7},{7,4,6,4,4},{3,4,5,5,3},
+    {5,5,7,5,5},{7,2,2,2,7},{1,1,1,5,2},{5,5,6,5,5},{4,4,4,4,7},{5,7,7,5,5},{6,5,5,5,5},
+    {7,5,5,5,7},{6,5,6,4,4},{2,5,5,6,3},{6,5,6,5,5},{3,4,2,1,6},{7,2,2,2,2},{5,5,5,5,7},
+    {5,5,5,5,2},{5,5,7,7,5},{5,5,2,5,5},{5,5,2,2,2},{7,1,2,4,7},
+    {7,5,5,5,7},{2,6,2,2,7},{7,1,7,4,7},{7,1,3,1,7},{5,5,7,1,1},
+    {7,4,7,1,7},{7,4,7,5,7},{7,1,1,1,1},{7,5,7,5,7},{7,5,7,1,7},
+    {0,0,7,0,0},{0,2,0,2,0},{0,0,0,0,2}
+  };
+  unsigned width = (unsigned)strlen(msg) * 4 + 2;
+  if (x + width > RNRR_LARGURA) width = RNRR_LARGURA - x;
+  for (unsigned row = 0; row < 7; ++row)
+    for (unsigned col = 0; col < width; ++col)
+      pixels[(y + row) * RNRR_LARGURA + x + col] = bg;
+  for (unsigned i = 0; msg[i] && x + 1 + i*4 + 3 <= RNRR_LARGURA; ++i) {
+    const char *at = msg[i] == ' ' ? NULL : strchr(letters, msg[i]);
+    if (!at) continue;  /* caracteres desconhecidos ficam em branco */
+    const unsigned char *g = glyph[at - letters];
+    for (unsigned row = 0; row < 5; ++row)
+      for (unsigned col = 0; col < 3; ++col)
+        if (g[row] & (4 >> col)) pixels[(y + 1 + row) * RNRR_LARGURA + x + 1 + i*4 + col] = 0x00ffffff;
+  }
+}
+
+/* "AJUSTES CARREGADOS: ..." e "AJUSTES SALVOS: ...", por 4 segundos. */
+static void draw_notice(void) {
+  static unsigned shown_serial = ~0u, frames;
+  unsigned serial;
+  const char *text = rnrr_notice(&serial);
+  if (serial != shown_serial) shown_serial = serial, frames = 240;
+  if (!frames || !text[0]) return;
+  --frames;
+  draw_text(8, RNRR_ALTURA - 16, text, 0x00104010);
+}
+
+static void present(void) {
+  draw_notice();
+  if (perf.on && perf.text[0]) draw_text(8, RNRR_ALTURA - 26, perf.text, 0x00402000);
+  SyncDCache(pixels, pixels + RNRR_LARGURA * RNRR_ALTURA);
+  gs->PrimAlphaEnable = GS_SETTING_OFF;
+  gsKit_clear(gs, GS_SETREG_RGBAQ(0, 0, 0, 0, 0));
+  gsKit_texture_send_inline(gs, texture.Mem, texture.Width, texture.Height,
+                            texture.Vram, texture.PSM, texture.TBW, GS_CLUT_NONE);
+  /* 480p: 224 linhas do SNES -> 448 da TV, centradas nas 480 visiveis. */
+  float top = video.p480 ? 16.0f : 0.0f;
+  float height = video.p480 ? 2.0f * RNRR_ALTURA : (float)gs->Height;
+  /* 16:9: a imagem 4:3 so nos 3/4 do meio da largura (faixas pretas dos
+     lados); a TV em modo largo estica de volta e a proporcao fica certa. */
+  float x0 = video.wide ? gs->Width / 8.0f : 0.0f;
+  float x1 = video.wide ? gs->Width * 7.0f / 8.0f : (float)gs->Width;
+  rnrr_sprite_suave(gs, &texture, x0, top, x1, top + height, RNRR_LARGURA, RNRR_ALTURA, video.suave);
+  if (video.p480 && video.scanlines) {
+    /* Scanlines: destino + (preto - destino) * alfa / 128 */
+    gsKit_set_primalpha(gs, GS_SETREG_ALPHA(0, 1, 0, 1, 0), 0);
+    gs->PrimAlphaEnable = GS_SETTING_ON;
+    for (int line = 0; line < RNRR_ALTURA; ++line)
+      gsKit_prim_sprite(gs, x0, top + 2 * line + 1, x1, top + 2 * line + 2, 2,
+                        GS_SETREG_RGBAQ(0, 0, 0, 0x50, 0));
+    gs->PrimAlphaEnable = GS_SETTING_OFF;
+  }
+  gsKit_queue_exec(gs);
+  gsKit_finish();
+  gsKit_sync_flip(gs);
+}
+
+/* L2+R2 + Quadrado: scanlines ligadas/desligadas (480p). L2+R2 + Circulo:
+   suavizacao (desligada, media, forte).
+   L2+R2 + Triangulo: medidor de desempenho. L2+R2 + Xis: 4:3 / 16:9 (tela).
+   Enquanto L2+R2 estao apertados o controle nao manda nada ao jogo. */
+static uint16_t video_hotkeys(uint16_t game, uint16_t raw, uint16_t *previous) {
+  uint16_t pressed = raw & ~*previous;
+  *previous = raw;
+  if ((raw & (PAD_L2 | PAD_R2)) != (PAD_L2 | PAD_R2)) return game;
+  if (pressed & PAD_SQUARE) video.scanlines = !video.scanlines;
+  if (pressed & PAD_CIRCLE) {
+    video.suave = (video.suave + 1) % 3;
+    opcoes.suave = video.suave;
+    rnrr_options_changed(&opcoes);  /* gravado por rnrr_options_flush no laco */
+    opcoes_trocadas = true;
+  }
+  if (pressed & PAD_TRIANGLE) perf.on = !perf.on, perf.text[0] = 0;
+  if (pressed & PAD_CROSS) {
+    video.wide = !video.wide;
+    opcoes.tela = video.wide;
+    rnrr_options_changed(&opcoes);
+    opcoes_trocadas = true;
+  }
+  return 0;
+}
+
+/* O Count do EE roda a 294,912 MHz: 29491 ticks = 0,1 ms. */
+static void perf_step(bool draw, uint32_t ticks) {
+  ++perf.steps;
+  if (draw) ++perf.drawn, perf.draw_ticks += ticks;
+  else perf.logic_ticks += ticks;
+  if (perf.steps < 60) return;
+  unsigned skipped = perf.steps - perf.drawn;
+  unsigned d = perf.drawn ? perf.draw_ticks / perf.drawn / 29491 : 0;
+  if (skipped) {
+    unsigned l = perf.logic_ticks / skipped / 29491;
+    snprintf(perf.text, sizeof(perf.text), "TELA %u - DESENHO %u.%u MS - LOGICA %u.%u MS",
+             perf.drawn, d / 10, d % 10, l / 10, l % 10);
+  } else {
+    snprintf(perf.text, sizeof(perf.text), "TELA %u - DESENHO %u.%u MS", perf.drawn, d / 10, d % 10);
+  }
+  perf.steps = perf.drawn = 0;
+  perf.draw_ticks = perf.logic_ticks = 0;
+}
+
+static void step_game(bool draw) {
+  static uint16_t previous[2];
+  unsigned connected = 0;
+  uint16_t raw1 = 0, raw2 = 0;
+  uint16_t p1 = read_pad(0, &connected, &raw1), p2 = read_pad(1, &connected, &raw2);
+  p1 = video_hotkeys(p1, raw1, &previous[0]);
+  p2 = video_hotkeys(p2, raw2, &previous[1]);
+  int amostras = 0;
+  const char *erro = NULL;
+  uint32_t start = cpu_ticks();
+  bool ok = rnrr_jogo_quadro(p1, p2, draw ? pixels : NULL, RNRR_LARGURA, stereo, RNRR_MAX_AMOSTRAS,
+                             &amostras, &erro);
+  perf_step(draw, cpu_ticks() - start);
+  if (!ok) {
+    char msg[128];
+    snprintf(msg, sizeof(msg), "O jogo parou: %s", erro ? erro : "erro desconhecido");
+    stop_with(msg);
+  }
+  /* A TV leva o jogo; o som segue o que o nucleo entrega (ele decide quantas
+     amostras saem) e nunca espera o audio: esperar por dois relogios e o que
+     causava travadas periodicas. */
+  if (sound && amostras > 0) {
+    int bytes = amostras * 4;
+    if (audsrv_available() >= bytes) audsrv_play_audio((const char *)stereo, bytes);
+  }
+}
+
+/* Ticks do Count do EE entre dois vblanks, medidos neste console. */
+static uint32_t measure_field(void) {
+  gsKit_vsync_wait();
+  uint32_t start = cpu_ticks();
+  for (int i = 0; i < 16; ++i) gsKit_vsync_wait();
+  uint32_t field = (cpu_ticks() - start) / 16;
+  /* 294,912 MHz / 59,83 Hz (NTSC 240p); usado se a medida parecer errada. */
+  if (field < 4000000 || field > 6500000) field = 4929000;
+  return field;
+}
+
+/* Botoes do PS2 apertados em qualquer controle (1 = apertado). */
+static unsigned botoes(void) {
+  unsigned connected = 0;
+  uint16_t r0 = 0, r1 = 0;
+  read_pad(0, &connected, &r0);
+  read_pad(1, &connected, &r1);
+  return (unsigned)(r0 | r1);
+}
+
+static void carregando(const char *etapa, int passo) {
+  formato_carregando(quadro, msx, etapa, passo, 4, 0);
+  mostra_quadro(128);
+}
+
+/* Ordem dos modos de video na tela: 240p, 480i, 480p. */
+static int outro_video(int v, int dir) {
+  static const int ordem[3] = {RNRR_VIDEO_240P, RNRR_VIDEO_480I, RNRR_VIDEO_480P};
+  int i = 0;
+  while (i < 2 && ordem[i] != v) ++i;
+  return ordem[(i + 3 + dir) % 3];
+}
+
+/* Tela AJUSTES. contagem: comeca sozinha em 5 s (ajustes ja salvos) ate o
+   jogador apertar um botao. Volta com X ou START (ou no fim da contagem). */
+static void tela_ajustes(RnrrOptions *o, bool contagem, const char *aviso, const char *situacao) {
+  Ajustes a = {contagem ? AJUSTE_JOGAR : AJUSTE_VIDEO, o->video, o->tela, o->suave, o->idioma,
+               -1, aviso, situacao};
+  unsigned held = botoes();
+  int saindo = -1;
+  for (int frame = 0;; ++frame) {
+    unsigned agora = botoes(), apertou = agora & ~held;
+    held = agora;
+    if (saindo < 0 && apertou) {
+      contagem = false;
+      int dir = (apertou & PAD_LEFT) ? -1 : (apertou & PAD_RIGHT) ? 1 : 0;
+      if (apertou & (PAD_CROSS | PAD_START)) {
+        saindo = frame;
+      } else if (apertou & (PAD_UP | PAD_DOWN)) {
+        a.linha = (a.linha + ((apertou & PAD_UP) ? AJUSTE_LINHAS - 1 : 1)) % AJUSTE_LINHAS;
+        rnrr_blip(sound);
+      } else if (dir && a.linha != AJUSTE_JOGAR) {
+        if (a.linha == AJUSTE_VIDEO) a.video = outro_video(a.video, dir);
+        if (a.linha == AJUSTE_TELA) a.tela = !a.tela;
+        if (a.linha == AJUSTE_SUAVE) a.suave = (a.suave + 3 + dir) % 3;
+        if (a.linha == AJUSTE_IDIOMA) a.idioma = !a.idioma;
+        a.aviso = NULL;
+        rnrr_blip(sound);
+      }
+    }
+    if (saindo < 0 && contagem && frame >= 5 * 60) saindo = frame;
+    a.segundos = contagem ? 5 - frame / 60 : -1;
+    formato_ajustes(quadro, msx, &a, frame);
+    video.suave = a.suave;  /* a propria tela mostra a suavizacao */
+    int bright = frame < 15 ? frame * 128 / 15 : 128;
+    if (saindo >= 0) {
+      bright = 128 - (frame - saindo) * 128 / 15;
+      if (frame - saindo > 15) break;
+    }
+    mostra_quadro(bright < 0 ? 0 : bright);
+  }
+  o->video = a.video, o->tela = a.tela, o->suave = a.suave, o->idioma = a.idioma;
+}
+
+/* No modo novo: X ou START em 10 s confirma que a TV mostra a imagem. */
+static bool confirma_video(int idioma) {
+  unsigned held = botoes();
+  for (int frame = 0; frame < 10 * 60; ++frame) {
+    unsigned agora = botoes(), apertou = agora & ~held;
+    held = agora;
+    if (frame > 20 && (apertou & (PAD_CROSS | PAD_START))) return true;
+    formato_confirma(quadro, msx, video.modo, idioma, 10 - frame / 60, frame);
+    mostra_quadro(frame < 15 ? frame * 128 / 15 : 128);
+  }
+  return false;
+}
+
+static bool mesmas_opcoes(const RnrrOptions *a, const RnrrOptions *b) {
+  return a->tela == b->tela && a->video == b->video && a->idioma == b->idioma &&
+         a->suave == b->suave && (a->compat == 1) == (b->compat == 1);
+}
+
+int main(int argc, char **argv) {
+  char folder[RNRR_PATH] = "", actual[RNRR_PATH] = "", report[1024], msg[256];
+  if (argc && argv && argv[0]) rnrr_boot_folder(argv[0], folder);
+  bool from_disc = rnrr_path_is_disc(folder);
+  video_abre(VIDEO_AJUSTES, false);
+  carregando(from_disc ? "Controles e Memory Card..." : "Pendrive, controles e Memory Card...", 1);
+  start_drivers(from_disc);
+  if (!sound) printf("RNRR: audio indisponivel, continuando.\n");
+  carregando("Procurando o jogo...", 2);
+  uint8_t *rom = NULL;
+  uint32_t crc = 0;
+  RomResult result = ROM_MISSING;
+  for (int i = 0; i < 25 && result == ROM_MISSING; ++i) {
+    result = rnrr_find_rom(folder, &rom, actual, &crc);
+    if (result == ROM_MISSING) usleep(200000);
+  }
+  if (result == ROM_MISSING)
+    stop_with("Coloque Rock N' Roll Racing (USA).zip ou RNRR.SFC\nem APPS/RNRR no pendrive FAT32 e abra o ELF de novo.");
+  if (result != ROM_GOOD) {
+    const char *motivo =
+        result == ROM_BAD_ZIP ? "ZIP invalido ou sem arquivo .sfc/.smc."
+        : result == ROM_BAD_SIZE ? "Tamanho incorreto. Use o jogo USA de SNES, 1 MiB (1.048.576 bytes),\nsem cabecalho de copiador."
+        : result == ROM_NO_MEMORY ? "Memoria insuficiente." : "Erro de leitura da midia.";
+    if (result == ROM_BAD_CRC)
+      snprintf(msg, sizeof(msg), "%s\nCRC32 lido: %08lX  |  Esperado: 7D06F473\nEsta versao precisa do cartucho USA original.",
+               actual, (unsigned long)crc);
+    else
+      snprintf(msg, sizeof(msg), "%s\n%s", actual, motivo);
+    stop_with(msg);
+  }
+  carregando("Ligando o SNES...", 3);
+  /* A ROM nao e liberada: o nucleo continua lendo dela. */
+  if (!rnrr_jogo_inicia(rom)) stop_with("O nucleo recusou a ROM.");
+  carregando("Pronto!", 4);
+
+  /* Ajustes: o padrao, depois o RNRR.CFG (Gravador no PC) e por cima o
+     RNRR.OPT (o que foi escolhido no PS2). Com tudo salvo, a tela AJUSTES
+     comeca sozinha em 5 s. */
+  RnrrOptions cfg, salvo;
+  rnrr_read_config(&cfg);
+  rnrr_options_clear(&salvo);
+  rnrr_read_saved_options(&salvo);
+  /* Os relatorios depois da leitura: antes dela o lugar ainda nao e conhecido. */
+  rnrr_storage_report(report, sizeof(report));
+  printf("RNRR: drivers de controle e Memory Card: %s\n%s", card_drivers, report);
+  rnrr_load_report(report, sizeof(report));
+  printf("RNRR: %sOs ajustes vao para: %s\n", report, rnrr_save_location());
+  opcoes = (RnrrOptions){0, RNRR_VIDEO_240P, 0, 0, 0};
+  const RnrrOptions *fontes[2] = {&cfg, &salvo};
+  for (int i = 0; i < 2; ++i) {
+    if (fontes[i]->tela >= 0) opcoes.tela = fontes[i]->tela;
+    if (fontes[i]->video >= 0) opcoes.video = fontes[i]->video;
+    if (fontes[i]->idioma >= 0) opcoes.idioma = fontes[i]->idioma;
+    if (fontes[i]->suave >= 0) opcoes.suave = fontes[i]->suave;
+    if (fontes[i]->compat >= 0) opcoes.compat = fontes[i]->compat;
+  }
+  const bool conhecido = salvo.video >= 0 && salvo.tela >= 0 && salvo.suave >= 0;
+  const RnrrOptions inicio = opcoes;
+  const char *lugar = rnrr_save_location();
+  char situacao[96], aviso_texto[64];
+  if (strncmp(lugar, "NENHUM", 6) == 0)
+    snprintf(situacao, sizeof(situacao), "Sem lugar para salvar os ajustes.");
+  else
+    snprintf(situacao, sizeof(situacao), "Ajustes: %s", lugar);
+  const char *aviso = NULL;
+  bool contagem = conhecido;
+  for (;;) {
+    video.suave = opcoes.suave;
+    tela_ajustes(&opcoes, contagem, aviso, situacao);
+    contagem = false;
+    aviso = NULL;
+    /* O modo que ja foi confirmado nesta TV entra direto; um modo novo
+       pergunta se a imagem apareceu. Se 1280 colunas nao aparecerem, tenta
+       a largura antiga (512, ou 640 no 480p) antes de voltar para os
+       ajustes. */
+    if (conhecido && opcoes.video == salvo.video) {
+      /* A largura confirmada antes (um teste que falhou zera opcoes.compat). */
+      opcoes.compat = inicio.compat;
+      video_abre(opcoes.video, opcoes.compat == 1);
+      break;
+    }
+    opcoes.compat = 0;
+    video_abre(opcoes.video, false);
+    if (confirma_video(opcoes.idioma)) break;
+    video_abre(opcoes.video, true);
+    if (confirma_video(opcoes.idioma)) {
+      opcoes.compat = 1;
+      break;
+    }
+    static const char *const nomes[] = {"240p", "480p", "480i"};
+    snprintf(aviso_texto, sizeof(aviso_texto),
+             opcoes.idioma == 1 ? "The TV did not show %s. Pick another." : "A TV não mostrou o %s. Escolha outro.",
+             nomes[opcoes.video]);
+    aviso = aviso_texto;
+    video_abre(VIDEO_AJUSTES, false);
+  }
+  /* Se nao gravou agora (sem lugar ainda), o laco tenta de novo a cada 300 quadros. */
+  if ((!conhecido || !mesmas_opcoes(&opcoes, &inicio)) && !rnrr_save_options(&opcoes))
+    opcoes_trocadas = true;
+  video.suave = opcoes.suave;
+
+  rnrr_intro(gs, video.p480, sound, RNRR_VERSAO, video.suave);
+  video.wide = opcoes.tela == 1;
+  const uint32_t field = measure_field();
+  uint32_t last = cpu_ticks();
+  int pending = 0, debt = 0;
+  unsigned desde_flush = 300;
+  for (;;) {
+    /* Se a imagem anterior levou mais de um refresh da TV, o jogo e
+       alcancado sem desenhar (no maximo 2 quadros), para a velocidade e a
+       musica ficarem certas. */
+    for (int i = 0; i < pending; ++i) step_game(false);
+    step_game(true);
+    present();
+    /* Ajuste trocado no jogo: grava no maximo uma vez a cada 300 quadros. */
+    if (desde_flush < 300) ++desde_flush;
+    if (opcoes_trocadas && desde_flush >= 300) {
+      if (rnrr_options_flush()) opcoes_trocadas = false;
+      desde_flush = 0;
+    }
+    uint32_t now = cpu_ticks();
+    int fields = (int)((now - last + field / 2) / field);
+    last = now;
+    debt += fields - (1 + pending);
+    if (debt < 0) debt = 0;
+    if (debt > 6) debt = 0;  /* pausa longa (gravando): retoma, nao acelera */
+    pending = debt > 2 ? 2 : debt;
+  }
+}
