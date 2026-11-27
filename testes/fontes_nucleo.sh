@@ -36,6 +36,13 @@ if [ "${BASE:-0}" != 1 ]; then
       "$RT/v10_2_audio/smp/sc_smp_aot_lookup.inc" "$SMPOP" >/dev/null \
       || { echo "ERRO ao gerar $SMPOP"; exit 1; }
   fi
+  ENC="$AQUI/build/gerado/encadeado.inc"
+  if [[ "${OPT:-}" == *RNRR_ENCADEADO* ]] && { [ ! -f "$ENC" ] || [ -n "$(find "$R/generated/current/v10_2/scpu" "$R/generated/current/v10_2/timing" -newer "$ENC" -name '*.c' | head -1)" ] \
+     || [ "$AQUI/testes/gerar_encadeado.py" -nt "$ENC" ] || [ "$AQUI/testes/gerar_indice_corpos.py" -nt "$ENC" ]; }; then
+    python3 "$AQUI/testes/gerar_encadeado.py" "$R/generated/current/v10_2/scpu" \
+      "$R/generated/current/v10_2/timing/js_v10_2_timing.c" "$ENC" >/dev/null \
+      || { echo "ERRO ao gerar $ENC"; exit 1; }
+  fi
   INC+=(-I"$AQUI/build/gerado")
   FONTES_NUCLEO+=("$RT/perfil.c" "$IDX")
 fi

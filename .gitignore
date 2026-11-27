@@ -19,3 +19,4 @@ saida*.txt
 gmon.out
 revisoes/
 .equipe/
+__pycache__/

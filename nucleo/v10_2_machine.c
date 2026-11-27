@@ -10,6 +10,12 @@ extern uint32_t *g_perfil_pc;
 #endif
 #if !defined(RNRR_EXATO)&&!defined(RNRR_CONFERIR)
 #define RNRR_RAPIDO 1
+/* v3d: -DRNRR_ENCADEADO liga as instrucoes geradas e encadeadas (build/gerado/encadeado.inc).
+ * Desligado por padrao: mesmo CRC, mas no PS2 nao ganhou nada (101 -> 100 ms na corrida) e o
+ * ELF vai de ~5 para ~18 MB; fica como o comeco do gerador da reescrita em C. */
+#endif
+#if defined(RNRR_ENCADEADO)&&!defined(RNRR_RAPIDO)
+#undef RNRR_ENCADEADO
 #endif
 #include "perfil.h"
 #include "indice_corpos.h"
@@ -598,6 +604,64 @@ static void jsv10_2_rapido_write(void*opaque,uint32_t a,uint8_t v,int*ok){
 }
 #endif
 
+#ifdef RNRR_ENCADEADO
+/* ---------------------------------------------------------------------------
+ * PS2 v3d (etapa 2 da reescrita em C): cada contexto do 65816 e uma funcao C gerada
+ * (testes/gerar_encadeado.py: o corpo do modelo da base com os parametros como
+ * constantes) que devolve o indice do proximo contexto; o passo roda a corrente sem
+ * voltar a cada instrucao. O antes/depois de cada instrucao e o mesmo do laco rapido
+ * acima (mesmo tempo, mesmas paradas), so sem a busca do plano e do corpo. */
+typedef struct { JSV10_2Machine *m; JSV10_2Stop *s; JSBus bus; JSStop stop; JSExecResult r; unsigned seguidas; } RnrrEnc;
+static const JSV10_2TimingPlan *g_enc_plano[];
+static const uint32_t g_enc_chave[];
+static int enc_permitido(uint32_t k,const uint32_t *lista,size_t n){size_t i;for(i=0;i<n;i++)if(lista[i]==k)return 1;return 0;}
+/* Antes do corpo (o laco rapido faz o mesmo). NULL: este contexto vai pelo caminho exato. */
+static const JSV10_2TimingPlan *enc_antes(RnrrEnc *e,uint32_t i,uint8_t busca0,uint8_t busca1,uint8_t ultimo,uint8_t n){
+    JSV10_2Machine*m=e->m;const JSV10_2TimingPlan*p=g_enc_plano[i];const JSCPU*c=&m->cpu;JSV10_2ExecTiming*t=&m->timing;
+    if(!jsv10_2_rapido_livre(m))return 0;
+    if(!p){p=js_v10_2_timing_plan(g_enc_chave[i]);if(!p||!p->executable)return 0;g_enc_plano[i]=p;}
+    /* as checagens de jsv10_2_executa_corpo: estado invalido vai pelo exato, que acusa */
+    if(c->e>1u||(c->e&&((c->p&(JS_P_M|JS_P_X))!=(JS_P_M|JS_P_X))))return 0;
+    if((c->p&JS_P_X)&&((c->x&0xFF00u)||(c->y&0xFF00u)))return 0;
+    t->plan=p;t->before=m->cpu;t->read_count=t->write_count=0;t->pointer_bytes_seen=0;
+    m->ps2_acessos=n;m->ps2_ciclos_rapidos=n;m->ps2_devido+=m->memsel?busca1:busca0;m->open_bus=ultimo;
+    js_stop_clear(&e->stop);
+    RNRR_CONTA_PC(p->address);
+    return p;
+}
+/* Parada dentro do corpo: igual ao laco rapido. */
+static int32_t enc_falha(RnrrEnc *e,JSExecResult r){
+    JSV10_2Machine*m=e->m;JSV10_2Stop*s=e->s;JSStop*v05=&e->stop;
+    e->r=r;if(r!=JS_EXEC_STOP)return -1;
+    jsv10_2_rapido_paga(m);if(s)s->v05=*v05;
+    if(v05->reason==JS_STOP_BUS_UNAVAILABLE&&m->pending_bus_stop!=JSV10_2_STOP_NONE){jsv10_2_report_pending(m,s);return -3;}
+    if(s){s->reason=JSV10_2_STOP_V05;s->source_key=v05->source_key;s->observed_key=v05->observed_key;s->address=v05->address;s->value=v05->value;}
+    return -3;
+}
+/* Depois do corpo: tempo da instrucao e se continua; devolve o proximo indice, -1
+ * (volta ao passo) ou -3 (parada; e->r). */
+static int32_t enc_depois(RnrrEnc *e,const JSV10_2TimingPlan *p,int32_t proximo){
+    JSV10_2Machine*m=e->m;JSV10_2ExecTiming*t=&m->timing;unsigned esperado,fora;
+    esperado=p->cycle_min;
+    if((p->rule_flags&JSV10_2_RULE_DYN_DIRECT_LOW_PRE_IDLE)&&(t->before.d&0xFFu))esperado++;
+    if((p->rule_flags&JSV10_2_RULE_DYN_INDEX_PRE_DATA_IDLE)&&jsv10_2_index_cross(t))esperado++;
+    if((p->rule_flags&JSV10_2_RULE_DYN_BRANCH_TAKEN_POST_IDLE)&&jsv10_2_branch_taken(t)){int8_t d=(int8_t)p->bytes[1];uint16_t seq=(uint16_t)(t->before.pc+p->length),target=(uint16_t)(seq+d);esperado++;if((p->rule_flags&JSV10_2_RULE_DYN_BRANCH_PAGE_POST_IDLE)&&t->before.e&&((seq&0xFF00u)!=(target&0xFF00u)))esperado++;}
+    fora=esperado>m->ps2_acessos?esperado-m->ps2_acessos:0u;
+    if(jsv10_2_rapido_livre(m)){m->ps2_devido+=6u*fora;m->ps2_ciclos_rapidos=(uint8_t)(m->ps2_ciclos_rapidos+fora);fora=0;}
+    m->scheduler.cpu_cycle_count+=m->ps2_ciclos_rapidos;
+    if(fora){jsv10_2_rapido_paga(m);m->ps2_limite=0;jsv10_2_idle_n(m,fora);}
+    else jsv10_2_rapido_fim(m);
+    e->r=JS_EXEC_OK;
+    if(jsv10_2_report_pending(m,e->s)){e->r=JS_EXEC_STOP;return -3;}
+    if(++e->seguidas>=256u||m->frame_ready||m->scheduler.cpu_stop!=JSV10_2_CPU_RUNNING||m->scheduler.nmi_pending||
+       m->scheduler.nmi_signal||(m->scheduler.irq_source&&!(m->cpu.p&JS_P_I)))return -1;
+    return proximo;
+}
+#include "encadeado.inc"
+static const JSV10_2TimingPlan *g_enc_plano[ENC_N];
+static int32_t enc_indice(uint32_t k){uint32_t lo=0,hi=ENC_N;while(lo<hi){uint32_t mi=lo+(hi-lo)/2u;if(g_enc_chave[mi]<k)lo=mi+1u;else hi=mi;}return (lo<ENC_N&&g_enc_chave[lo]==k)?(int32_t)lo:-1;}
+#endif
+
 static JSExecResult jsv10_2_step_interno(JSV10_2Machine*m,JSV10_2Stop*s);
 JSExecResult js_v10_2_step(JSV10_2Machine*m,JSV10_2Stop*s){JSExecResult r;PERFIL_INICIO(tpa);r=jsv10_2_step_interno(m,s);PERFIL_FIM(PERFIL_PASSO,tpa);return r;}
 static JSExecResult jsv10_2_step_interno(JSV10_2Machine*m,JSV10_2Stop*s){const JSV10_2TimingPlan*p;const JSV10_2CachePlano*cp;JSBus bus;JSStop v05;JSExecResult r;uint32_t key;uint64_t cycles;unsigned expected;if(!m)return JS_EXEC_STOP;js_v10_2_stop_clear(s);if(jsv10_2_report_pending(m,s))return JS_EXEC_STOP;
@@ -612,6 +676,21 @@ static JSExecResult jsv10_2_step_interno(JSV10_2Machine*m,JSV10_2Stop*s){const J
  key=js_cpu_context_key(&m->cpu);{PERFIL_INICIO(tp);cp=jsv10_2_plano(key);p=cp?cp->p:0;PERFIL_FIM(PERFIL_PLANO,tp);}if(!p){jsv10_2_fail(m,s,JSV10_2_STOP_UNKNOWN_CONTEXT,((uint32_t)m->cpu.pbr<<16)|m->cpu.pc,0);return JS_EXEC_STOP;}
  if(!p->executable){JSV10_2StopReason q=(p->opcode==0xFCu)?JSV10_2_STOP_UNPROVED_DYNAMIC_TARGET:JSV10_2_STOP_UNPROVED_RETURN;jsv10_2_fail(m,s,q,p->address,0);return JS_EXEC_STOP;}
  #ifdef RNRR_RAPIDO
+ #ifdef RNRR_ENCADEADO
+ if(cp->rapido&&jsv10_2_rapido_livre(m)){
+  int32_t i=enc_indice(key);
+  if(i>=0){
+   RnrrEnc e;int32_t prox;
+   e.m=m;e.s=s;e.r=JS_EXEC_OK;e.seguidas=0;e.bus.opaque=m;e.bus.read8=jsv10_2_rapido_read;e.bus.write8=jsv10_2_rapido_write;
+   prox=g_enc_fn[i](&e);
+   if(prox!=-2){                       /* -2 logo no primeiro: vai pelo caminho exato abaixo */
+    while(prox>=0)prox=g_enc_fn[prox](&e);
+    if(prox==-3)return e.r;
+    return e.r==JS_EXEC_OK?JS_EXEC_OK:e.r;
+   }
+  }
+ }
+ #endif
  /* Varias instrucoes rapidas seguidas sem voltar a quem chamou: para no quadro
     pronto, em interrupcao, parada, instrucao que nao e rapida ou a cada 256. */
  for(unsigned seguidas=0;cp->rapido&&jsv10_2_rapido_livre(m);){
