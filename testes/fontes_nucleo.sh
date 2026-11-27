@@ -44,7 +44,8 @@ if [ "${BASE:-0}" != 1 ]; then
       || { echo "ERRO ao gerar $ENC"; exit 1; }
   fi
   INC+=(-I"$AQUI/build/gerado" -I"$AQUI/gs")
-  FONTES_NUCLEO+=("$RT/perfil.c" "$IDX" "$RT/quadro.c" "$RT/quadro_dma.c" "$AQUI/gs/desenho_gs.c")
+  FONTES_NUCLEO+=("$RT/perfil.c" "$IDX" "$RT/quadro.c" "$RT/quadro_dma.c" "$AQUI/gs/desenho_gs.c"
+                 "$RT/v10_2_audio/dsp/dsp_rapido.c")
   # rasterizador de teste do desenho pelo GS (so no PC)
   if [[ "${OPT:-}" == *RNRR_GS_PC* ]]; then FONTES_NUCLEO+=("$AQUI/gs/gs_pc.c"); fi
 fi

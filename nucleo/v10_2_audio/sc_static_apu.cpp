@@ -3,6 +3,20 @@
 #include "../perfil.h"
 #include "static_snes.hpp"
 #include "dsp/project_static_dsp.h"
+/* PS2 v3j: DSP por amostra (dsp/dsp_rapido.c, padrao) no lugar do de 32 fases. So com o
+ * SPC700 rapido (o DSP anda pela diferenca de smp.ciclos, de 32 em 32). Uma escrita ou
+ * leitura de registrador no meio de uma amostra vale para a amostra inteira (ate 31 ciclos
+ * de diferenca): o som tem as mesmas contas, com notas que podem comecar 1 amostra antes
+ * ou depois. -DRNRR_DSP_FASES volta ao de 32 fases. */
+#if defined(RNRR_SMP_RAPIDO) && !defined(RNRR_DSP_FASES) && !defined(RNRR_DSP_AMOSTRA)
+#define RNRR_DSP_AMOSTRA 1
+#endif
+#ifdef RNRR_DSP_AMOSTRA
+extern "C" {
+#include "dsp/dsp_rapido.h"
+}
+static DspRapido g_dspr;
+#endif
 #include <cstdio>
 #include <cstring>
 namespace SC_STATIC_SNES { CPU cpu; }
@@ -54,6 +68,15 @@ template <typename TimerT> void mix_timer(uint64_t &h,const TimerT &timer){h=mix
 template <typename TimerT> void store_timer(uint8_t *target,uint8_t *stage1,uint8_t *stage2,uint8_t *stage3,unsigned index,const TimerT &timer){target[index]=timer.target;stage1[index]=timer.stage1_ticks;stage2[index]=timer.stage2_ticks;stage3[index]=timer.stage3_ticks;}
 void drain_samples(){
   size_t frames;
+#ifdef RNRR_DSP_AMOSTRA
+  while((frames=dspr_pcm_le(&g_dspr,g_samples,kScratchSamples/2u))!=0u){
+   for(size_t i=0;i<frames;i++){
+    if(g_sink) g_sink(g_sink_context,g_samples[i*2u],g_samples[i*2u+1u]);
+    ++g_pcm_known_frames;++g_pcm_frames;
+   }
+  }
+  return;
+#endif
   while((frames=js_dsp_v10_33_pcm_read_with_knownness(&g_dsp,g_samples,g_sample_known,kScratchSamples/2u))!=0u){
    for(size_t i=0;i<frames;i++){
     if(g_sink) g_sink(g_sink_context,g_samples[i*2u],g_samples[i*2u+1u]);
@@ -157,6 +180,9 @@ extern "C" void sc_static_apu_release(void){g_acquired=0;g_sink=nullptr;g_sink_c
 extern "C" void sc_static_apu_reset(void){
   SC_STATIC_SNES::cpu.reset();SC_STATIC_SNES::smp.power();
   js_dsp_v10_33_power_on(&g_dsp,SC_STATIC_SNES::smp.apuram,SC_STATIC_SNES::smp.aram_known);
+#ifdef RNRR_DSP_AMOSTRA
+  dspr_liga(&g_dspr,SC_STATIC_SNES::smp.apuram);
+#endif
   g_master=g_cycles=g_pcm_frames=g_pcm_known_frames=g_pcm_unknown_frames=0;g_phase_remainder=0;
   g_max_sync_master_delta=0;g_first_sync_master_delta=0;
   g_max_followup_sync_master_delta=0;
@@ -194,6 +220,15 @@ static uint32_t g_dsp_ciclos;   /* PS2: ate onde (smp.ciclos) o DSP ja andou */
 static void dsp_em_dia(){
 #ifdef RNRR_SMP_RAPIDO
   g_dsp_pendente+=SC_STATIC_SNES::smp.ciclos-g_dsp_ciclos;g_dsp_ciclos=SC_STATIC_SNES::smp.ciclos;
+#endif
+#ifdef RNRR_DSP_AMOSTRA
+  /* amostras inteiras; o resto (< 32 ciclos) fica para a proxima vez */
+  if(g_dsp_pendente>=32u){
+    PERFIL_INICIO(perfil_a0);
+    do{dspr_amostra(&g_dspr);g_dsp_pendente-=32u;}while(g_dsp_pendente>=32u);
+    PERFIL_FIM(PERFIL_SOM_DSP,perfil_a0);
+  }
+  return;
 #endif
   uint32_t n=g_dsp_pendente;
   if(!n||g_sdsp_static_failed)return;
@@ -264,11 +299,17 @@ extern "C" void sc_static_sdsp_advance(uint32_t cycles){
 }
 extern "C" uint8_t sc_static_sdsp_read(uint8_t address){
   dsp_em_dia();
+#ifdef RNRR_DSP_AMOSTRA
+  return dspr_le(&g_dspr,(uint8_t)(address&0x7fu));
+#endif
   uint8_t value=0u;const js_stop_reason result=js_dsp_v10_33_read_register(&g_dsp,address,&value);
   if(result!=JS_STOP_NONE){g_sdsp_static_failed=1u;g_sdsp_fail_reason=(uint32_t)result;g_sdsp_fail_phase=js_dsp_v10_33_phase(&g_dsp);}return value;
 }
 extern "C" void sc_static_sdsp_write(uint8_t address,uint8_t value){
   dsp_em_dia();
+#ifdef RNRR_DSP_AMOSTRA
+  dspr_escreve(&g_dspr,(uint8_t)(address&0x7fu),value);return;
+#endif
   const js_stop_reason result=js_dsp_v10_33_write_register(&g_dsp,address,value);
   if(result!=JS_STOP_NONE){g_sdsp_static_failed=1u;g_sdsp_fail_reason=(uint32_t)result;g_sdsp_fail_phase=js_dsp_v10_33_phase(&g_dsp);}
 }
@@ -319,6 +360,9 @@ extern "C" int sc_static_apu_read_dsp_register(uint8_t address,uint8_t *value){
   if(!g_acquired||!value||address>=128u)return 0;
   /* Every public frame boundary/APUIO rendezvous has synchronized S-DSP, so
      this diagnostic read of the live register file is side-effect free. */
+#ifdef RNRR_DSP_AMOSTRA
+  *value=dspr_le(&g_dspr,address);return 1;
+#endif
   return js_dsp_v10_33_read_register(&g_dsp,address,value)==JS_STOP_NONE;
 }
 

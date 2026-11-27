@@ -1,0 +1,66 @@
+#ifndef RNR_DSP_RAPIDO_H
+#define RNR_DSP_RAPIDO_H
+/* DSP do SNES calculado uma amostra inteira por vez, voz por voz (ver dsp_rapido.c). */
+#include <stddef.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define DSPR_VOZES 8u
+#define DSPR_FIFO_QUADROS 8192u /* potencia de 2 (mascara no indice) */
+
+typedef struct DsprVoz {
+    int32_t envelope;
+    int32_t envelope_anterior;      /* "previous_calculated_envelope" da referencia */
+    uint32_t pos_interp;            /* posicao de interpolacao (14 bits + 0x4000 = proximo grupo) */
+    uint16_t brr_endereco;
+    uint16_t brr_offset;
+    int16_t buffer[12];             /* amostras decodificadas (anel de 12) */
+    uint8_t modo;                   /* 0 release, 1 attack, 2 decay, 3 sustain */
+    uint8_t key_on_atraso;
+    uint8_t buffer_pos;
+    uint8_t ativa;
+} DsprVoz;
+
+typedef struct DspRapido {
+    uint8_t *aram;                  /* 64 KB da ARAM do SPC700 */
+    uint8_t regs[128];
+    DsprVoz voz[DSPR_VOZES];
+
+    uint16_t contador;              /* contador global do envelope */
+    uint16_t ruido;                 /* LFSR do ruido */
+    int32_t saida_voz;              /* saida da ultima voz calculada (para PMON) */
+    int32_t mix[2];                 /* soma das vozes (L,R) */
+    int32_t eco_saida[2];           /* soma das vozes com EON + realimentacao */
+    int16_t eco_hist[8][2];
+    uint16_t eco_offset;
+    uint16_t eco_tamanho;
+    uint8_t eco_hist_pos;
+    uint8_t esa_latch;
+    uint8_t dir_latch;
+    uint8_t ruido_latch;            /* NON */
+    uint8_t eon_latch;              /* EON */
+    uint8_t pmon_latch;             /* PMON (bit 0 sempre 0) */
+    uint8_t key_on;
+    uint8_t novo_key_on;
+    uint8_t key_off;
+    uint8_t cada_duas;              /* "every_other_sample" */
+
+    size_t fifo_le;
+    size_t fifo_escreve;
+    size_t fifo_n;
+    int16_t fifo[DSPR_FIFO_QUADROS * 2u];
+} DspRapido;
+
+void dspr_liga(DspRapido *d, uint8_t *aram);              /* power-on */
+void dspr_escreve(DspRapido *d, uint8_t reg, uint8_t v);  /* SPC700 escreve $F3 (reg 0-127) */
+uint8_t dspr_le(const DspRapido *d, uint8_t reg);         /* SPC700 le $F3 (reg 0-127) */
+void dspr_amostra(DspRapido *d);                          /* uma amostra (= 32 ciclos do DSP) */
+size_t dspr_pcm_disponivel(const DspRapido *d);
+size_t dspr_pcm_le(DspRapido *d, int16_t *estereo, size_t max_quadros); /* L,R intercalados */
+
+#ifdef __cplusplus
+}
+#endif
+#endif

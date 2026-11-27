@@ -117,3 +117,23 @@ Revisão (Antigravity + Codex; o Codex não achou nada):
 | `quadro.c` | Chave do contexto calculada em linha (conferida contra `js_cpu_context_key` com `RNRR_CONFERIR`). `js_stop_clear` uma vez por quadro. Cache de planos com 2 posições por entrada (a nova entra na 0 e a velha desce, só depois de achar o plano). | Corrida no PC de 0,74 para 0,70 ms. No console, a lógica da corrida caiu ~1-2 ms (~20-22 ms). |
 
 Revisão: os dois revisores pediram para manter a conferência. Ficou ligada com `RNRR_CONFERIR` e restrita ao modo quadro. Sem conferência ela fica desligada, por decisão de projeto (v3, menos exato), pelo motivo acima. Corrigidos: o escopo da flag e a ordem do cache.
+
+## DSP por amostra (v3j, 27/11/2026)
+
+| Arquivo | Mudança | Por que |
+|---|---|---|
+| `v10_2_audio/dsp/dsp_rapido.c/.h` (API do Claude, `.equipe/tarefas/dsp_rapido.md`; conferido e ajustado pelo Claude) | O DSP calculado uma amostra por vez, voz por voz (uma função de voz chamada 8 vezes: cabe na cache de 16 KB do EE). Mesmas contas do `project_static_dsp.c`, na ordem do pipeline: vozes 1-7, eco e mistura, latches, KON/KOFF, contador e ruído, voz 0. Sem a contabilidade da prova. Leituras da ARAM só onde usadas, com o byte de dados do key-on lido no endereço antigo, como a referência. | DSP no PS2 de 7,2 para 4,8 ms por quadro (som de 13,0 para 8,9 ms). No console, a lógica da corrida caiu de ~20-22 para ~19-20 ms (~43 passos de jogo por segundo). |
+| `v10_2_audio/sc_static_apu.cpp` | `RNRR_DSP_AMOSTRA` (padrão com o SPC700 rápido; `-DRNRR_DSP_FASES` volta ao de 32 fases). O DSP anda em amostras inteiras pela diferença de `smp.ciclos`; uma leitura ou escrita de registrador no meio de uma amostra vale para a amostra inteira (até 31 ciclos). | Som com as mesmas contas: as primeiras 860 amostras com som são idênticas, e o resto difere em trechos curtos (nota começando 1 amostra antes ou depois) que voltam a ser idênticos (`testes/compara_pcm.py`, `RNRR_PCM=` no bench). CRCs novos do som: modo quadro 2400 3EC5F1FE; exato 7200 24E29C18. A imagem não muda. |
+
+Revisão (Antigravity + Codex):
+- **Corrigidos:**
+  - `BASE=1` incluía o `dsp_rapido.c`;
+  - leituras da ARAM a cada amostra;
+  - leitura de registrador do diagnóstico no DSP inativo;
+  - aviso se o `RNRR_PCM` não abre.
+- **Descartados:**
+  - "escrita em $80-$FF": o `mmio_write` do SPC700 já a ignora;
+  - "deslocamento de negativo": mesma conta da base (GCC faz o deslocamento aritmético);
+  - "eco antes da voz 0": só muda se o buffer de eco cobrir os dados BRR da voz 0;
+  - estados salvos: o port não tem;
+  - macros e o `g_dsp` parado: estilo e memória.

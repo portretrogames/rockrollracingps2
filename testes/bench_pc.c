@@ -52,11 +52,25 @@ static uint32_t crc32_add(uint32_t c, const void *d, size_t n) {
     return c;
 }
 
+#ifndef _EE
+static FILE *g_pcm;   /* RNRR_PCM=arquivo: grava o som (s16 estereo) para comparar (testes/compara_pcm.py) */
+#endif
 static void som(void *ctx, int16_t l, int16_t r) {
     int16_t s[2] = {l, r};
     (void)ctx;
     g_amostras++;
     g_crc_som = crc32_add(g_crc_som, s, sizeof(s));
+#ifndef _EE
+    {
+        static int aberto;
+        if (!aberto) {
+            const char *n = getenv("RNRR_PCM");
+            aberto = 1;
+            if (n && *n && !(g_pcm = fopen(n, "wb"))) fprintf(stderr, "RNRR_PCM: nao abriu %s\n", n);
+        }
+        if (g_pcm) fwrite(s, sizeof(s), 1, g_pcm);
+    }
+#endif
 }
 
 static double agora(void) {
