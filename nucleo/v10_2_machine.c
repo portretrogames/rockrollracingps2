@@ -1,5 +1,13 @@
 #include "v10_2_machine.h"
 /* PS2 v3b: modo rapido do 65816 (veja jsv10_2_rapido_*); -DRNRR_EXATO desliga. */
+/* PS2 (mapa do jogo): -DRNRR_PERFIL_PC conta quantas vezes cada endereco de instrucao
+ * roda (testes/bench_pc.c grava o perfil). So no PC: o vetor tem 64 MB. */
+#ifdef RNRR_PERFIL_PC
+extern uint32_t *g_perfil_pc;
+#define RNRR_CONTA_PC(a) do{ if(g_perfil_pc) g_perfil_pc[(a)&0xFFFFFFu]++; }while(0)
+#else
+#define RNRR_CONTA_PC(a) do{}while(0)
+#endif
 #if !defined(RNRR_EXATO)&&!defined(RNRR_CONFERIR)
 #define RNRR_RAPIDO 1
 #endif
@@ -614,6 +622,7 @@ static JSExecResult jsv10_2_step_interno(JSV10_2Machine*m,JSV10_2Stop*s){const J
   pc=cp->busca[m->memsel?1:0];(void)i;
   m->ps2_devido+=pc;m->ps2_acessos=(uint8_t)n;m->ps2_ciclos_rapidos=(uint8_t)n;m->open_bus=p->bytes[n-1u];
   rb.opaque=m;rb.read8=jsv10_2_rapido_read;rb.write8=jsv10_2_rapido_write;js_stop_clear(&v05);
+  RNRR_CONTA_PC(p->address);
   {PERFIL_INICIO(tc);r=jsv10_2_executa_corpo(&m->cpu,&rb,&v05,cp);PERFIL_FIM(PERFIL_CORPO,tc);}
   if(r==JS_EXEC_STOP){jsv10_2_rapido_paga(m);if(s)s->v05=v05;if(v05.reason==JS_STOP_BUS_UNAVAILABLE&&m->pending_bus_stop!=JSV10_2_STOP_NONE){jsv10_2_report_pending(m,s);return r;}if(s){s->reason=JSV10_2_STOP_V05;s->source_key=v05.source_key;s->observed_key=v05.observed_key;s->address=v05.address;s->value=v05.value;}return r;}
   esperado=p->cycle_min;
@@ -635,6 +644,7 @@ static JSExecResult jsv10_2_step_interno(JSV10_2Machine*m,JSV10_2Stop*s){const J
  }
  jsv10_2_rapido_paga(m);m->ps2_limite=0;   /* caminho exato: relogio em dia */
  #endif
+ RNRR_CONTA_PC(p->address);
  memset(&m->timing,0,sizeof(m->timing));m->timing.plan=p;m->timing.before=m->cpu;m->timing.start_cpu_cycles=m->scheduler.cpu_cycle_count;
  {int ok_pf;PERFIL_INICIO(tf);ok_pf=jsv10_2_prefetch(m,p,s);PERFIL_FIM(PERFIL_PREFETCH,tf);if(!ok_pf)return JS_EXEC_STOP;}
  jsv10_2_pre_body_fixed(m,p);if(jsv10_2_report_pending(m,s))return JS_EXEC_STOP;bus.opaque=m;bus.read8=jsv10_2_v05_read;bus.write8=jsv10_2_v05_write;js_stop_clear(&v05);{PERFIL_INICIO(tc);r=cp->tem_corpo?jsv10_2_executa_corpo(&m->cpu,&bus,&v05,cp):js_v10_2_scpu_step(&m->cpu,&bus,&v05);PERFIL_FIM(PERFIL_CORPO,tc);}if(r==JS_EXEC_STOP){if(s)s->v05=v05;if(v05.reason==JS_STOP_BUS_UNAVAILABLE&&m->pending_bus_stop!=JSV10_2_STOP_NONE){jsv10_2_report_pending(m,s);return r;}if(s){s->reason=JSV10_2_STOP_V05;s->source_key=v05.source_key;s->observed_key=v05.observed_key;s->address=v05.address;s->value=v05.value;}return r;}jsv10_2_post_body(m,p);

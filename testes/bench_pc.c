@@ -25,6 +25,11 @@
 #ifdef RNRR_PERFIL
 #include "perfil.h"   /* so existe no nucleo/ (BASE=1 nao tem perfil) */
 #endif
+#ifdef RNRR_PERFIL_PC
+/* Contagem por endereco de instrucao (nucleo/v10_2_machine.c), desde medir_desde.
+ * Grava <pasta>/perfil_pc.csv ("endereco,execucoes"), para testes/mapa/gerar_mapa.py. */
+uint32_t *g_perfil_pc;
+#endif
 
 static uint32_t g_tab_crc[256];
 static uint64_t g_amostras;
@@ -184,6 +189,10 @@ int main(int argc, char **argv) {
     if (!rom) return 1;
 
     static JSV10_2Machine m;  /* 511 KB: fica fora da pilha */
+#ifdef RNRR_PERFIL_PC
+    g_perfil_pc = calloc(1u << 24, sizeof(uint32_t));
+    if (!g_perfil_pc) { fprintf(stderr, "sem memoria para o perfil\n"); return 1; }
+#endif
     js_v10_2_apu_set_sink(som, NULL);
     if (!js_v10_2_power_on(&m, rom, JSV10_2_ROM_SIZE, NULL)) {
         fprintf(stderr, "power_on falhou\n");
@@ -230,6 +239,9 @@ int main(int argc, char **argv) {
 #ifdef RNRR_PERFIL
             if (q + 1u == medir_desde) { memset(g_perfil, 0, sizeof(g_perfil)); memset(g_perfil_vezes, 0, sizeof(g_perfil_vezes)); }
 #endif
+#ifdef RNRR_PERFIL_PC
+            if (q + 1u == medir_desde) memset(g_perfil_pc, 0, (1u << 24) * sizeof(uint32_t));
+#endif
 #if defined(_EE) && defined(RNRR_CONTADORES)
             if (q + 1u == medir_desde) contadores_liga();
 #endif
@@ -268,6 +280,23 @@ int main(int argc, char **argv) {
     printf("som: %llu amostras (%.1f por quadro) crc %08X\n", (unsigned long long)g_amostras,
            q ? (double)g_amostras / q : 0.0, (unsigned)~g_crc_som);
     printf("imagem: crc %08X\n", (unsigned)~crc_img);
+#ifdef RNRR_PERFIL_PC
+    {
+        char nome[1024];
+        snprintf(nome, sizeof(nome), "%s/perfil_pc.csv", pasta ? pasta : ".");
+        FILE *f = fopen(nome, "w");
+        if (!f) { perror(nome); erro = 1; }
+        else {
+            unsigned long long total = 0;
+            fprintf(f, "endereco,execucoes\n");
+            for (uint32_t a = 0; a < (1u << 24); a++)
+                if (g_perfil_pc[a]) { fprintf(f, "%02X:%04X,%u\n", (unsigned)(a >> 16), (unsigned)(a & 0xFFFFu), g_perfil_pc[a]); total += g_perfil_pc[a]; }
+            if (fclose(f) != 0) erro = 1;
+            printf("perfil por endereco: %s (%llu instrucoes, %.0f por quadro medido)\n", nome, total,
+                   (double)total / (q > medir_desde ? q - medir_desde : 1));
+        }
+    }
+#endif
 #ifdef RNRR_CONTA_LENTOS
     { extern unsigned long g_lentos[8]; static const char *mot[8]={"need_irq","irq H/V ligada","irq_level","hclock<=10","autojoy no bit","evento da linha","desenho","outro"};
       for (int k = 0; k < 8; k++) printf("passos lentos %-16s %.0f por quadro (todos os quadros)\n", mot[k], (double)g_lentos[k] / (q ? q : 1)); }
