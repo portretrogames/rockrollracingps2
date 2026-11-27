@@ -54,6 +54,7 @@ if [ "${BASE:-0}" != 1 ]; then
     for f in "${FONTES_NUCLEO[@]}"; do
       [ "$f" = "$RT/v05c_static_cpu.c" ] || [ "$f" = "$TMPL" ] || NOVAS+=("$f")
     done
+    (( ${#FONTES_NUCLEO[@]} - ${#NOVAS[@]} == 2 )) || { echo "ERRO: fontes_nucleo.sh nao achou v05c_static_cpu.c e o arquivo de modelos para a unidade"; exit 1; }
     FONTES_NUCLEO=("${NOVAS[@]}" "$RT/corpos_unidade.c")
   fi
   # rasterizador de teste do desenho pelo GS (so no PC)

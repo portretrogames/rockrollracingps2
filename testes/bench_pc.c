@@ -32,7 +32,7 @@
 #include "perfil.h"   /* so existe no nucleo/ (BASE=1 nao tem perfil) */
 #endif
 #ifdef RNRR_PERFIL_MODELO
-uint32_t g_perfil_modelo[65536];   /* execucoes por modelo de corpo do 65816 (modo quadro) */
+#include "perfil.h"   /* g_perfil_modelo (perfil.c) */
 #endif
 #ifdef RNRR_PERFIL_SPC
 /* Perfil por endereco do SPC700 (PC): grava <pasta>/perfil_spc.csv ("AAAA,execucoes"). */

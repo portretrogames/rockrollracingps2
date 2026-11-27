@@ -3,6 +3,9 @@
 #include "perfil.h"
 uint64_t g_perfil[PERFIL_PARTES];
 uint64_t g_perfil_vezes[PERFIL_PARTES];
+#ifdef RNRR_PERFIL_MODELO
+uint32_t g_perfil_modelo[65536];
+#endif
 #if defined(RNRR_PERFIL) && !defined(_EE)
 #include <time.h>
 uint32_t perfil_agora_pc(void) {

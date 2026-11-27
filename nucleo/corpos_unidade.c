@@ -7,6 +7,9 @@
  * por essas chamadas em linha. Aqui os dois arquivos entram juntos: o codigo e o mesmo
  * (o resultado tambem), so muda o que o GCC consegue juntar.
  * O testes/fontes_nucleo.sh usa esta unidade no lugar dos dois arquivos (fora do BASE=1;
- * -DRNRR_SEM_UNIDADE no OPT volta aos dois separados, para comparar). */
+ * -DRNRR_SEM_UNIDADE no OPT volta aos dois separados, para comparar).
+ * Cuidado: os nomes static e as macros do v05c_static_cpu.c ficam visiveis no arquivo gerado
+ * da base; use prefixo (js_) neles para nao colidir. O ganho do console vem de por em linha;
+ * se a base crescer muito, conferir de novo contra o -DRNRR_SEM_UNIDADE (cache de 16 KB). */
 #include "v05c_static_cpu.c"
 #include "js_v10_2_compact_templates.c"

@@ -185,3 +185,9 @@ CRCs iguais (2400 e 7200, `RNRR_CONFERIR`); laços em C conferidos: 18.494 iguai
 | `quadro_rotinas.inc`, `quadro.c`, `testes/bench_pc.c` | Revisão do v3o: o `switch` dos laços em C é a única lista dos PCs; o perfil dos laços só mede quando um laço roda; as linhas de som por origem contam as chamadas. `RNRR_PERFIL_MODELO` (PC): execuções por modelo. | Corrida: 119 laços em C por quadro; 557 sincronizações do som dentro da espera em C. |
 
 CRCs iguais (2400 e 7200, `RNRR_CONFERIR`); laços em C conferidos: 18.494 iguais.
+
+Revisão do v3p (Antigravity + Codex), sem achado grave:
+- **Corrigidos:** um `switch` só com os PCs dos laços em C (havia dois); o perfil conta o laço só quando ele roda; `g_perfil_modelo` definido no `perfil.c` (linka fora do bench); nota no `corpos_unidade.c` sobre nomes compartilhados; o `fontes_nucleo.sh` confere que tirou os 2 arquivos.
+- **Descartado:** limite do índice do `g_perfil_modelo` (o modelo é `uint16_t`, sempre < 65536).
+
+Port na corrida (mesmos passos, linhas 14 a 30 do medidor): 38,7 (antes de hoje), 43,6 (v3n), **57,2 passos de jogo por segundo** (v3p). No trecho mais longo (linhas 14 a 27): lógica 13,1 ms, passo com desenho 22,6 ms, 20 imagens a cada 60 passos (1 em 3): ~61 passos por segundo, a velocidade certa. Os trechos mais pesados (lógica ~18-19 ms) ainda ficam abaixo.

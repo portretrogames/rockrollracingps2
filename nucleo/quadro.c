@@ -518,7 +518,7 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
             { extern uint32_t *g_perfil_pc; if (g_perfil_pc) g_perfil_pc[((uint32_t)cpu->pbr << 16) | cpu->pc]++; }
 #endif
 #ifdef RNRR_PERFIL_MODELO
-            { extern uint32_t g_perfil_modelo[65536]; g_perfil_modelo[modelo]++; }   /* PC: execucoes por modelo */
+            g_perfil_modelo[modelo]++;   /* execucoes por modelo (modelo e uint16_t; vetor em perfil.c) */
 #endif
             {
                 PERFIL_INICIO(tco);

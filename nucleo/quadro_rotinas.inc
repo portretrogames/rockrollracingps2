@@ -162,42 +162,50 @@ static int q_laco_espera(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento, unsigne
     return 1;
 }
 
-/* Tenta um laco em C no PC atual. 1 = rodou (pelo menos uma volta). O switch e a unica
- * lista dos PCs; o perfil (RNRR_PERFIL) so mede quando o PC e de um laco. */
-static int q_rotina_c_pc(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento) {
-    const int mx8 = (cpu->p & (JS_P_M | JS_P_X)) == (JS_P_M | JS_P_X), mx16 = !(cpu->p & (JS_P_M | JS_P_X));
-    switch (cpu->pc) {
-    case 0xFC6Fu: return mx8 ? q_laco_espera(m, cpu, evento, 0) : 0;
-    case 0xFC9Eu: return mx8 ? q_laco_espera(m, cpu, evento, 1) : 0;
-    case 0x9DB5u: return mx16 ? q_laco_mult(m, cpu, evento) : 0;
-    case 0xC759u: return mx16 ? q_laco_copia(m, cpu, evento, 0) : 0;
-    case 0xC76Cu: return mx16 ? q_laco_copia(m, cpu, evento, 1) : 0;
-    case 0xC781u: return mx16 ? q_laco_copia(m, cpu, evento, 2) : 0;
-    case 0xC794u: return mx16 ? q_laco_copia(m, cpu, evento, 3) : 0;
-    default: return 0;
+/* Mede um laco em C (RNRR_PERFIL): tempo e chamadas so quando rodou, e o som que andou dentro. */
+#ifdef RNRR_PERFIL
+static int q_mede_laco(int feito, uint32_t t0, uint64_t som0, uint64_t somv0) {
+    if (feito) {
+        g_perfil[PERFIL_ROTINAS_C] += (uint32_t)(perfil_agora() - t0);
+        g_perfil_vezes[PERFIL_ROTINAS_C]++;
     }
+    g_perfil[PERFIL_SOM_ROTINAS] += g_perfil[PERFIL_SOM] - som0;
+    g_perfil_vezes[PERFIL_SOM_ROTINAS] += g_perfil_vezes[PERFIL_SOM] - somv0;
+    return feito;
 }
+#define Q_LACO(chamada) q_mede_laco((chamada), t0, som0, somv0)
+#else
+#define Q_LACO(chamada) (chamada)
+#endif
 
+/* Tenta um laco em C no PC atual. 1 = rodou (pelo menos uma volta). Este switch e a unica
+ * lista dos PCs (o RNRR_CONFERE_ROTINAS passa por aqui tambem). */
 static inline int q_rotina_c(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento) {
-    int feito;
-    switch (cpu->pc) {   /* filtro rapido: quase nunca e um destes */
-    case 0xFC6Fu: case 0xFC9Eu: case 0x9DB5u: case 0xC759u: case 0xC76Cu: case 0xC781u: case 0xC794u: break;
+    const unsigned mx = cpu->p & (JS_P_M | JS_P_X);
+    unsigned k;
+    enum { ESPERA, MULT, COPIA };
+    unsigned tipo;
+    switch (cpu->pc) {   /* quase nunca e um destes */
+    case 0xFC6Fu: tipo = ESPERA; k = 0; break;
+    case 0xFC9Eu: tipo = ESPERA; k = 1; break;
+    case 0x9DB5u: tipo = MULT; k = 0; break;
+    case 0xC759u: tipo = COPIA; k = 0; break;
+    case 0xC76Cu: tipo = COPIA; k = 1; break;
+    case 0xC781u: tipo = COPIA; k = 2; break;
+    case 0xC794u: tipo = COPIA; k = 3; break;
     default: return 0;
     }
     if (cpu->pbr != 0x80u || cpu->e) return 0;
+    if (tipo == ESPERA ? mx != (JS_P_M | JS_P_X) : mx != 0u) return 0;   /* espera: 8 bits; o resto: 16 */
     {
-        PERFIL_INICIO(trc);
 #ifdef RNRR_PERFIL
+        const uint32_t t0 = perfil_agora();
         const uint64_t som0 = g_perfil[PERFIL_SOM], somv0 = g_perfil_vezes[PERFIL_SOM];
 #endif
-        feito = q_rotina_c_pc(m, cpu, evento);
-        PERFIL_FIM(PERFIL_ROTINAS_C, trc);
-#ifdef RNRR_PERFIL
-        g_perfil[PERFIL_SOM_ROTINAS] += g_perfil[PERFIL_SOM] - som0;
-        g_perfil_vezes[PERFIL_SOM_ROTINAS] += g_perfil_vezes[PERFIL_SOM] - somv0;
-#endif
+        if (tipo == ESPERA) return Q_LACO(q_laco_espera(m, cpu, evento, k));
+        if (tipo == MULT) return Q_LACO(q_laco_mult(m, cpu, evento));
+        return Q_LACO(q_laco_copia(m, cpu, evento, k));
     }
-    return feito;
 }
 
 #ifdef RNRR_CONFERE_ROTINAS

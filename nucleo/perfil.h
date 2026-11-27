@@ -15,6 +15,9 @@ enum { PERFIL_DESENHO = 0, PERFIL_SOM, PERFIL_SOM_DSP, PERFIL_PLANO, PERFIL_CORP
        PERFIL_ROTINAS_C, PERFIL_SOM_CORPO, PERFIL_SOM_EVENTOS, PERFIL_SOM_ROTINAS, PERFIL_PARTES };
 extern uint64_t g_perfil[PERFIL_PARTES];   /* ciclos (EE) ou ns (PC) */
 extern uint64_t g_perfil_vezes[PERFIL_PARTES];
+#ifdef RNRR_PERFIL_MODELO
+extern uint32_t g_perfil_modelo[65536];   /* execucoes por modelo de corpo do 65816 (modo quadro) */
+#endif
 
 #ifdef RNRR_PERFIL
 static inline uint32_t perfil_agora(void) {
