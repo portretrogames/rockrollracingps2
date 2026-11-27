@@ -10,7 +10,8 @@ static void mark_reg(JSV10_2Ppu*p,uint16_t a,uint8_t v){if(a>=0x2100u&&a<=0x213F
 static JSV10_2PpuResult renderer(JSV10_2Ppu*p){p->renderer_stops++;return JSV10_2_PPU_RENDERER_REQUIRED;}
 static JSV10_2PpuResult unknown(JSV10_2Ppu*p){p->unknown_stops++;return JSV10_2_PPU_UNKNOWN_DATA;}
 
-void js_v10_2_ppu_power_on(JSV10_2Ppu*p){if(!p)return;memset(p,0,sizeof(*p));p->forced_blank=1u;p->vram_increment=1u;p->mosaic_size=1u;}
+static uint32_t g_ps2_geracao;  /* PS2: cada power_on comeca uma versao de OAM nova */
+void js_v10_2_ppu_power_on(JSV10_2Ppu*p){if(!p)return;memset(p,0,sizeof(*p));p->ps2_geracao=++g_ps2_geracao;p->forced_blank=1u;p->vram_increment=1u;p->mosaic_size=1u;}
 void js_v10_2_ppu_reset(JSV10_2Ppu*p){if(!p)return;p->forced_blank=1u;p->hloc_toggle=0u;p->vloc_toggle=0u;p->location_latched=0u;}
 
 uint16_t js_v10_2_ppu_vram_word_address(const JSV10_2Ppu*p){uint16_t a=p->vram_address;switch(p->vram_remap&3u){default:case 0:return a;case 1:return(uint16_t)((a&0xFF00u)|((a&0x00E0u)>>5)|((a&0x001Fu)<<3));case 2:return(uint16_t)((a&0xFE00u)|((a&0x01C0u)>>6)|((a&0x003Fu)<<3));case 3:return(uint16_t)((a&0xFC00u)|((a&0x0380u)>>7)|((a&0x007Fu)<<3));}}
@@ -39,7 +40,7 @@ JSV10_2PpuResult js_v10_2_ppu_write(JSV10_2Ppu*p,uint16_t addr,uint8_t v,const J
  case 0x2101u:p->oam_mode=(v>>5)&7u;p->oam_base_address=(uint16_t)((v&7u)<<13);p->oam_address_offset=(uint16_t)((((v&0x18u)>>3)+1u)<<12);break;
  case 0x2102u:p->oam_ram_address=(uint16_t)((p->oam_ram_address&0x100u)|v);p->internal_oam_address=(uint16_t)(p->oam_ram_address<<1);break;
  case 0x2103u:p->oam_ram_address=(uint16_t)((p->oam_ram_address&0xFFu)|((uint16_t)(v&1u)<<8));p->internal_oam_address=(uint16_t)(p->oam_ram_address<<1);p->enable_oam_priority=(v&0x80u)!=0;break;
- case 0x2104u:if(!can_oam(p,a))return renderer(p);oa=p->internal_oam_address;if(oa<512u){if(oa&1u){if(!p->oam_write_buffer_known)return unknown(p);p->oam[oa-1u]=p->oam_write_buffer;p->oam_known[oa-1u]=1u;p->oam[oa]=v;p->oam_known[oa]=1u;}else{p->oam_write_buffer=v;p->oam_write_buffer_known=1u;}}else{oa=oam_phys(oa);if((p->internal_oam_address&1u)==0u){p->oam_write_buffer=v;p->oam_write_buffer_known=1u;}p->oam[oa]=v;p->oam_known[oa]=1u;}p->internal_oam_address=(uint16_t)((p->internal_oam_address+1u)&0x3FFu);break;
+ case 0x2104u:if(!can_oam(p,a))return renderer(p);p->ps2_versao_oam++;oa=p->internal_oam_address;if(oa<512u){if(oa&1u){if(!p->oam_write_buffer_known)return unknown(p);p->oam[oa-1u]=p->oam_write_buffer;p->oam_known[oa-1u]=1u;p->oam[oa]=v;p->oam_known[oa]=1u;}else{p->oam_write_buffer=v;p->oam_write_buffer_known=1u;}}else{oa=oam_phys(oa);if((p->internal_oam_address&1u)==0u){p->oam_write_buffer=v;p->oam_write_buffer_known=1u;}p->oam[oa]=v;p->oam_known[oa]=1u;}p->internal_oam_address=(uint16_t)((p->internal_oam_address+1u)&0x3FFu);break;
  case 0x2105u:p->bg_mode=v&7u;p->mode1_bg3_priority=(v&8u)!=0;for(i=0;i<4;i++)p->layer[i].large_tiles=(v>>(4u+i))&1u;break;
  case 0x2106u:p->mosaic_size=(uint8_t)(((v>>4)&0x0Fu)+1u);p->mosaic_enabled=v&0x0Fu;break;
  case 0x2107u:case 0x2108u:case 0x2109u:case 0x210Au:i=addr-0x2107u;p->layer[i].tilemap_address=(uint16_t)((v&0x7Cu)<<8);p->layer[i].double_width=v&1u;p->layer[i].double_height=(v>>1)&1u;break;

@@ -24,3 +24,16 @@ corridas de demonstração) dá imagem `D53C3CC4` e som `6595B005`, os mesmos co
 | `v10_2_apu.cpp` | Estado do APU (`update_status`) só refeito quando há erro. | memset + ~20 campos a cada sincronização. |
 | `v10_2_renderer.c` | Desenho por linha (`bg_linha`, `escolhe`): cada camada uma vez por linha em vetores de prioridade e cor, janelas por linha, brilho por tabela, máscaras no lugar de divisões, sub-tela só calculada quando a mistura de cores a usa. Mosaico, offset-por-bloco (modos 2/4/6) e modo 7 seguem o cálculo antigo ponto a ponto. `-DRNRR_PPU_ANTIGA` volta ao desenho da base. | O `screenpx` buscava mapa e bloco de novo a cada ponto, duas vezes com a sub-tela. |
 | `perfil.h`, `perfil.c` + ganchos | `-DRNRR_PERFIL`: tempo por parte (desenho, som, DSP, busca do plano, corpo, relógio), em ciclos do EE (registrador Count) ou ns no PC. | Medir no console. |
+
+## Mudanças (v2, 27/11/2026)
+
+| Arquivo | Mudança | Por que |
+|---|---|---|
+| `v10_2_machine.c` | `jsv10_2_avanco_direto`: leitura/escrita de ROM e WRAM e ciclo interno com o relógio avançado de uma vez quando o salto cobre o acesso. | ~6 acessos por instrução, cada um com 2 avanços. |
+| `v10_2_machine.c` | `jsv10_2_prefetch_direto`: os bytes da instrução (na ROM) buscados de uma vez quando não há NMI/DMA pendente e o salto cobre a soma. | Cada byte passava pelo caminho inteiro de leitura. |
+| `v10_2_machine.c` + `indice_corpos.h` + `testes/gerar_indice_corpos.py` | Índice único chave → corpo gerado (modelo + parâmetros), montado na compilação dos blocos da base (`build/gerado/indice_corpos.c`); o cache do plano guarda o corpo e `jsv10_2_executa_corpo` faz as mesmas checagens do `js_v10_2_scpu_step`. `-DRNRR_SEM_INDICE` volta ao despacho da base. | Switch de 81 blocos + busca binária em cada bloco. |
+| `v10_2_machine.c` | Salto do relógio também com IRQ H/V ligada (para antes do `htimer` ou fora da linha `vtimer`), durante o refresh da DRAM e durante a leitura automática dos controles. | Na corrida o jogo liga a IRQ H/V: ~35 mil passos lentos por quadro. |
+| `v10_2_machine.c` | Som sincronizado uma vez por quadro (início do VBlank), não toda linha. `-DRNRR_SOM_POR_LINHA` volta ao da v1. | Cada troca entre 65816, SPC700/DSP e desenho esvazia o cache de instruções do EE. |
+| `v10_2_audio/smp/core.cpp` + `testes/gerar_smp_por_opcode.py` | SPC700 por opcode (101 casos, `build/gerado/smp_por_opcode.inc`) montado dos próprios corpos por endereço (o script confere que cada opcode tem um corpo só). `-DRNRR_SMP_POR_PC` volta ao da base. | 1.629 corpos espalhados em ~290 KB. |
+| `v10_2_audio/sc_static_apu.cpp` | `sc_static_sdsp_advance` chama `js_dsp_v10_33_step_phase` direto. | Chamado a cada ciclo do SPC700. |
+| `v10_2_ppu.c/.h`, `v10_2_renderer.c` | Sprites decodificados guardados enquanto a OAM (`ps2_versao_oam`) e o `$2101` não mudam; janelas por faixa uma vez por linha; camadas por grupos de 8 pontos (as 8 cores do grupo de uma vez); lista de camadas e cor de fundo por linha. | O desenho era ~metade das instruções na corrida. |

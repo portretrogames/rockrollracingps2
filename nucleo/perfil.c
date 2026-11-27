@@ -11,3 +11,6 @@ uint32_t perfil_agora_pc(void) {
     return (uint32_t)((uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec);
 }
 #endif
+#ifdef RNRR_CONTA_LENTOS
+unsigned long g_lentos[8];
+#endif

@@ -19,6 +19,9 @@
 #include <stdint.h>
 #include <time.h>
 #include "v10_2_machine.h"
+#ifdef RNRR_CALLGRIND
+#include <valgrind/callgrind.h>   /* valgrind --tool=callgrind --instr-atstart=no */
+#endif
 #ifdef RNRR_PERFIL
 #include "perfil.h"   /* so existe no nucleo/ (BASE=1 nao tem perfil) */
 #endif
@@ -103,6 +106,31 @@ static uint8_t *le_rom(const char *caminho) {
 }
 
 
+#if defined(_EE) && defined(RNRR_CONTADORES)
+/* Contadores de desempenho do EE (COP0 PCCR/PCR0/PCR1). EVENTO0 e EVENTO1 escolhem o que
+ * PCR0 e PCR1 contam (tabela do manual do EE Core, cap. "Performance Counter"):
+ *   PCR0: 1 ciclos, 6 falha no cache de instrucoes, 12 instrucoes completadas
+ *   PCR1: 1 ciclos, 3 desvio mal previsto, 6 falha no cache de dados, 12 instrucoes
+ * Conta em modo usuario, supervisor, kernel e EXL. Os contadores tem 31 bits (o bit 31
+ * marca estouro); o bench zera no inicio da medida e le no fim. */
+#ifndef EVENTO0
+#define EVENTO0 6
+#endif
+#ifndef EVENTO1
+#define EVENTO1 6
+#endif
+static void contadores_liga(void) {
+    uint32_t pccr = (1u << 31) | ((uint32_t)EVENTO1 << 15) | (0xFu << 11) | ((uint32_t)EVENTO0 << 5) | (0xFu << 1);
+    uint32_t zero = 0;
+    __asm__ __volatile__("mtps %0, 0\n\tsync.p\n\tmtpc %1, 0\n\tmtpc %1, 1\n\tsync.p" : : "r"(pccr), "r"(zero));
+}
+static void contadores_le(uint32_t *c0, uint32_t *c1) {
+    uint32_t a, b;
+    __asm__ __volatile__("mfpc %0, 0\n\tmfpc %1, 1" : "=r"(a), "=r"(b));
+    *c0 = a; *c1 = b;
+}
+#endif
+
 typedef struct { unsigned quadro; uint16_t botoes; } Passo;
 
 /* Le o roteiro; devolve o numero de passos ou -1 se estiver malformado. */
@@ -164,6 +192,12 @@ int main(int argc, char **argv) {
     }
     printf("tamanho da maquina: %u bytes\n", (unsigned)sizeof(m));
 
+#if defined(_EE) && defined(RNRR_CONTADORES)
+    if (medir_desde == 0) contadores_liga();
+#endif
+#ifdef RNRR_CALLGRIND
+    if (medir_desde == 0) CALLGRIND_START_INSTRUMENTATION;
+#endif
     double nucleo = 0, pior = 0, tq = agora(), inicio = tq;
     unsigned q = 0, ir = 0;
     uint64_t passos = 0;
@@ -193,6 +227,12 @@ int main(int argc, char **argv) {
 #ifdef RNRR_PERFIL
             if (q + 1u == medir_desde) { memset(g_perfil, 0, sizeof(g_perfil)); memset(g_perfil_vezes, 0, sizeof(g_perfil_vezes)); }
 #endif
+#if defined(_EE) && defined(RNRR_CONTADORES)
+            if (q + 1u == medir_desde) contadores_liga();
+#endif
+#ifdef RNRR_CALLGRIND
+            if (q + 1u == medir_desde) CALLGRIND_START_INSTRUMENTATION;
+#endif
             crc_img = crc32_add(crc_img, m.published_framebuffer, sizeof(m.published_framebuffer));
             if (pasta && (q % 300u == 0u || q + 1u == quadros) && !grava_ppm(&m, pasta, q)) erro = 1;
             js_v10_2_frame_acknowledge(&m);
@@ -205,6 +245,16 @@ int main(int argc, char **argv) {
             tq = agora();
         }
     }
+#if defined(_EE) && defined(RNRR_CONTADORES)
+    {
+        uint32_t c0, c1;
+        unsigned nq = q > medir_desde ? q - medir_desde : 1;
+        contadores_le(&c0, &c1);
+        printf("contadores (evento0 %d, evento1 %d) por quadro: PCR0 %.0f, PCR1 %.0f%s\n", EVENTO0, EVENTO1,
+               (double)(c0 & 0x7FFFFFFFu) / nq, (double)(c1 & 0x7FFFFFFFu) / nq,
+               ((c0 | c1) & 0x80000000u) ? " (ESTOUROU: reduza os quadros)" : "");
+    }
+#endif
     double total = agora() - inicio;
     unsigned qm = q > medir_desde ? q - medir_desde : 0;   /* quadros medidos */
     double ms = qm ? nucleo * 1000.0 / qm : 0.0;
@@ -215,9 +265,16 @@ int main(int argc, char **argv) {
     printf("som: %llu amostras (%.1f por quadro) crc %08X\n", (unsigned long long)g_amostras,
            q ? (double)g_amostras / q : 0.0, (unsigned)~g_crc_som);
     printf("imagem: crc %08X\n", (unsigned)~crc_img);
+#ifdef RNRR_CONTA_LENTOS
+    { extern unsigned long g_lentos[8]; static const char *mot[8]={"need_irq","irq H/V ligada","irq_level","hclock<=10","autojoy no bit","evento da linha","desenho","outro"};
+      for (int k = 0; k < 8; k++) printf("passos lentos %-16s %.0f por quadro (todos os quadros)\n", mot[k], (double)g_lentos[k] / (q ? q : 1)); }
+#endif
 #ifdef RNRR_PERFIL
     if (qm) {
-#ifdef _EE
+#if defined(_EE) && defined(RNRR_PERFIL_INSTR)
+        const double por_ms = 1000.0;     /* aqui "ms" = milhares de instrucoes do EE */
+        printf("perfil em MILHARES DE INSTRUCOES (nao ms) por quadro:\n");
+#elif defined(_EE)
         const double por_ms = 294912.0;   /* ciclos do EE por ms */
 #else
         const double por_ms = 1000000.0;  /* ns por ms */
@@ -234,7 +291,8 @@ int main(int argc, char **argv) {
         /* Partes aninhadas: o corpo inclui os acessos (relogio, desenho, som) feitos
          * pela instrucao; o relogio inclui o desenho e o som que acontecem nele. */
         static const char *nome[PERFIL_PARTES] = {"desenho", "som", "som DSP", "busca do plano",
-                                                  "corpo da instrucao", "relogio"};
+                                                  "corpo da instrucao", "relogio", "passo inteiro",
+                                                  "busca dos bytes"};
         for (int k = 0; k < PERFIL_PARTES; k++)
             printf("perfil %-20s %8.2f ms por quadro, %8.0f chamadas por quadro\n", nome[k],
                    g_perfil[k] / por_ms / nq, g_perfil_vezes[k] / nq);

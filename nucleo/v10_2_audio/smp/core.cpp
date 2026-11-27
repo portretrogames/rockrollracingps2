@@ -87,7 +87,21 @@ void SMP::op_step() {
     sc_static_apu_trace_instruction_event(opcode_pc, guard_byte);
     if(!sc_aot_prepare(opcode_pc, guard_byte)) return;
   }
+#ifdef RNRR_SMP_POR_PC
   switch(current_static_pc>>8u) {
     #include "smp_exact_index.inc"
   }
+#else
+  /* PS2: um switch pelo opcode (101 casos) no lugar de um corpo por endereco (1.629,
+   * ~290 KB): os corpos de cada opcode sao identicos em todos os enderecos (conferido
+   * pelo testes/gerar_smp_por_opcode.py) e o opcode de cada endereco ja foi conferido
+   * pelo sc_aot_prepare acima. Cabe no cache de instrucoes do EE. */
+  #define op_readdp_discard(addr) op_read_discard((uint16)((regs.p.p << 8) + ((addr) & 0xff)))
+  #define op_readaddr_discard(addr) op_read_discard((uint16)(addr))
+  switch(guard_byte) {
+    #include "smp_por_opcode.inc"
+  }
+  #undef op_readdp_discard
+  #undef op_readaddr_discard
+#endif
 }

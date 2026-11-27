@@ -1,5 +1,6 @@
 #include "v10_2_machine.h"
 #include "perfil.h"
+#include "indice_corpos.h"
 #include "js_v10_2_scpu_dispatch.h"
 #include <string.h>
 
@@ -198,11 +199,45 @@ void js_v10_2_scheduler_advance_wall(JSV10_2Scheduler *s,uint32_t clocks) {
 static uint32_t jsv10_2_salto(const JSV10_2Scheduler *s,uint32_t max){
     const JSV10_2Machine*m=(const JSV10_2Machine*)s->owner;
     uint32_t k=max,ate;
-    if(!s->autojoy_disabled||s->need_irq||s->enable_hirq||s->enable_virq||s->irq_level||s->hclock<=10u)return 0;
+    if(s->need_irq||s->hclock<=10u)return 0;
+    if(!s->enable_hirq&&!s->enable_virq){
+        if(s->irq_level)return 0;
+    }else{
+        /* v2: IRQ por posicao ligada. Entre os eventos da linha so o hcounter muda (o
+         * vcounter so muda em hclock 6), e cada process_irq calcula
+         * level = (!hirq || htimer==hcounter) && (!virq || vtimer==vcounter). Pode saltar
+         * enquanto o level nao vai disparar a IRQ: linha vertical diferente (level 0),
+         * so V-IRQ ja disparada (level continua 1) ou H-IRQ antes do hcounter chegar
+         * ao htimer (level 0). jsv10_2_salta acerta o irq_level. */
+        int v_ok=!s->enable_virq||s->vtimer==s->vcounter;
+        if(v_ok&&!s->enable_hirq){
+            if(!s->irq_level)return 0;
+        }else if(v_ok){
+            uint32_t dist=(uint32_t)((s->htimer-s->hcounter)&0x1FFu),irqs_max,kmax;
+            if(!dist)dist=512u;
+            irqs_max=dist-1u;                       /* incrementos sem chegar ao htimer */
+            kmax=(s->hclock&2u)?2u*irqs_max+1u:2u*irqs_max;
+            if(!kmax)return 0;
+            if(kmax<k)k=kmax;
+        }
+    }
     if((s->hclock&1u)||(m&&m->pending_bus_stop!=JSV10_2_STOP_NONE))return 0;   /* como o passo a passo */
-    if(s->next_primary_clock<=s->hclock||((s->next_primary_clock-s->hclock)&1u))return 0;
-    ate=(uint32_t)(s->next_primary_clock-s->hclock)/2u-1u;           /* para antes do evento */
-    if(ate<k)k=ate;
+    if(!s->autojoy_disabled){
+        /* v2: leitura automatica dos controles em andamento: o process_autojoy so faz
+         * algo quando master_clock chega a autojoy_next_clock (a cada 128 ciclos). */
+        uint64_t falta;
+        if(s->autojoy_next_clock<=s->master_clock+2u)return 0;
+        falta=(s->autojoy_next_clock-s->master_clock-1u)/2u;
+        if(falta<k)k=(uint32_t)falta;
+    }
+    /* Se next_primary_clock ja ficou para tras (estamos dentro do refresh da DRAM,
+     * chamado pelo proprio evento), o tick2 nao chama o evento de novo nesta linha:
+     * sem limite por ele (v2). */
+    if(s->next_primary_clock>s->hclock){
+        if((s->next_primary_clock-s->hclock)&1u)return 0;
+        ate=(uint32_t)(s->next_primary_clock-s->hclock)/2u-1u;       /* para antes do evento */
+        if(ate<k)k=ate;
+    }
     if(m&&s->scanline>0u&&s->scanline<=jsv10_2_visible_lines(s)&&s->hclock<JSV10_2_RENDER_HCLOCK){
         ate=(uint32_t)(JSV10_2_RENDER_HCLOCK-s->hclock)/2u-1u;        /* e antes do desenho */
         if(ate<k)k=ate;
@@ -213,9 +248,31 @@ static void jsv10_2_salta(JSV10_2Scheduler *s,uint32_t k){
     /* hclock e sempre par: os passos com hclock 2 mod 4 sao os impares se hclock
      * comeca 0 mod 4, e os pares se comeca 2 mod 4. */
     uint32_t irqs=(s->hclock&2u)?k/2u:(k+1u)/2u;
+    if(irqs&&(s->enable_hirq||s->enable_virq)){
+        /* level de cada process_irq no trecho (veja jsv10_2_salto): so fica 1 no caso
+         * "so V-IRQ, na linha programada"; nos outros e 0. */
+        int v_ok=!s->enable_virq||s->vtimer==s->vcounter;
+        s->irq_level=(uint8_t)(v_ok&&!s->enable_hirq);
+    }
     s->master_clock+=2u*(uint64_t)k;
     s->hclock=(uint16_t)(s->hclock+2u*k);
     s->hcounter=(uint16_t)((s->hcounter+irqs)&0x1FFu);
+}
+
+/* PS2: avanco direto. Se o salto cobre os 'clocks' inteiros (par, sem evento, desenho
+ * ou mudanca de linha no meio), faz o mesmo que js_v10_2_scheduler_advance_wall sem
+ * laco e sem sincronizar o som (a linha nao muda). Devolve 0 quando tem de ser o normal. */
+static int jsv10_2_avanco_direto(JSV10_2Scheduler *s,uint32_t clocks){
+#if defined(RNRR_SEM_SALTO)||defined(RNRR_CONFERIR)   /* CONFERIR: eventos no instante original */
+    (void)s;(void)clocks;return 0;
+#else
+    uint32_t k=clocks>>1;
+    if(clocks&1u)return 0;
+    if(!k)return 1;
+    if(jsv10_2_salto(s,k)!=k)return 0;
+    jsv10_2_salta(s,k);
+    return 1;
+#endif
 }
 
 static void advance_wall_interno(JSV10_2Scheduler *s,uint32_t clocks) {
@@ -227,6 +284,15 @@ static void advance_wall_interno(JSV10_2Scheduler *s,uint32_t clocks) {
         uint32_t k=jsv10_2_salto(s,clocks>>1);
         if(k){jsv10_2_salta(s,k);clocks-=2u*k;continue;}
 #endif
+#ifdef RNRR_CONTA_LENTOS
+        { extern unsigned long g_lentos[8];
+          int r= s->need_irq?0: s->hclock<=10u?3:
+                 (!s->autojoy_disabled&&s->autojoy_next_clock<=s->master_clock+2u)?4:
+                 (s->next_primary_clock>s->hclock&&s->next_primary_clock-s->hclock<=2u)?5:
+                 (s->hclock+2u==JSV10_2_RENDER_HCLOCK)?6:
+                 (s->enable_hirq||s->enable_virq)?1: s->irq_level?2:7;
+          g_lentos[r]++; }
+#endif
         jsv10_2_tick2(s);clocks-=2u;
         m=(JSV10_2Machine*)s->owner;
         if(m&&m->pending_bus_stop!=JSV10_2_STOP_NONE)return;
@@ -237,6 +303,17 @@ static void advance_wall_interno(JSV10_2Scheduler *s,uint32_t clocks) {
      * em qualquer tamanho de pedaco (o relogio guarda o resto). Basta sincronizar
      * quando a linha muda: o som sai aos poucos, as amostras sao as mesmas. */
     if(s->scanline==linha_antes)return;
+#ifndef RNRR_SOM_POR_LINHA
+    /* PS2 (v2): uma vez por quadro (inicio do VBlank) em vez de toda linha. Cada troca
+     * entre 65816, SPC700/DSP e desenho esvazia os 16 KB de cache de instrucoes do EE;
+     * assim o som roda o quadro inteiro de uma vez. As portas $2140-$2143 continuam
+     * sincronizando na hora certa. -DRNRR_SOM_POR_LINHA volta ao da v1. */
+    {   /* sincroniza quando o avanco chega ou passa pelo inicio do VBlank */
+        uint16_t vb=jsv10_2_vblank_start(s),agora=s->scanline;
+        int cruzou=(linha_antes<vb)?(agora>=vb||agora<linha_antes):(agora<linha_antes&&agora>=vb);
+        if(!cruzou)return;
+    }
+#endif
     m=(JSV10_2Machine*)s->owner;
     if(!m||!m->apu.acquired||m->pending_bus_stop!=JSV10_2_STOP_NONE)return;
     ar=js_v10_2_apu_sync(&m->apu,s->master_clock);
@@ -269,7 +346,7 @@ void js_v10_2_scheduler_set_display(JSV10_2Scheduler *s,int overscan,int interla
 static JSV10_2DmaRendezvous jsv10_2_cpu_boundary(JSV10_2Scheduler *s) {
     s->cpu_cycle_count++;if(s->nmi_signal){s->nmi_signal=0u;s->nmi_pending=1u;jsv10_2_event(s,7u,0u);}if(s->dma_pending_mask){if(s->dma_start_delay)s->dma_start_delay--;if(!s->dma_start_delay){JSV10_2DmaRendezvous k=jsv10_2_dma_highest(s->dma_pending_mask);s->dma_pending_mask=(uint8_t)(s->dma_pending_mask&~(1u<<((unsigned)k-1u)));s->dma_rendezvous_ready=k;jsv10_2_dma_refresh_request(s);jsv10_2_event(s,18u,s->dma_rendezvous_ready);}}return s->dma_rendezvous_ready;
 }
-void js_v10_2_scheduler_internal_cycle(JSV10_2Machine *m){if(m){if(m->pending_bus_stop!=JSV10_2_STOP_NONE)return;if(jsv10_2_cpu_boundary(&m->scheduler)!=JSV10_2_DMA_NONE){if(!jsv10_2_dma_process_ready(m,6u,0)){if(m->pending_bus_stop==JSV10_2_STOP_NONE)m->pending_bus_stop=JSV10_2_STOP_DMA_BBUS_UNAVAILABLE;return;}}js_v10_2_scheduler_advance_wall(&m->scheduler,6u);}}
+void js_v10_2_scheduler_internal_cycle(JSV10_2Machine *m){if(m){if(m->pending_bus_stop!=JSV10_2_STOP_NONE)return;if(jsv10_2_cpu_boundary(&m->scheduler)!=JSV10_2_DMA_NONE){if(!jsv10_2_dma_process_ready(m,6u,0)){if(m->pending_bus_stop==JSV10_2_STOP_NONE)m->pending_bus_stop=JSV10_2_STOP_DMA_BBUS_UNAVAILABLE;return;}}if(!jsv10_2_avanco_direto(&m->scheduler,6u))js_v10_2_scheduler_advance_wall(&m->scheduler,6u);}}
 void js_v10_2_wai(JSV10_2Machine *m){if(m){m->scheduler.cpu_stop=JSV10_2_CPU_WAI;jsv10_2_event(&m->scheduler,19u,0u);}}
 void js_v10_2_stp(JSV10_2Machine *m){if(m){m->scheduler.cpu_stop=JSV10_2_CPU_STP;jsv10_2_event(&m->scheduler,20u,0u);}}
 void js_v10_2_halted_quantum(JSV10_2Machine *m){if(!m)return;if(m->scheduler.cpu_stop==JSV10_2_CPU_STP){js_v10_2_scheduler_advance_wall(&m->scheduler,4u);return;}if(m->scheduler.cpu_stop==JSV10_2_CPU_WAI){js_v10_2_scheduler_internal_cycle(m);if(m->scheduler.nmi_pending||m->scheduler.irq_source){m->scheduler.cpu_stop=JSV10_2_CPU_RUNNING;jsv10_2_event(&m->scheduler,21u,0u);}}}
@@ -301,8 +378,21 @@ static int jsv10_2_write_effect(JSV10_2Machine*m,uint32_t a,uint8_t v,JSV10_2Sto
  if(r==JSV10_2_REGION_WRAM_PORT){if(off==0x2180u){m->wram[m->wram_position]=v;m->wram_position=(m->wram_position+1u)&0x1FFFFu;}else if(off==0x2181u)m->wram_position=(m->wram_position&0x1FF00u)|v;else if(off==0x2182u)m->wram_position=(m->wram_position&0x100FFu)|((uint32_t)v<<8);else if(off==0x2183u)m->wram_position=(m->wram_position&0x0FFFFu)|((uint32_t)(v&1u)<<16);return 1;}
  if(r==JSV10_2_REGION_CPU_IO){JSV10_2Scheduler*sc=&m->scheduler;if(off==0x4200u){jsv10_2_write_nmitimen(m,v);return 1;}if(off==0x4201u){m->io_port_output=v;return 1;}if(off>=0x4202u&&off<=0x4206u){jsv10_2_alu_write(m,off,v);return 1;}if(off==0x4207u){sc->htimer=(uint16_t)((sc->htimer&0x100u)|v);jsv10_2_update_irq_level(sc);return 1;}if(off==0x4208u){sc->htimer=(uint16_t)((sc->htimer&0xFFu)|((uint16_t)(v&1u)<<8));jsv10_2_update_irq_level(sc);return 1;}if(off==0x4209u){sc->vtimer=(uint16_t)((sc->vtimer&0x100u)|v);jsv10_2_update_irq_level(sc);return 1;}if(off==0x420Au){sc->vtimer=(uint16_t)((sc->vtimer&0xFFu)|((uint16_t)(v&1u)<<8));jsv10_2_update_irq_level(sc);return 1;}if(off==0x420Bu||off==0x420Cu){js_v10_2_dma_register_write(m,off,v);return 1;}if(off==0x420Du){m->memsel=v&1u;return 1;}return 1;}return jsv10_2_fail(m,s,JSV10_2_STOP_INVALID_MACHINE,a,v);}
 
-int js_v10_2_read8(JSV10_2Machine*m,uint32_t a,uint8_t*out,JSV10_2Stop*s){uint8_t clocks;if(!m||!out)return jsv10_2_fail(m,s,JSV10_2_STOP_INVALID_MACHINE,a,0);if(jsv10_2_report_pending(m,s))return 0;a&=0xFFFFFFu;clocks=js_v10_2_access_clocks(a,m->memsel);if(jsv10_2_cpu_boundary(&m->scheduler)!=JSV10_2_DMA_NONE)if(!jsv10_2_dma_process_ready(m,clocks,s))return 0;js_v10_2_scheduler_advance_wall(&m->scheduler,(uint32_t)(clocks-4u));if(jsv10_2_report_pending(m,s))return 0;jsv10_2_event(&m->scheduler,23u,a);if(!jsv10_2_read_effect(m,a,out,s))return 0;js_v10_2_scheduler_advance_wall(&m->scheduler,4u);if(jsv10_2_report_pending(m,s))return 0;return 1;}
-int js_v10_2_write8(JSV10_2Machine*m,uint32_t a,uint8_t v,JSV10_2Stop*s){uint8_t clocks;int ok;if(!m)return jsv10_2_fail(m,s,JSV10_2_STOP_INVALID_MACHINE,a,v);if(jsv10_2_report_pending(m,s))return 0;a&=0xFFFFFFu;clocks=js_v10_2_access_clocks(a,m->memsel);if(jsv10_2_cpu_boundary(&m->scheduler)!=JSV10_2_DMA_NONE)if(!jsv10_2_dma_process_ready(m,clocks,s))return 0;js_v10_2_scheduler_advance_wall(&m->scheduler,clocks);if(jsv10_2_report_pending(m,s))return 0;jsv10_2_event(&m->scheduler,24u,a);ok=jsv10_2_write_effect(m,a,v,s);if(ok)m->open_bus=v;return ok;}
+int js_v10_2_read8(JSV10_2Machine*m,uint32_t a,uint8_t*out,JSV10_2Stop*s){uint8_t clocks;if(!m||!out)return jsv10_2_fail(m,s,JSV10_2_STOP_INVALID_MACHINE,a,0);if(jsv10_2_report_pending(m,s))return 0;a&=0xFFFFFFu;clocks=js_v10_2_access_clocks(a,m->memsel);if(jsv10_2_cpu_boundary(&m->scheduler)!=JSV10_2_DMA_NONE)if(!jsv10_2_dma_process_ready(m,clocks,s))return 0;
+ /* PS2: ROM e WRAM nao dependem de nada que o relogio mexe (desenho, HDMA na fila, som),
+  * entao, quando o salto cobre o acesso inteiro, avancar tudo e depois ler da o mesmo
+  * estado que avancar clocks-4, ler e avancar 4. */
+ if(m->pending_bus_stop==JSV10_2_STOP_NONE){JSV10_2Region rg=js_v10_2_classify(a);
+  if((rg==JSV10_2_REGION_ROM||rg==JSV10_2_REGION_WRAM)&&jsv10_2_avanco_direto(&m->scheduler,clocks)){uint32_t o=0;
+   jsv10_2_event(&m->scheduler,23u,a);
+   if(rg==JSV10_2_REGION_ROM){js_v10_2_lorom_offset(a,&o);*out=m->rom[o];}else{js_v10_2_wram_offset(a,&o);*out=m->wram[o];}
+   m->open_bus=*out;return 1;}}
+ js_v10_2_scheduler_advance_wall(&m->scheduler,(uint32_t)(clocks-4u));if(jsv10_2_report_pending(m,s))return 0;jsv10_2_event(&m->scheduler,23u,a);if(!jsv10_2_read_effect(m,a,out,s))return 0;js_v10_2_scheduler_advance_wall(&m->scheduler,4u);if(jsv10_2_report_pending(m,s))return 0;return 1;}
+int js_v10_2_write8(JSV10_2Machine*m,uint32_t a,uint8_t v,JSV10_2Stop*s){uint8_t clocks;int ok;if(!m)return jsv10_2_fail(m,s,JSV10_2_STOP_INVALID_MACHINE,a,v);if(jsv10_2_report_pending(m,s))return 0;a&=0xFFFFFFu;clocks=js_v10_2_access_clocks(a,m->memsel);if(jsv10_2_cpu_boundary(&m->scheduler)!=JSV10_2_DMA_NONE)if(!jsv10_2_dma_process_ready(m,clocks,s))return 0;
+ /* PS2: avanco direto quando o salto cobre o acesso (o efeito vem depois do avanco,
+  * igual ao caminho normal). */
+ if(m->pending_bus_stop==JSV10_2_STOP_NONE&&jsv10_2_avanco_direto(&m->scheduler,clocks)){jsv10_2_event(&m->scheduler,24u,a);ok=jsv10_2_write_effect(m,a,v,s);if(ok)m->open_bus=v;return ok;}
+ js_v10_2_scheduler_advance_wall(&m->scheduler,clocks);if(jsv10_2_report_pending(m,s))return 0;jsv10_2_event(&m->scheduler,24u,a);ok=jsv10_2_write_effect(m,a,v,s);if(ok)m->open_bus=v;return ok;}
 
 int js_v10_2_power_on(JSV10_2Machine*m,const uint8_t*rom,size_t size,const uint8_t*initial_wram){if(!m||!rom||size!=JSV10_2_ROM_SIZE)return 0;memset(m,0,sizeof(*m));m->rom=rom;m->rom_size=size;if(initial_wram)memcpy(m->wram,initial_wram,JSV10_2_WRAM_SIZE);m->io_port_output=0xFFu;m->alu.mult_operand1=0xFFu;m->alu.dividend=0xFFFFu;js_v10_2_scheduler_init(&m->scheduler);m->scheduler.owner=m;jsv10_2_dma_power_on(m);js_v10_2_ppu_power_on(&m->ppu);if(!js_v10_2_apu_power_on(&m->apu))return 0;m->scheduler.forced_blank=m->ppu.forced_blank;m->cpu.s=0x01FFu;m->cpu.p=JS_P_I|JS_P_M|JS_P_X;m->cpu.e=1u;m->cpu.pc=js_v10_2_reset_vector(m);js_v10_2_scheduler_advance_wall(&m->scheduler,JSV10_2_RESET_STARTUP_CLOCKS);return m->pending_bus_stop==JSV10_2_STOP_NONE;}
 int js_v10_2_reset(JSV10_2Machine*m){if(!m||!m->rom||m->rom_size!=JSV10_2_ROM_SIZE)return 0;m->cpu.p=(uint8_t)((m->cpu.p|JS_P_I|JS_P_M|JS_P_X)&(uint8_t)~JS_P_D);m->cpu.e=1u;m->cpu.dbr=0u;m->cpu.d=0u;m->cpu.pbr=0u;m->cpu.x&=0xFFu;m->cpu.y&=0xFFu;m->cpu.s=(uint16_t)(0x0100u|(m->cpu.s&0xFFu));m->cpu.pc=js_v10_2_reset_vector(m);js_v10_2_scheduler_reset_cpu_side(&m->scheduler);jsv10_2_dma_reset(m);js_v10_2_ppu_reset(&m->ppu);if(!js_v10_2_apu_reset(&m->apu))return 0;m->scheduler.forced_blank=m->ppu.forced_blank;m->frame_ready=0u;m->scanlines_rendered=0u;m->pending_bus_stop=JSV10_2_STOP_NONE;js_v10_2_scheduler_advance_wall(&m->scheduler,JSV10_2_RESET_STARTUP_CLOCKS);return m->pending_bus_stop==JSV10_2_STOP_NONE;}
@@ -322,7 +412,37 @@ static void jsv10_2_before_body_access(JSV10_2Machine*m,int is_write){JSV10_2Exe
 }
 static uint8_t jsv10_2_v05_read(void*opaque,uint32_t a,int*ok){JSV10_2Machine*m=(JSV10_2Machine*)opaque;uint8_t v=0;jsv10_2_before_body_access(m,0);*ok=js_v10_2_read8(m,a,&v,0);if(*ok&&m->timing.read_count<m->timing.plan->pointer_reads){if(m->timing.pointer_bytes_seen==0u)m->timing.pointer_lo=v;else if(m->timing.pointer_bytes_seen==1u)m->timing.pointer_hi=v;m->timing.pointer_bytes_seen++;}m->timing.read_count++;return v;}
 static void jsv10_2_v05_write(void*opaque,uint32_t a,uint8_t v,int*ok){JSV10_2Machine*m=(JSV10_2Machine*)opaque;jsv10_2_before_body_access(m,1);*ok=js_v10_2_write8(m,a,v,0);m->timing.write_count++;if(*ok&&!m->timing.block_post_idle_done&&(m->timing.plan->rule_flags&JSV10_2_RULE_BLOCK_MOVE_POST_WRITE_IDLE)){js_v10_2_scheduler_internal_cycle(m);m->timing.block_post_idle_done=1u;}if(*ok&&!m->timing.jsl_deferred_done&&(m->timing.plan->rule_flags&JSV10_2_RULE_JSL_AFTER_PBR_PUSH_IDLE)&&m->timing.write_count==1u){js_v10_2_scheduler_internal_cycle(m);*ok=jsv10_2_fetch_byte(m,m->timing.plan,3u,0);m->timing.jsl_deferred_done=1u;}}
-static int jsv10_2_prefetch(JSV10_2Machine*m,const JSV10_2TimingPlan*p,JSV10_2Stop*s){unsigned n=(p->rule_flags&JSV10_2_RULE_JSL_AFTER_PBR_PUSH_IDLE)?3u:p->length,i;for(i=0;i<n;i++)if(!jsv10_2_fetch_byte(m,p,i,s))return 0;return 1;}
+/* PS2 (v2): busca dos bytes da instrucao de uma vez. Vale quando todos os bytes estao
+ * na ROM, nao ha parada, NMI nem DMA pendente (entao cada cpu_boundary so contaria o
+ * ciclo) e o salto cobre a soma dos tempos (nenhum evento no meio). Faz o mesmo que n
+ * chamadas de js_v10_2_read8: conta n ciclos e n eventos, avanca a soma, confere cada
+ * byte com o plano e deixa o ultimo no open_bus. Se algo nao bate, devolve -1 sem
+ * mexer em nada e o caminho normal faz byte a byte. */
+static int jsv10_2_prefetch_direto(JSV10_2Machine*m,const JSV10_2TimingPlan*p,unsigned n){
+    JSV10_2Scheduler*sc=&m->scheduler;uint32_t total=0,o=0;unsigned i;uint8_t ultimo=0;
+#if defined(RNRR_SEM_SALTO)||defined(RNRR_CONFERIR)
+    (void)sc;(void)total;(void)o;(void)i;(void)ultimo;(void)p;(void)n;(void)m;
+    return -1;
+#else
+    if(m->pending_bus_stop!=JSV10_2_STOP_NONE||sc->nmi_signal||sc->dma_pending_mask||sc->dma_rendezvous_ready!=JSV10_2_DMA_NONE)return -1;
+    for(i=0;i<n;i++){
+        uint32_t a=(p->address&0xFF0000u)|(uint16_t)((p->address+i)&0xFFFFu);
+        if(js_v10_2_classify(a)!=JSV10_2_REGION_ROM||!js_v10_2_lorom_offset(a,&o))return -1;
+        if(m->rom[o]!=p->bytes[i])return -1;        /* o caminho normal acusa a diferenca */
+        ultimo=m->rom[o];
+        total+=js_v10_2_access_clocks(a,m->memsel);
+    }
+    if(!n||(total&1u))return -1;
+    if(jsv10_2_salto(sc,total>>1)!=(total>>1))return -1;
+    jsv10_2_salta(sc,total>>1);
+    sc->cpu_cycle_count+=n;
+    sc->event_count+=n;
+    m->open_bus=ultimo;
+    return 1;
+#endif
+}
+static int jsv10_2_prefetch(JSV10_2Machine*m,const JSV10_2TimingPlan*p,JSV10_2Stop*s){unsigned n=(p->rule_flags&JSV10_2_RULE_JSL_AFTER_PBR_PUSH_IDLE)?3u:p->length,i;
+ if(jsv10_2_prefetch_direto(m,p,n)==1)return 1;for(i=0;i<n;i++)if(!jsv10_2_fetch_byte(m,p,i,s))return 0;return 1;}
 static void jsv10_2_pre_body_fixed(JSV10_2Machine*m,const JSV10_2TimingPlan*p){uint32_t f=p->rule_flags;if(f&JSV10_2_RULE_IMPLIED_PRE_IDLE)jsv10_2_idle_n(m,1u);if(f&JSV10_2_RULE_XBA_EXTRA_IDLE)jsv10_2_idle_n(m,1u);if(f&JSV10_2_RULE_STATUS_PRE_IDLE)jsv10_2_idle_n(m,1u);if(f&JSV10_2_RULE_RELLONG_PRE_IDLE)jsv10_2_idle_n(m,1u);}
 static void jsv10_2_post_body(JSV10_2Machine*m,const JSV10_2TimingPlan*p){uint32_t f=p->rule_flags;if(f&JSV10_2_RULE_RTS_POST_POP_IDLE)jsv10_2_idle_n(m,1u);if(f&JSV10_2_RULE_BRANCH_ALWAYS_POST_IDLE)jsv10_2_idle_n(m,1u);if((f&JSV10_2_RULE_DYN_BRANCH_TAKEN_POST_IDLE)&&jsv10_2_branch_taken(&m->timing)){int8_t d=(int8_t)p->bytes[1];uint16_t seq=(uint16_t)(m->timing.before.pc+p->length),target=(uint16_t)(seq+d);jsv10_2_idle_n(m,1u);if((f&JSV10_2_RULE_DYN_BRANCH_PAGE_POST_IDLE)&&m->timing.before.e&&((seq&0xFF00u)!=(target&0xFF00u)))jsv10_2_idle_n(m,1u);}}
 
@@ -334,24 +454,45 @@ static int jsv10_2_interrupt(JSV10_2Machine*m,int nmi,JSV10_2Stop*s){uint8_t dum
  * instrucao; no EE (8 KB de cache de dados) sao ~15 idas a RAM. O jogo repete os
  * mesmos lacos, entao uma tabela de 4096 posicoes (chave -> plano) acerta quase
  * sempre. Os planos sao constantes: o resultado e o mesmo da busca. */
-typedef struct { uint32_t key; const JSV10_2TimingPlan *p; } JSV10_2CachePlano;
+typedef struct { uint32_t key; const JSV10_2TimingPlan *p; const uint32_t *par; uint16_t modelo; uint8_t tem_corpo; } JSV10_2CachePlano;
 static JSV10_2CachePlano g_cache_plano[4096];
-static const JSV10_2TimingPlan *jsv10_2_plano(uint32_t key){
+/* PS2: alem do plano, o cache guarda o corpo gerado (modelo + parametros) achado no
+ * indice unico (indice_corpos.c, montado dos blocos da base). Sem isso cada instrucao
+ * passava pelo switch de 81 blocos e pela busca binaria do bloco. */
+static const JSV10_2CachePlano *jsv10_2_plano(uint32_t key){
     JSV10_2CachePlano *c=&g_cache_plano[(key*2654435761u)>>20];
     const JSV10_2TimingPlan *p;
-    if(c->p&&c->key==key)return c->p;
+    if(c->p&&c->key==key)return c;
     p=js_v10_2_timing_plan(key);
-    if(p){c->key=key;c->p=p;}
-    return p;
+    if(!p)return 0;
+    c->key=key;c->p=p;c->tem_corpo=0;c->par=0;c->modelo=0;
+#ifndef RNRR_SEM_INDICE
+    {const uint32_t*par=0;const JSV10_2Corpo*k=jsv10_2_corpo(key,&par);if(k){c->tem_corpo=1;c->modelo=k->modelo;c->par=par;}}
+#endif
+    return c;
 }
-JSExecResult js_v10_2_step(JSV10_2Machine*m,JSV10_2Stop*s){const JSV10_2TimingPlan*p;JSBus bus;JSStop v05;JSExecResult r;uint32_t key;uint64_t cycles;unsigned expected;if(!m)return JS_EXEC_STOP;js_v10_2_stop_clear(s);if(jsv10_2_report_pending(m,s))return JS_EXEC_STOP;if(m->scheduler.cpu_stop!=JSV10_2_CPU_RUNNING){js_v10_2_halted_quantum(m);return jsv10_2_report_pending(m,s)?JS_EXEC_STOP:JS_EXEC_OK;}
+/* Mesmo que js_v10_2_scpu_step faz antes e depois de achar o corpo no bloco. */
+static JSExecResult jsv10_2_executa_corpo(JSCPU *cpu,const JSBus *bus,JSStop *stop,const JSV10_2CachePlano *c){
+    JSExecResult r;
+    js_stop_clear(stop);
+    if(cpu->e>1u||(cpu->e&&((cpu->p&(JS_P_M|JS_P_X))!=(JS_P_M|JS_P_X))))
+        return js_stop_now(stop,JS_STOP_INVALID_CPU_STATE,js_cpu_context_key(cpu),js_cpu_context_key(cpu));
+    if((cpu->p&JS_P_X)&&((cpu->x&0xFF00u)||(cpu->y&0xFF00u)))
+        return js_stop_now(stop,JS_STOP_INVALID_CPU_STATE,js_cpu_context_key(cpu),js_cpu_context_key(cpu));
+    r=js_v10_2_compact_execute(cpu,bus,stop,c->modelo,c->par);
+    if(r==JS_EXEC_NOT_MINE)return js_stop_now(stop,JS_STOP_UNKNOWN_CONTEXT,js_cpu_context_key(cpu),js_cpu_context_key(cpu));
+    return r;
+}
+static JSExecResult jsv10_2_step_interno(JSV10_2Machine*m,JSV10_2Stop*s);
+JSExecResult js_v10_2_step(JSV10_2Machine*m,JSV10_2Stop*s){JSExecResult r;PERFIL_INICIO(tpa);r=jsv10_2_step_interno(m,s);PERFIL_FIM(PERFIL_PASSO,tpa);return r;}
+static JSExecResult jsv10_2_step_interno(JSV10_2Machine*m,JSV10_2Stop*s){const JSV10_2TimingPlan*p;const JSV10_2CachePlano*cp;JSBus bus;JSStop v05;JSExecResult r;uint32_t key;uint64_t cycles;unsigned expected;if(!m)return JS_EXEC_STOP;js_v10_2_stop_clear(s);if(jsv10_2_report_pending(m,s))return JS_EXEC_STOP;if(m->scheduler.cpu_stop!=JSV10_2_CPU_RUNNING){js_v10_2_halted_quantum(m);return jsv10_2_report_pending(m,s)?JS_EXEC_STOP:JS_EXEC_OK;}
  /* Interrupt ownership is scheduler-side and cannot promote a new context. */
  if(m->scheduler.nmi_pending||m->scheduler.nmi_signal){m->scheduler.nmi_pending=m->scheduler.nmi_signal=0u;if(!jsv10_2_interrupt(m,1,s))return JS_EXEC_STOP;return JS_EXEC_OK;}
  if(m->scheduler.irq_source&&!(m->cpu.p&JS_P_I)){if(!jsv10_2_interrupt(m,0,s))return JS_EXEC_STOP;return JS_EXEC_OK;}
- key=js_cpu_context_key(&m->cpu);{PERFIL_INICIO(tp);p=jsv10_2_plano(key);PERFIL_FIM(PERFIL_PLANO,tp);}if(!p){jsv10_2_fail(m,s,JSV10_2_STOP_UNKNOWN_CONTEXT,((uint32_t)m->cpu.pbr<<16)|m->cpu.pc,0);return JS_EXEC_STOP;}
+ key=js_cpu_context_key(&m->cpu);{PERFIL_INICIO(tp);cp=jsv10_2_plano(key);p=cp?cp->p:0;PERFIL_FIM(PERFIL_PLANO,tp);}if(!p){jsv10_2_fail(m,s,JSV10_2_STOP_UNKNOWN_CONTEXT,((uint32_t)m->cpu.pbr<<16)|m->cpu.pc,0);return JS_EXEC_STOP;}
  if(!p->executable){JSV10_2StopReason q=(p->opcode==0xFCu)?JSV10_2_STOP_UNPROVED_DYNAMIC_TARGET:JSV10_2_STOP_UNPROVED_RETURN;jsv10_2_fail(m,s,q,p->address,0);return JS_EXEC_STOP;}
  memset(&m->timing,0,sizeof(m->timing));m->timing.plan=p;m->timing.before=m->cpu;m->timing.start_cpu_cycles=m->scheduler.cpu_cycle_count;
- if(!jsv10_2_prefetch(m,p,s))return JS_EXEC_STOP;
- jsv10_2_pre_body_fixed(m,p);if(jsv10_2_report_pending(m,s))return JS_EXEC_STOP;bus.opaque=m;bus.read8=jsv10_2_v05_read;bus.write8=jsv10_2_v05_write;js_stop_clear(&v05);{PERFIL_INICIO(tc);r=js_v10_2_scpu_step(&m->cpu,&bus,&v05);PERFIL_FIM(PERFIL_CORPO,tc);}if(r==JS_EXEC_STOP){if(s)s->v05=v05;if(v05.reason==JS_STOP_BUS_UNAVAILABLE&&m->pending_bus_stop!=JSV10_2_STOP_NONE){jsv10_2_report_pending(m,s);return r;}if(s){s->reason=JSV10_2_STOP_V05;s->source_key=v05.source_key;s->observed_key=v05.observed_key;s->address=v05.address;s->value=v05.value;}return r;}jsv10_2_post_body(m,p);
+ {int ok_pf;PERFIL_INICIO(tf);ok_pf=jsv10_2_prefetch(m,p,s);PERFIL_FIM(PERFIL_PREFETCH,tf);if(!ok_pf)return JS_EXEC_STOP;}
+ jsv10_2_pre_body_fixed(m,p);if(jsv10_2_report_pending(m,s))return JS_EXEC_STOP;bus.opaque=m;bus.read8=jsv10_2_v05_read;bus.write8=jsv10_2_v05_write;js_stop_clear(&v05);{PERFIL_INICIO(tc);r=cp->tem_corpo?jsv10_2_executa_corpo(&m->cpu,&bus,&v05,cp):js_v10_2_scpu_step(&m->cpu,&bus,&v05);PERFIL_FIM(PERFIL_CORPO,tc);}if(r==JS_EXEC_STOP){if(s)s->v05=v05;if(v05.reason==JS_STOP_BUS_UNAVAILABLE&&m->pending_bus_stop!=JSV10_2_STOP_NONE){jsv10_2_report_pending(m,s);return r;}if(s){s->reason=JSV10_2_STOP_V05;s->source_key=v05.source_key;s->observed_key=v05.observed_key;s->address=v05.address;s->value=v05.value;}return r;}jsv10_2_post_body(m,p);
  if(r!=JS_EXEC_OK)return r;if(jsv10_2_report_pending(m,s))return JS_EXEC_STOP;cycles=m->scheduler.cpu_cycle_count-m->timing.start_cpu_cycles;expected=p->cycle_min;if((p->rule_flags&JSV10_2_RULE_DYN_DIRECT_LOW_PRE_IDLE)&&(m->timing.before.d&0xFFu))expected++;if((p->rule_flags&JSV10_2_RULE_DYN_INDEX_PRE_DATA_IDLE)&&jsv10_2_index_cross(&m->timing))expected++;if((p->rule_flags&JSV10_2_RULE_DYN_BRANCH_TAKEN_POST_IDLE)&&jsv10_2_branch_taken(&m->timing)){int8_t d=(int8_t)p->bytes[1];uint16_t seq=(uint16_t)(m->timing.before.pc+p->length),target=(uint16_t)(seq+d);expected++;if((p->rule_flags&JSV10_2_RULE_DYN_BRANCH_PAGE_POST_IDLE)&&m->timing.before.e&&((seq&0xFF00u)!=(target&0xFF00u)))expected++;}
  if(cycles!=expected){jsv10_2_fail(m,s,JSV10_2_STOP_TIMING_PLAN_MISMATCH,p->address,(uint8_t)expected);if(s){s->source_key=p->key;s->observed_key=(uint32_t)cycles;}return JS_EXEC_STOP;}return JS_EXEC_OK;}

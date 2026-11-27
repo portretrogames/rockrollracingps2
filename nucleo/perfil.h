@@ -10,13 +10,20 @@
 extern "C" {
 #endif
 
-enum { PERFIL_DESENHO = 0, PERFIL_SOM, PERFIL_SOM_DSP, PERFIL_PLANO, PERFIL_CORPO, PERFIL_RELOGIO, PERFIL_PARTES };
+enum { PERFIL_DESENHO = 0, PERFIL_SOM, PERFIL_SOM_DSP, PERFIL_PLANO, PERFIL_CORPO, PERFIL_RELOGIO, PERFIL_PASSO, PERFIL_PREFETCH, PERFIL_PARTES };
 extern uint64_t g_perfil[PERFIL_PARTES];   /* ciclos (EE) ou ns (PC) */
 extern uint64_t g_perfil_vezes[PERFIL_PARTES];
 
 #ifdef RNRR_PERFIL
 static inline uint32_t perfil_agora(void) {
-#ifdef _EE
+#if defined(_EE) && defined(RNRR_PERFIL_INSTR)
+#if !defined(RNRR_CONTADORES) || !defined(EVENTO0) || EVENTO0 != 12
+#error "RNRR_PERFIL_INSTR precisa de -DRNRR_CONTADORES -DEVENTO0=12 (PCR0 em instrucoes)"
+#endif
+    uint32_t c;   /* PCR0: o bench liga o contador em "instrucoes completadas" */
+    __asm__ __volatile__("mfpc %0, 0" : "=r"(c));
+    return c;
+#elif defined(_EE)
     uint32_t c;
     __asm__ __volatile__("mfc0 %0, $9" : "=r"(c));
     return c;

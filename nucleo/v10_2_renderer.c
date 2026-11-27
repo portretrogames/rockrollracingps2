@@ -111,7 +111,22 @@ static uint8_t sw(unsigned m){static const uint8_t v[8]={8,8,8,16,16,32,16,16};r
 /* OBJ/OAM path.  Rendering is derived solely from the target's OAM, VRAM,
  * CGRAM and PPU registers; there are no game-state or slot assumptions. */
 static TgObject decobj(unsigned n){TgObject o;uint8_t hi=g_i->oam[512u+n/4u],pair=(uint8_t)((hi>>((n&3u)*2u))&3u),at=g_i->oam[n*4u+3u],sel=regv(0x2101u),large=(pair>>1)&1u,sm=sel>>5;o.x=(uint16_t)(g_i->oam[n*4u]|((pair&1u)<<8));o.y=(uint8_t)(g_i->oam[n*4u+1u]+1u);o.character=g_i->oam[n*4u+2u];o.name_select=at&1u;o.palette=(at>>1)&7u;o.priority=(at>>4)&3u;o.hflip=(at>>6)&1u;o.vflip=(at>>7)&1u;o.width=large?lw(sm):sw(sm);o.height=large?lh(sm):sh(sm);o.index=(uint8_t)n;return o;}
-static void objline(unsigned y,uint8_t pals[256],uint8_t pris[256]){TgObjectLine items[32];TgObjectTile tiles[34];unsigned ic=0,tc=0,scan,i,t,p;uint8_t sel=regv(0x2101u);unsigned first=g_i->enable_oam_priority?((unsigned)g_i->internal_oam_address>>1)&127u:0u;memset(pals,0,256);memset(pris,0,256);for(scan=0;scan<128;scan++){unsigned n=(first+scan)&127u;TgObject o=decobj(n);uint8_t line=(uint8_t)((y+1u-o.y)&0xffu);if((o.x<=256u||(uint32_t)o.x+o.width-1u>=512u)&&line<o.height){if(ic>=32){g_i->range_over=1u;break;}items[ic].object=o;items[ic].line=line;ic++;}}for(i=ic;i>0;i--){TgObject o=items[i-1].object;unsigned yy=items[i-1].line,xx=o.x&511u,base=(sel&7u)<<13,cx=o.character&15u,cy,tw,tx;if(o.vflip){if(o.width==o.height)yy=o.height-1u-yy;else if(yy<o.width)yy=o.width-1u-yy;else yy=o.width+(o.width-1u)-(yy-o.width);}if(o.name_select)base+=(1u+((sel>>3)&3u))<<12;cy=(((o.character>>4)+(yy>>3))&15u)<<4;tw=o.width>>3;for(tx=0;tx<tw;tx++){unsigned ox=(xx+(tx<<3))&511u,mx,ad,a0,a1;uint16_t w0,w1;if(xx!=256u&&ox>=256u&&ox+7u<512u)continue;mx=o.hflip?tw-1u-tx:tx;ad=base+((cy+((cx+mx)&15u))<<4);ad=(ad&0xfff0u)+(yy&7u);a0=(ad*2u)&0xffffu;a1=((ad+8u)*2u)&0xffffu;w0=vr16(a0);w1=vr16(a1);if(tc>=34){g_i->time_over=1u;break;}tiles[tc].x=(uint16_t)ox;tiles[tc].priority=o.priority;tiles[tc].palette=(uint8_t)(128u+(o.palette<<4));tiles[tc].hflip=o.hflip;tiles[tc].data=(uint32_t)w0|((uint32_t)w1<<16);tc++;}if(tc>=34){g_i->time_over=1u;break;}}for(t=0;t<tc;t++){unsigned xx=tiles[t].x;for(p=0;p<8;p++){unsigned shift;uint8_t col;xx&=511u;if(xx<256u){shift=tiles[t].hflip?p:7u-p;col=(uint8_t)(((tiles[t].data>>shift)&1u)|(((tiles[t].data>>(shift+8u))&1u)<<1)|(((tiles[t].data>>(shift+16u))&1u)<<2)|(((tiles[t].data>>(shift+24u))&1u)<<3));if(col){pals[xx]=(uint8_t)(tiles[t].palette+col);pris[xx]=tiles[t].priority;}}xx++;}}}
+/* PS2: os 128 sprites decodificados ficam guardados enquanto a OAM e o $2101 nao mudam
+ * (decobj so le a OAM e o $2101); antes eram decodificados de novo a cada linha. */
+static TgObject g_obj[128];
+static uint32_t g_obj_versao,g_obj_geracao;
+static int g_obj_sel=-1;
+static const JSV10_2Ppu *g_obj_ppu;
+static const TgObject *objs_decodificados(void){
+    unsigned n;
+#ifndef RNRR_PPU_ANTIGA
+    if(g_obj_ppu==g_i&&g_obj_geracao==g_i->ps2_geracao&&g_obj_versao==g_i->ps2_versao_oam&&g_obj_sel==(int)regv(0x2101u))return g_obj;
+#endif
+    for(n=0;n<128u;n++)g_obj[n]=decobj(n);
+    g_obj_ppu=g_i;g_obj_geracao=g_i->ps2_geracao;g_obj_versao=g_i->ps2_versao_oam;g_obj_sel=regv(0x2101u);
+    return g_obj;
+}
+static void objline(unsigned y,uint8_t pals[256],uint8_t pris[256]){TgObjectLine items[32];TgObjectTile tiles[34];unsigned ic=0,tc=0,scan,i,t,p;uint8_t sel=regv(0x2101u);unsigned first=g_i->enable_oam_priority?((unsigned)g_i->internal_oam_address>>1)&127u:0u;const TgObject*objs=objs_decodificados();memset(pals,0,256);memset(pris,0,256);for(scan=0;scan<128;scan++){unsigned n=(first+scan)&127u;TgObject o=objs[n];uint8_t line=(uint8_t)((y+1u-o.y)&0xffu);if((o.x<=256u||(uint32_t)o.x+o.width-1u>=512u)&&line<o.height){if(ic>=32){g_i->range_over=1u;break;}items[ic].object=o;items[ic].line=line;ic++;}}for(i=ic;i>0;i--){TgObject o=items[i-1].object;unsigned yy=items[i-1].line,xx=o.x&511u,base=(sel&7u)<<13,cx=o.character&15u,cy,tw,tx;if(o.vflip){if(o.width==o.height)yy=o.height-1u-yy;else if(yy<o.width)yy=o.width-1u-yy;else yy=o.width+(o.width-1u)-(yy-o.width);}if(o.name_select)base+=(1u+((sel>>3)&3u))<<12;cy=(((o.character>>4)+(yy>>3))&15u)<<4;tw=o.width>>3;for(tx=0;tx<tw;tx++){unsigned ox=(xx+(tx<<3))&511u,mx,ad,a0,a1;uint16_t w0,w1;if(xx!=256u&&ox>=256u&&ox+7u<512u)continue;mx=o.hflip?tw-1u-tx:tx;ad=base+((cy+((cx+mx)&15u))<<4);ad=(ad&0xfff0u)+(yy&7u);a0=(ad*2u)&0xffffu;a1=((ad+8u)*2u)&0xffffu;w0=vr16(a0);w1=vr16(a1);if(tc>=34){g_i->time_over=1u;break;}tiles[tc].x=(uint16_t)ox;tiles[tc].priority=o.priority;tiles[tc].palette=(uint8_t)(128u+(o.palette<<4));tiles[tc].hflip=o.hflip;tiles[tc].data=(uint32_t)w0|((uint32_t)w1<<16);tc++;}if(tc>=34){g_i->time_over=1u;break;}}for(t=0;t<tc;t++){unsigned xx=tiles[t].x;for(p=0;p<8;p++){unsigned shift;uint8_t col;xx&=511u;if(xx<256u){shift=tiles[t].hflip?p:7u-p;col=(uint8_t)(((tiles[t].data>>shift)&1u)|(((tiles[t].data>>(shift+8u))&1u)<<1)|(((tiles[t].data>>(shift+16u))&1u)<<2)|(((tiles[t].data>>(shift+24u))&1u)<<3));if(col){pals[xx]=(uint8_t)(tiles[t].palette+col);pris[xx]=tiles[t].priority;}}xx++;}}}
 static uint8_t wnib(unsigned l){if(l<2)return(uint8_t)((regv(0x2123u)>>(l*4u))&15u);if(l<4)return(uint8_t)((regv(0x2124u)>>((l-2u)*4u))&15u);if(l==4)return regv(0x2125u)&15u;return regv(0x2125u)>>4;}static unsigned wlogic(unsigned l){if(l<4)return(regv(0x212au)>>(l*2u))&3u;if(l==4)return regv(0x212bu)&3u;return(regv(0x212bu)>>2)&3u;}static int inside(unsigned x,unsigned a,unsigned b){return a<=b&&x>=a&&x<=b;}static int wmask(unsigned l,unsigned x){uint8_t n=wnib(l);int e1=(n&2)!=0,e2=(n&8)!=0,v1=inside(x,regv(0x2126u),regv(0x2127u)),v2=inside(x,regv(0x2128u),regv(0x2129u));unsigned q;if(!e1&&!e2)return 0;if(n&1)v1=!v1;if(n&4)v2=!v2;if(!e1)return v2;if(!e2)return v1;q=wlogic(l);if(q==0)return v1||v2;if(q==1)return v1&&v2;if(q==2)return v1!=v2;return v1==v2;}static int applies(unsigned s,int in){if(s==0)return 0;if(s==1)return!in;if(s==2)return in;return 1;}
 static TgPixel screenpx(unsigned mask,unsigned wen,unsigned x,unsigned y,uint8_t opal,uint8_t opri){TgPixel best;unsigned mode=regv(0x2105u)&7u,l;memset(&best,0,sizeof(best));best.color=cg(0);best.layer=5;for(l=0;l<4;l++){TgPixel c;if((mask&(1u<<l))==0)continue;if((wen&(1u<<l))&&wmask(l,x))continue;if(mode==7){if(!mode7_pixel(l,x,y,&c))continue;}else{if(!bpp(mode,l)||!tiled_pixel(l,x,y,&c))continue;}if(!c.transparent&&c.priority>best.priority)best=c;}if((mask&0x10u)&&opal){uint8_t pr=objpri(mode,opri);if(!((wen&0x10u)&&wmask(4,x))&&pr>best.priority){best.color=cg(opal);best.palette_index=opal;best.priority=pr;best.layer=4;best.obj_palette=(uint8_t)((opal-128u)>>4);}}return best;}
 
@@ -131,13 +146,15 @@ static TgPixel screenpx(unsigned mask,unsigned wen,unsigned x,unsigned y,uint8_t
 static uint8_t g_pri[4][256];
 static uint16_t g_col[4][256];
 static uint8_t g_win[6][256];
+static uint64_t g_espalha[256];
+static int g_espalha_pronto;
 static void tg_para_linha(const TgPixel *t,uint8_t *pri,uint16_t *col){*pri=t->transparent?0u:t->priority;*col=t->color;}
 static void bg_linha(unsigned l,unsigned y,uint8_t *pri,uint16_t *col){
     unsigned mode=regv(0x2105u)&7u,bb=bpp(mode,l),mosaic=((unsigned)regv(0x2106u)>>4)+1u,x;
     uint8_t sc,nba,prio[2];
     unsigned ts,tsh,mw,mh,ww,wh,wy,ty,pyb,hs,last_tx=~0u,last_key=~0u,tile0=0,pg=0,hf=0,vf=0,base2;
     uint32_t mapbase,charbase;
-    uint8_t pl[8]={0};
+    uint64_t cores8=0;
     uint16_t e=0;
     if(!bb){memset(pri,0,256);return;}
     if(((regv(0x2106u)&(1u<<l))&&mosaic>1)||(l<2u&&(mode==2u||mode==4u||mode==6u))){
@@ -155,31 +172,41 @@ static void bg_linha(unsigned l,unsigned y,uint8_t *pri,uint16_t *col){
     hs=g_i->bg_scroll[l*2u];
     prio[0]=bgpri(mode,l,0u,(regv(0x2105u)&8u)!=0);prio[1]=bgpri(mode,l,1u,(regv(0x2105u)&8u)!=0);
     base2=mode==0?l*32u:0u;
-    for(x=0;x<256u;x++){
-        unsigned wx=(x+hs)&(ww-1u),tx=wx>>tsh,px=wx&(ts-1u),py,tile,key,bit,plane;
-        uint8_t color=0;
+    /* v2: por grupos de ate 8 pontos (o grupo de 8 de wx tem o mesmo bloco, a mesma
+     * linha dele e a mesma entrada do mapa). As 8 cores do grupo saem de uma vez:
+     * g_espalha[b] poe o bit (7-k) de b no byte k; somando os planos deslocados, o byte k
+     * e a cor do ponto com px&7 == k, igual ao laco bit a bit do tiled_pixel. */
+    if(!g_espalha_pronto){unsigned b,k;for(b=0;b<256u;b++){uint64_t v=0;for(k=0;k<8u;k++)v|=(uint64_t)((b>>(7u-k))&1u)<<(8u*k);g_espalha[b]=v;}g_espalha_pronto=1;}
+    x=0;
+    while(x<256u){
+        unsigned wx=(x+hs)&(ww-1u),tx=wx>>tsh,pxt=wx&(ts-1u),len=8u-(wx&7u),px0,py,tile,key,j,plane,pbase;
+        uint8_t pr;
+        if(len>256u-x)len=256u-x;
         if(tx!=last_tx){
             unsigned screen=(ty>>5)*(mw==64?2u:1u)+(tx>>5);
             e=vr16(mapbase+screen*0x800u+(((ty&31u)*32u+(tx&31u))*2u));
             tile0=e&0x3ffu;pg=(e>>10)&7u;hf=(e&0x4000u)!=0;vf=(e&0x8000u)!=0;last_tx=tx;
         }
-        if(hf)px=ts-1u-px;
+        px0=hf?ts-1u-pxt:pxt;
         py=vf?ts-1u-pyb:pyb;
         tile=tile0;
-        if(ts==16){tile=(tile0+(px>>3)+((py>>3)<<4))&0x3ffu;px&=7;py&=7;}
+        if(ts==16){tile=(tile0+(px0>>3)+((py>>3)<<4))&0x3ffu;py&=7;}
         key=(tile<<4)|py;
         if(key!=last_key){
-            uint32_t row=charbase+(uint32_t)tile*(bb*8u)+py*2u;
-            for(plane=0;plane<bb;plane++)pl[plane]=g_i->vram[(row+(plane>>1)*16u+(plane&1u))&0xffffu];
-            last_key=key;
+            uint32_t row=charbase+(uint32_t)tile*(bb*8u)+py*2u;uint64_t v=0;
+            for(plane=0;plane<bb;plane++)v+=g_espalha[g_i->vram[(row+(plane>>1)*16u+(plane&1u))&0xffffu]]<<plane;
+            cores8=v;last_key=key;
         }
-        bit=7u-px;
-        for(plane=0;plane<bb;plane++)color|=(uint8_t)(((pl[plane]>>bit)&1u)<<plane);
-        if(!color){pri[x]=0;continue;}
-        pri[x]=prio[(e>>13)&1u];
-        if(bb==2)col[x]=cg(base2+pg*4u+color);
-        else if(bb==4)col[x]=cg(pg*16u+color);
-        else col[x]=(regv(0x2130u)&1u)?direct_color((uint8_t)pg,color):cg(color);
+        pr=prio[(e>>13)&1u];
+        pbase=bb==2?base2+pg*4u:bb==4?pg*16u:0u;
+        for(j=0;j<len;j++,x++){
+            unsigned px8=(hf?(px0-j):(px0+j))&7u;
+            uint8_t color=(uint8_t)(cores8>>(8u*px8));
+            if(!color){pri[x]=0;continue;}
+            pri[x]=pr;
+            if(bb!=8)col[x]=cg(pbase+color);
+            else col[x]=(regv(0x2130u)&1u)?direct_color((uint8_t)pg,color):cg(color);
+        }
     }
 }
 
@@ -187,17 +214,25 @@ static void bg_linha(unsigned l,unsigned y,uint8_t *pri,uint16_t *col){
  * camadas e as janelas ja prontas na linha. mask ja vem sem as camadas que nao
  * existem no modo (bpp 0). */
 typedef struct { uint16_t color; uint8_t layer,obj_palette; } Escolha;
-static Escolha escolhe(unsigned mask,unsigned wen,unsigned x,uint8_t opal,uint8_t opri,const uint8_t objp[4]){
-    Escolha r;unsigned l,bp=0;
-    r.color=cg(0);r.layer=5;r.obj_palette=0;
-    for(l=0;l<4;l++){
-        unsigned p;
-        if(!(mask&(1u<<l)))continue;
-        if((wen&(1u<<l))&&g_win[l][x])continue;
+/* v2: camadas da tela (na ordem 0..3) e se cada uma tem janela, montadas uma vez por
+ * linha; o fundo (cgram[0]) tambem. Mesma escolha do screenpx: troca so por prioridade
+ * maior, depois o OBJ. */
+typedef struct { unsigned n,obj,obj_jan; uint8_t l[4],jan[4]; uint16_t fundo; } Lista;
+static void monta_lista(Lista*L,unsigned mask,unsigned wen){
+    unsigned l;L->n=0;
+    for(l=0;l<4;l++)if(mask&(1u<<l)){L->l[L->n]=(uint8_t)l;L->jan[L->n]=(uint8_t)((wen>>l)&1u);L->n++;}
+    L->obj=(mask&0x10u)!=0;L->obj_jan=(wen&0x10u)!=0;L->fundo=cg(0);
+}
+static inline Escolha escolhe(const Lista*L,unsigned x,uint8_t opal,uint8_t opri,const uint8_t objp[4]){
+    Escolha r;unsigned i,bp=0;
+    r.color=L->fundo;r.layer=5;r.obj_palette=0;
+    for(i=0;i<L->n;i++){
+        unsigned l=L->l[i],p;
+        if(L->jan[i]&&g_win[l][x])continue;
         p=g_pri[l][x];
         if(p>bp){bp=p;r.color=g_col[l][x];r.layer=(uint8_t)l;}
     }
-    if((mask&0x10u)&&opal){unsigned pr=objp[opri&3u];if(!((wen&0x10u)&&g_win[4][x])&&pr>bp){r.color=cg(opal);r.layer=4;r.obj_palette=(uint8_t)((opal-128u)>>4);}}
+    if(L->obj&&opal){unsigned pr=objp[opri&3u];if(!(L->obj_jan&&g_win[4][x])&&pr>bp){r.color=cg(opal);r.layer=4;r.obj_palette=(uint8_t)((opal-128u)>>4);}}
     return r;
 }
 
@@ -227,23 +262,36 @@ static int desenha_linha(JSV10_2Ppu *i,unsigned raster_y,unsigned output_y){
         if(mode==7){for(x=0;x<256u;x++){TgPixel t;mode7_pixel(l,x,raster_y,&t);tg_para_linha(&t,&g_pri[l][x],&g_col[l][x]);}}
         else bg_linha(l,raster_y,g_pri[l],g_col[l]);
     }
-    for(l=0;l<6;l++){
-        if(l<5&&!((mw|swm)&(1u<<l)))continue;   /* janela de camada so vale se ligada */
-        for(x=0;x<256u;x++)g_win[l][x]=(uint8_t)wmask(l,x);
+    {   /* Janelas: as duas faixas uma vez por linha e a mesma logica do wmask. */
+        static uint8_t w1[256],w2[256];
+        unsigned a1=regv(0x2126u),b1=regv(0x2127u),a2=regv(0x2128u),b2=regv(0x2129u),feitas=0;
+        for(l=0;l<6;l++){
+            uint8_t n,*w=g_win[l];unsigned i1,i2,q;int e1,e2;
+            if(l<5&&!((mw|swm)&(1u<<l)))continue;   /* janela de camada so vale se ligada */
+            n=wnib(l);e1=(n&2)!=0;e2=(n&8)!=0;
+            if(!e1&&!e2){memset(w,0,256);continue;}
+            if(!feitas){for(x=0;x<256u;x++){w1[x]=(uint8_t)inside(x,a1,b1);w2[x]=(uint8_t)inside(x,a2,b2);}feitas=1;}
+            i1=(n&1)?1u:0u;i2=(n&4)?1u:0u;q=wlogic(l);
+            if(!e1){for(x=0;x<256u;x++)w[x]=(uint8_t)(w2[x]^i2);continue;}
+            if(!e2){for(x=0;x<256u;x++)w[x]=(uint8_t)(w1[x]^i1);continue;}
+            for(x=0;x<256u;x++){unsigned v1=w1[x]^i1,v2=w2[x]^i2;
+                w[x]=(uint8_t)(q==0?(v1|v2):q==1?(v1&v2):q==2?(v1^v2):!(v1^v2));}
+        }
     }
+    {Lista Lm,Ls;monta_lista(&Lm,main,mw);monta_lista(&Ls,sub,swm);
     for(x=0;x<256u;x++){
         Escolha mp,sp;uint16_t color,add=i->fixed_color;int cw,clip,prevent,math;
-        mp=escolhe(main,mw,x,opal[x],opri[x],objp);color=mp.color;cw=g_win[5][x];
+        mp=escolhe(&Lm,x,opal[x],opri[x],objp);color=mp.color;cw=g_win[5][x];
         clip=applies((cgw>>6)&3u,cw);prevent=applies((cgw>>4)&3u,cw);math=(cga&(1u<<mp.layer))!=0;
         if(clip)color=0;
         if(mp.layer==4&&mp.obj_palette<4)math=0;
         if(prevent)math=0;
         /* PS2: a sub-tela so entra na mistura; sem mistura o screenpx a calculava a toa. */
-        if(math&&(cgw&2u)){sp=escolhe(sub,swm,x,opal[x],opri[x],objp);add=sp.color;}
+        if(math&&(cgw&2u)){sp=escolhe(&Ls,x,opal[x],opri[x],objp);add=sp.color;}
         if(math)color=(cga&0x80u)?csub(color,add,(cga&0x40u)!=0):cadd(color,add,(cga&0x40u)!=0);
         if(br!=15u)color=(uint16_t)(g_brilho[br][color&31u]|(g_brilho[br][(color>>5)&31u]<<5)|(g_brilho[br][(color>>10)&31u]<<10));
         fb[x*2u]=(uint8_t)color;fb[x*2u+1u]=(uint8_t)(color>>8);
-    }
+    }}
     return 1;
 #else
     unsigned x;uint8_t opal[256],opri[256];

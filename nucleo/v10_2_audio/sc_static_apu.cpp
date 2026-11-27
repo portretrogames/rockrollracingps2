@@ -176,6 +176,22 @@ extern "C" void sc_static_apu_trace_dsp_write_event(uint8_t address,uint8_t valu
 extern "C" void sc_static_apu_trace_port_event(uint8_t direction,uint8_t port,uint8_t value){if(g_trace.port)g_trace.port(g_trace.context,g_current_instruction_pc,direction,port,value);}
 extern "C" void sc_static_sdsp_advance(uint32_t cycles){
   if(g_sdsp_static_failed||cycles==0u)return;
+#ifndef RNRR_CONFERIR
+  /* PS2 (v2): caminho curto, chamado a cada ciclo do SPC700 (~17 mil por quadro): passo
+   * direto do DSP, sem js_dsp_v10_33_phase/step_smp_cycles no meio e sem o contador de
+   * BRR (so usado no estado de diagnostico). Mesmo efeito no DSP e na parada por erro. */
+  {
+    PERFIL_INICIO(perfil_d0);
+    uint32_t feitos=0;
+    for(;feitos<cycles;feitos++){
+      const js_stop_reason r=js_dsp_v10_33_step_phase(&g_dsp);
+      if(r!=JS_STOP_NONE){g_sdsp_static_failed=1u;g_sdsp_fail_reason=(uint32_t)r;g_sdsp_fail_phase=js_dsp_v10_33_phase(&g_dsp);break;}
+    }
+    g_sdsp_primitive_steps+=feitos;
+    PERFIL_FIM(PERFIL_SOM_DSP,perfil_d0);
+    return;
+  }
+#endif
   PERFIL_INICIO(perfil_t0);
   struct FimPerfil{uint32_t t;~FimPerfil(){(void)t;PERFIL_FIM(PERFIL_SOM_DSP,t);}} perfil_fim{0};
 #ifdef RNRR_PERFIL
