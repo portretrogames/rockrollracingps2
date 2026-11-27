@@ -426,6 +426,9 @@ static void perf_step(bool draw, uint32_t ticks) {
   } else {
     snprintf(perf.text, sizeof(perf.text), "TELA %u - DESENHO %u.%u MS", perf.drawn, d / 10, d % 10);
   }
+#ifdef RNRR_PERF_LOG
+  printf("RNRR perf: %s\n", perf.text);   /* so na bancada: o medidor no log */
+#endif
   perf.steps = perf.drawn = 0;
   perf.draw_ticks = perf.logic_ticks = 0;
 }

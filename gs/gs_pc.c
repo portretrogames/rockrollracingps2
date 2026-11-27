@@ -59,14 +59,14 @@ static void pc_soft(void *ctx, unsigned y, const uint8_t *l) {
     for (x = 0; x < 256u; x++) { P.cor[y][x] = (uint16_t)(l[x * 2u] | (l[x * 2u + 1u] << 8)); P.z[y][x] = 255u; }
 }
 
-static void pc_fim(void *ctx, const uint16_t (*oc)[256], const uint8_t (*oz)[256], const uint8_t *br) {
+static void pc_fim(void *ctx, const uint16_t (*oc)[256], const uint8_t (*oz)[256], const uint8_t *tem, const uint8_t *br) {
     unsigned y, x;
     (void)ctx;
     for (y = 0; y < GS_LINHAS; y++) {
         unsigned b = br[y];
         for (x = 0; x < 256u; x++) {
             uint16_t c = P.cor[y][x];
-            if (oz[y][x] && oz[y][x] > P.z[y][x]) c = oc[y][x];
+            if (tem[y] && oz[y][x] && oz[y][x] > P.z[y][x]) c = oc[y][x];
             if (b != 15u) c = (uint16_t)(((c & 31u) * b / 15u) | ((((c >> 5) & 31u) * b / 15u) << 5) | ((((c >> 10) & 31u) * b / 15u) << 10));
             gs_pc_imagem[(y * 256u + x) * 2u] = (uint8_t)c;
             gs_pc_imagem[(y * 256u + x) * 2u + 1u] = (uint8_t)(c >> 8);

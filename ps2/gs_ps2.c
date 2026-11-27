@@ -353,34 +353,40 @@ static void p_soft(void *ctx, unsigned y, const uint8_t *l) {
     S.soft[y] = 1;
 }
 
-static void p_fim(void *ctx, const uint16_t (*oc)[256], const uint8_t (*oz)[256], const uint8_t *br) {
-    unsigned y, x, z, usados = 0;
+static void p_fim(void *ctx, const uint16_t (*oc)[256], const uint8_t (*oz)[256], const uint8_t *tem, const uint8_t *br) {
+    unsigned y, x, z, usados = 0, oy0 = GS_LINHAS, oy1 = 0;
     u64x *d;
     (void)ctx;
     if (!S.pronto) return;
     fecha_faixa();
     estado();
     ad(R_SCISSOR_2, SCISSOR(0, 255, 0, GS_LINHAS - 1));
-    /* OBJ: textura CT32 com o Z no alfa; uma passada por Z (alfa igual), teste de Z maior */
-    d = imagem(S.obj / 256u, 4, PSM_CT32, 0, 0, 256, GS_LINHAS, 256u * GS_LINHAS / 4u);
-    for (y = 0; y < GS_LINHAS; y++) {
-        uint32_t *o = (uint32_t *)d + y * 256u;
-        for (x = 0; x < 256u; x++) {
-            z = oz[y][x];
-            if (z) { o[x] = cor32(oc[y][x], z); usados |= 1u << (z & 31u); } else o[x] = 0;
+    /* OBJ: textura CT32 com o Z no alfa, so a faixa de linhas com OBJ (na corrida a
+     * textura inteira eram 224 KB por quadro); uma passada por Z (alfa igual), Z maior */
+    for (y = 0; y < GS_LINHAS; y++) if (tem[y]) { if (oy0 == GS_LINHAS) oy0 = y; oy1 = y; }
+    if (oy0 < GS_LINHAS) {
+        unsigned n = oy1 - oy0 + 1u;
+        d = imagem(S.obj / 256u, 4, PSM_CT32, 0, oy0, 256, n, 64u * n);
+        for (y = oy0; y <= oy1; y++) {
+            uint32_t *o = (uint32_t *)d + (y - oy0) * 256u;
+            if (!tem[y]) { memset(o, 0, 1024); continue; }
+            for (x = 0; x < 256u; x++) {
+                z = oz[y][x];
+                if (z) { o[x] = cor32(oc[y][x], z); usados |= 1u << (z & 31u); } else o[x] = 0;
+            }
         }
+        ad(R_TEXFLUSH, 0);
     }
-    ad(R_TEXFLUSH, 0);
     if (usados) {
         ad(R_TEX0_2, TEX0(S.obj / 256u, 4, PSM_CT32, 8, 8, 0, 0));
         for (z = 1; z < 32u; z++) {
             if (!(usados & (1u << z))) continue;
             ad(R_TEST_2, TEST(1, ATST_EQUAL, z, 1, ZTST_GREATER));
             ad(R_PRIM, PRIM_SPRITE(1, 0));
-            ad(R_UV, UV(8, 8));
-            ad(R_XYZ2, XYZ(0, 0, z));
-            ad(R_UV, UV((256 << 4) + 8, (GS_LINHAS << 4) + 8));
-            ad(R_XYZ2, XYZ(256, GS_LINHAS, z));
+            ad(R_UV, UV(8, ((int)oy0 << 4) + 8));
+            ad(R_XYZ2, XYZ(0, (int)oy0, z));
+            ad(R_UV, UV((256 << 4) + 8, ((int)oy1 + 1) * 16 + 8));
+            ad(R_XYZ2, XYZ(256, (int)oy1 + 1, z));
         }
     }
     /* brilho: destino * (128 - FIX) / 128, por faixa de linhas com o mesmo valor */

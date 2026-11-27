@@ -17,6 +17,7 @@ static struct {
     uint16_t obj_cor[GS_LINHAS][256];
     uint8_t obj_z[GS_LINHAS][256];
     uint8_t brilho[GS_LINHAS];
+    uint8_t tem_obj[GS_LINHAS];
     GsInfo info;
 } G;
 
@@ -102,7 +103,7 @@ static void g_linha(void *ctx, JSV10_2Ppu *p, unsigned raster_y, unsigned y, int
         if (!ja) js_v10_2_ppu_desenha_linha_soft(p, raster_y, y);
         G.alvo->linha_soft(G.alvo->ctx, y, p->framebuffer + y * 512u);
         G.brilho[y] = 15u;
-        memset(G.obj_z[y], 0, 256);
+        G.tem_obj[y] = 0;
         G.info.linhas_soft++;
         return;
     }
@@ -132,14 +133,16 @@ static void g_linha(void *ctx, JSV10_2Ppu *p, unsigned raster_y, unsigned y, int
     G.f[G.n++] = k;
 obj:
     G.brilho[y] = (k.inid & 0x80u) ? 15u : (uint8_t)(k.inid & 15u);
-    if ((k.inid & 0x80u) || !(main & 0x10u)) { memset(G.obj_z[y], 0, 256); return; }
+    G.tem_obj[y] = 0;
+    if ((k.inid & 0x80u) || !(main & 0x10u)) return;
     {
-        uint8_t objp[4];
+        uint8_t objp[4], tem = 0;
         for (l = 0; l < 4u; l++) objp[l] = (uint8_t)js_v10_2_ppu_prio_obj(p, mode, l);
         for (x = 0; x < 256u; x++) {
-            if (pals[x]) { G.obj_cor[y][x] = (uint16_t)(p->cgram[pals[x]] & 0x7fffu); G.obj_z[y][x] = objp[pris[x] & 3u]; }
+            if (pals[x]) { G.obj_cor[y][x] = (uint16_t)(p->cgram[pals[x]] & 0x7fffu); G.obj_z[y][x] = objp[pris[x] & 3u]; tem = 1; }
             else G.obj_z[y][x] = 0;
         }
+        G.tem_obj[y] = tem;
     }
 }
 
@@ -152,7 +155,8 @@ static void g_antes_cgram(void *ctx, JSV10_2Ppu *p) { (void)ctx; desenha_pendent
 static void g_fim(void *ctx, JSV10_2Ppu *p) {
     (void)ctx;
     desenha_pendentes(p);
-    G.alvo->fim(G.alvo->ctx, (const uint16_t (*)[256])G.obj_cor, (const uint8_t (*)[256])G.obj_z, G.brilho);
+    G.alvo->fim(G.alvo->ctx, (const uint16_t (*)[256])G.obj_cor, (const uint8_t (*)[256])G.obj_z, G.tem_obj, G.brilho);
+    memset(G.tem_obj, 0, sizeof(G.tem_obj));   /* linha que nao vier no proximo quadro fica sem OBJ */
     G.info.quadros++;
 }
 
