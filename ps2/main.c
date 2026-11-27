@@ -74,16 +74,20 @@ static bool opcoes_trocadas;  /* troca feita no jogo ainda nao gravada */
 
 /* L2+R2 + Triangulo: medidor de desempenho. A cada 60 quadros de jogo mostra
    quantos foram desenhados e o tempo medio do EE de um quadro com e sem
-   desenho (logica do jogo + PPU), sem contar a espera da TV. */
+   desenho (logica do jogo + PPU), sem contar a espera da TV, e o tempo da
+   apresentacao (APRES: avisos, montagem e espera do GS, sem a espera da TV). Com
+   RNRR_PERF_LOG, o log da bancada tem tambem a espera da TV por imagem. */
 static struct {
   bool on;
-  unsigned steps, drawn;
-  uint32_t draw_ticks, logic_ticks;
+  unsigned steps, drawn, presents;
+  uint32_t draw_ticks, logic_ticks, present_ticks, vsync_ticks;
   char text[64];
 } perf;
 
 /* Erros fatais usam a tela de texto do PS2SDK, que nao precisa de outro video. */
+static void flip_assincrono(bool ligado);
 static void stop_with(const char *reason) {
+  flip_assincrono(false);   /* a tela de erro troca o modo de video */
   init_scr();
   scr_printf("RETROGAMES  |  ROCK N' ROLL RACING  |  PS2 v" RNRR_VERSAO "\n\n%s\n", reason);
   printf("RNRR: %s\n", reason);
@@ -341,7 +345,57 @@ static void draw_notice(void) {
   draw_text(8, RNRR_ALTURA - 16, text, 0x00104010);
 }
 
+/* v3i: troca de tela sem parar o EE. O gsKit_sync_flip esperava o vsync com o EE
+   parado (8-10 ms por imagem no medidor), mesmo com o jogo atrasado. Agora o present
+   so pede a troca; a interrupcao do vsync mostra o buffer desenhado, e o proximo present
+   espera esse pedido (raro: entre duas imagens o EE leva mais de um vsync) antes de
+   passar a desenhar no outro buffer. */
+static volatile int flip_pedido;
+static bool flip_trocar;
+static int flip_id = -1;
+static int flip_vsync(int causa) {
+  (void)causa;
+  if (flip_pedido) {
+    gsKit_display_buffer(gs);
+    flip_pedido = 0;
+  }
+  ExitHandler();
+  return 0;
+}
+/* Desliga (tela de erro, ou vsync que nao chegou): tira o tratador antes de mexer nos
+   pedidos, sem esperar a interrupcao. */
+static void flip_assincrono(bool ligado) {
+  if (ligado && flip_id < 0) flip_id = gsKit_add_vsync_handler(flip_vsync);
+  if (!ligado && flip_id >= 0) {
+    gsKit_remove_vsync_handler(flip_id);
+    flip_id = -1;
+    flip_pedido = 0;
+    flip_trocar = false;
+  }
+}
+
+/* Espera a troca pedida antes (no maximo ~3 campos); false se o vsync nao veio. */
+static bool flip_espera(void) {
+  const uint32_t ini = cpu_ticks();
+  while (flip_pedido)
+    if (cpu_ticks() - ini > 3u * 4929000u) return false;
+  return true;
+}
+
 static void present(void) {
+  if (flip_id >= 0 && flip_trocar) {   /* a imagem anterior ja foi para a TV? */
+    const uint32_t w = cpu_ticks();
+    if (flip_espera()) {
+      gsKit_switch_context(gs);
+      flip_trocar = false;
+    } else {
+      printf("RNRR: o vsync nao chegou; troca de tela volta a esperar a TV\n");
+      flip_assincrono(false);
+      gsKit_switch_context(gs);
+    }
+    perf.vsync_ticks += cpu_ticks() - w;
+  }
+  const uint32_t t0 = cpu_ticks();
   draw_notice();
   if (perf.on && perf.text[0]) draw_text(8, RNRR_ALTURA - 26, perf.text, 0x00402000);
 #ifdef RNRR_QUADRO
@@ -375,7 +429,16 @@ static void present(void) {
   }
   gsKit_queue_exec(gs);
   gsKit_finish();
-  gsKit_sync_flip(gs);
+  const uint32_t t1 = cpu_ticks();
+  if (flip_id >= 0) {
+    flip_trocar = true;
+    flip_pedido = 1;
+  } else {
+    gsKit_sync_flip(gs);
+    perf.vsync_ticks += cpu_ticks() - t1;
+  }
+  ++perf.presents;
+  perf.present_ticks += t1 - t0;
 }
 
 /* L2+R2 + Quadrado: scanlines ligadas/desligadas (480p). L2+R2 + Circulo:
@@ -419,18 +482,23 @@ static void perf_step(bool draw, uint32_t ticks) {
   if (perf.steps < 60) return;
   unsigned skipped = perf.steps - perf.drawn;
   unsigned d = perf.drawn ? perf.draw_ticks / perf.drawn / 29491 : 0;
+  unsigned a = perf.presents ? perf.present_ticks / perf.presents / 29491 : 0;
   if (skipped) {
     unsigned l = perf.logic_ticks / skipped / 29491;
-    snprintf(perf.text, sizeof(perf.text), "TELA %u - DESENHO %u.%u MS - LOGICA %u.%u MS",
-             perf.drawn, d / 10, d % 10, l / 10, l % 10);
+    snprintf(perf.text, sizeof(perf.text), "TELA %u - DESENHO %u.%u - LOGICA %u.%u - APRES %u.%u MS",
+             perf.drawn, d / 10, d % 10, l / 10, l % 10, a / 10, a % 10);
   } else {
-    snprintf(perf.text, sizeof(perf.text), "TELA %u - DESENHO %u.%u MS", perf.drawn, d / 10, d % 10);
+    snprintf(perf.text, sizeof(perf.text), "TELA %u - DESENHO %u.%u - APRES %u.%u MS",
+             perf.drawn, d / 10, d % 10, a / 10, a % 10);
   }
 #ifdef RNRR_PERF_LOG
-  printf("RNRR perf: %s\n", perf.text);   /* so na bancada: o medidor no log */
+  {
+    unsigned v = perf.presents ? perf.vsync_ticks / perf.presents / 29491 : 0;
+    printf("RNRR perf: %s - TV %u.%u MS\n", perf.text, v / 10, v % 10);   /* so na bancada */
+  }
 #endif
-  perf.steps = perf.drawn = 0;
-  perf.draw_ticks = perf.logic_ticks = 0;
+  perf.steps = perf.drawn = perf.presents = 0;
+  perf.draw_ticks = perf.logic_ticks = perf.present_ticks = perf.vsync_ticks = 0;
 }
 
 static void step_game(bool draw) {
@@ -661,6 +729,7 @@ int main(int argc, char **argv) {
   rnrr_intro(gs, video.p480, sound, RNRR_VERSAO, video.suave);
   video.wide = opcoes.tela == 1;
   const uint32_t field = measure_field();
+  flip_assincrono(true);
   uint32_t last = cpu_ticks();
   int pending = 0, debt = 0;
   unsigned desde_flush = 300;
