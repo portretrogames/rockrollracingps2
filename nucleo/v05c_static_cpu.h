@@ -128,6 +128,7 @@ void js_op_xba(JSCPU *cpu);
 void js_op_transfer(JSCPU *cpu, char code);
 int js_branch_condition(const JSCPU *cpu, char code);
 
+extern int js_v05c_sem_guarda;   /* PS2 v3i: 1 = sem a conferencia do sucessor (modo quadro) */
 JSExecResult js_v05c_guard_successor(const JSCPU *cpu, JSStop *stop, uint32_t source_key,
                                      const uint32_t *allowed, size_t allowed_count,
                                      JSStopReason rejected_reason);

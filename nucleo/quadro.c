@@ -57,17 +57,22 @@ typedef struct { uint32_t chave; const JSV10_2TimingPlan *p; const uint32_t *par
 enum { Q_CACHE_BITS = 14 };
 static QPlano g_qplano[1u << Q_CACHE_BITS];
 
+/* v3i: duas posicoes por entrada (a par de posicoes do mesmo hash): a corrida tinha ~290
+ * faltas por quadro com uma so, cada uma com as buscas binarias do plano e do corpo. A
+ * nova entra na posicao 0 e a velha desce para a 1. */
 static const QPlano *q_plano(uint32_t chave) {
-    QPlano *c = &g_qplano[(chave * 2654435761u) >> (32 - Q_CACHE_BITS)];
+    QPlano *c = &g_qplano[((chave * 2654435761u) >> (32 - Q_CACHE_BITS)) & ~1u];
     const JSV10_2TimingPlan *p;
     const JSV10_2Corpo *k;
     const uint32_t *par = 0;
     unsigned ms;
-    if (c->p && c->chave == chave) return c;
+    if (c[0].p && c[0].chave == chave) return c;
+    if (c[1].p && c[1].chave == chave) return &c[1];
     p = js_v10_2_timing_plan(chave);
     if (!p || !p->executable) return 0;
     k = jsv10_2_corpo(chave, &par);
     if (!k) return 0;
+    c[1] = c[0];
     c->chave = chave; c->p = p; c->par = par; c->modelo = k->modelo;
     /* estimativa do tempo: os bytes buscados (6 ou 8 ciclos cada, como o MEMSEL e o banco
      * mandam) e o resto dos ciclos do plano a 7 (media entre interno 6 e memoria 8) */
@@ -275,6 +280,13 @@ static int q_interrupcao(JSV10_2Machine *m, int nmi) {
     return js_v10_2_timing_plan(js_cpu_context_key(&m->cpu)) != 0;
 }
 
+/* a mesma chave do js_cpu_context_key, em linha (uma vez por instrucao) */
+static inline uint32_t q_chave(const JSCPU *c) {
+    unsigned e = c->e ? 1u : 0u;
+    return ((((uint32_t)c->pbr << 16) | c->pc) << 3) | (e << 2) |
+           ((e || (c->p & JS_P_M)) ? 2u : 0u) | ((e || (c->p & JS_P_X)) ? 1u : 0u);
+}
+
 /* -------------------------------------------------------------------- eventos --- */
 enum { Q_SEM_IRQ = 0xFFFFFFFFu };
 
@@ -380,7 +392,7 @@ int js_quadro_liga(JSV10_2Machine *m) {
     Q.wrio = 0xFFu; Q.mpya = 0xFFu; Q.dividendo = 0xFFFFu;   /* valores do power-on */
     Q.htime = Q.vtime = 0x1FFu;
     quadro_hdma_inicia_quadro(&Q.dma, Q.hdmaen, &g_qbarra);
-    return 1;
+return 1;
 }
 
 /* Laco de espera do quadro (80:BD06: LDA $0355 / CMP #2 / BEQ / JSR $F9F6 / BRA): se o
@@ -401,6 +413,11 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
     memset(&Q.info, 0, sizeof(Q.info));
     bus.opaque = m; bus.read8 = q_bus_le; bus.write8 = q_bus_escreve;
     m->frame_ready = 0;
+    js_stop_clear(&v05);   /* so muda numa parada, e ai a funcao volta */
+#ifndef RNRR_CONFERIR
+    /* v3i: sem a conferencia do sucessor so dentro do modo quadro (veja v05c_static_cpu.c) */
+    js_v05c_sem_guarda = 1;
+#endif
     for (;;) {
         uint32_t evento = q_proximo_evento();
         while (Q.vclock < evento) {
@@ -417,22 +434,26 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
                 continue;   /* a linha de IRQ fica de pe ate o tratador ler $4211 (ou $4200 desligar) */
             }
             if (q_espera(m)) { Q.vclock = evento; Q.info.saltos_espera++; break; }
-            c = q_plano(js_cpu_context_key(cpu));
+#ifdef RNRR_CONFERIR
+            if (q_chave(cpu) != js_cpu_context_key(cpu)) goto parou;
+#endif
+            c = q_plano(q_chave(cpu));
             if (!c) goto parou;
             if (cpu->e > 1u || (cpu->e && ((cpu->p & (JS_P_M | JS_P_X)) != (JS_P_M | JS_P_X)))) goto parou;
-            js_stop_clear(&v05);
             r = js_v10_2_compact_execute(cpu, &bus, &v05, c->modelo, c->par);
             if (r != JS_EXEC_OK) {
                 if (s) { s->v05 = v05; s->reason = JSV10_2_STOP_V05; s->source_key = v05.source_key; s->observed_key = v05.observed_key; s->address = v05.address; s->value = v05.value; }
+                js_v05c_sem_guarda = 0;
                 return 0;
             }
             Q.vclock += c->ciclos[m->memsel ? 1 : 0];
             Q.info.instrucoes++;
             if (Q.reagenda) { Q.reagenda = 0; break; }   /* IRQ reprogramada: novo prazo */
         }
-        if (q_eventos()) return 1;
+        if (q_eventos()) { js_v05c_sem_guarda = 0; return 1; }
     }
 parou:
+    js_v05c_sem_guarda = 0;
     if (s) {
         s->reason = JSV10_2_STOP_UNKNOWN_CONTEXT;
         s->address = ((uint32_t)m->cpu.pbr << 16) | m->cpu.pc;

@@ -108,3 +108,12 @@ Revisão (Antigravity + Codex; o Codex não achou nada):
 | `v10_2_renderer.c` | Com ganchos, `render_scanline` entrega a linha ao gancho (e desenha também com `tambem_soft`). Exporta `desenha_linha_soft`, `obj_linha`, `prio_bg`, `prio_obj`, `bpp` (o mesmo código do desenhador). | O GS usa as mesmas prioridades e os mesmos OBJ por linha do desenhador. |
 | `quadro.c` | No VBlank, chama `fim_quadro`; com o GS, não copia o framebuffer (ninguém o lê). | — |
 | `gs/desenho_gs.c` (Claude) | Faixas de linhas com o mesmo estado; por faixa, tiles 8x8 com o Z = prioridade do SNES (distintas nos modos 0/1/3); OBJ por linha (como o desenhador); brilho por linha. O que o GS não faz (outros modos, janelas, mistura, mosaico, 16x16, hires) vai pelo desenhador de software, linha a linha. | Conferido no PC contra o desenhador (`-DRNRR_GS_PC`, rasterizador `gs/gs_pc.c`): 0 quadros diferentes em 7200. Na corrida: 1 faixa e ~2.800 tiles por quadro. |
+
+## Modo quadro mais leve (v3i, 27/11/2026)
+
+| Arquivo | Mudança | Por que |
+|---|---|---|
+| `v05c_static_cpu.c/.h`, `quadro.c` | `js_v05c_sem_guarda`: dentro do `js_quadro_roda` (e sem `RNRR_CONFERIR`), a conferência do sucessor de cada instrução é desligada. Um contexto que a base não conhece continua parando na busca do plano. Um conhecido roda o corpo feito para aquele PC e aquelas flags. Com `RNRR_CONFERIR` ela fica ligada, e os 2400 quadros dão o mesmo CRC (nunca dispara). | Calculava a chave e procurava numa lista a cada instrução. |
+| `quadro.c` | Chave do contexto calculada em linha (conferida contra `js_cpu_context_key` com `RNRR_CONFERIR`). `js_stop_clear` uma vez por quadro. Cache de planos com 2 posições por entrada (a nova entra na 0 e a velha desce, só depois de achar o plano). | Corrida no PC de 0,74 para 0,70 ms. No console, a lógica da corrida caiu ~1-2 ms (~20-22 ms). |
+
+Revisão: os dois revisores pediram para manter a conferência. Ficou ligada com `RNRR_CONFERIR` e restrita ao modo quadro. Sem conferência ela fica desligada, por decisão de projeto (v3, menos exato), pelo motivo acima. Corrigidos: o escopo da flag e a ordem do cache.

@@ -371,11 +371,17 @@ int js_branch_condition(const JSCPU *cpu, char code) {
     }
 }
 
+/* PS2 v3i: no modo quadro (nucleo/quadro.c) a conferencia do sucessor e desligada: um
+ * contexto que a base nao conhece para o nucleo do mesmo jeito na busca do plano da
+ * proxima instrucao; um conhecido roda o corpo dele, que e o certo para aquele estado. */
+int js_v05c_sem_guarda;
 JSExecResult js_v05c_guard_successor(const JSCPU *cpu, JSStop *stop, uint32_t source_key,
                                      const uint32_t *allowed, size_t allowed_count,
                                      JSStopReason rejected_reason) {
     size_t i;
-    uint32_t observed = js_cpu_context_key(cpu);
+    uint32_t observed;
+    if (js_v05c_sem_guarda) return JS_EXEC_OK;
+    observed = js_cpu_context_key(cpu);
     for (i = 0; i < allowed_count; ++i) if (allowed[i] == observed) return JS_EXEC_OK;
     return js_stop_now(stop, rejected_reason, source_key, observed);
 }
