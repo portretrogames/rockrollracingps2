@@ -209,6 +209,9 @@ int main(int argc, char **argv) {
             js_v10_2_set_controller_state(&m, 0, roteiro[ir].botoes);
             ir++;
         }
+#ifdef RNRR_DESENHA_1_EM_2
+        m.ppu.ps2_sem_desenho = (uint8_t)(q & 1u);   /* v3: so os quadros pares sao desenhados */
+#endif
         js_v10_2_stop_clear(&stop);
         JSExecResult r = js_v10_2_step(&m, &stop);
         passos++;

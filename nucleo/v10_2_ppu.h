@@ -82,6 +82,8 @@ typedef struct JSV10_2Ppu {
     uint64_t read_count, write_count, renderer_stops, unknown_stops;
     uint32_t ps2_versao_oam;   /* PS2: +1 a cada escrita na OAM (cache do desenho) */
     uint32_t ps2_geracao;      /* PS2: muda a cada power_on (o cache do desenho recomeca) */
+    uint8_t ps2_sem_desenho;   /* PS2 v3: 1 = o quadro em andamento nao e desenhado nem publicado
+                                  (quem chama decide antes do quadro; 0 = igual a base) */
 } JSV10_2Ppu;
 
 void js_v10_2_ppu_power_on(JSV10_2Ppu *p);

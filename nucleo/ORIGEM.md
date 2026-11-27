@@ -37,3 +37,9 @@ corridas de demonstração) dá imagem `D53C3CC4` e som `6595B005`, os mesmos co
 | `v10_2_audio/smp/core.cpp` + `testes/gerar_smp_por_opcode.py` | SPC700 por opcode (101 casos, `build/gerado/smp_por_opcode.inc`) montado dos próprios corpos por endereço (o script confere que cada opcode tem um corpo só). `-DRNRR_SMP_POR_PC` volta ao da base. | 1.629 corpos espalhados em ~290 KB. |
 | `v10_2_audio/sc_static_apu.cpp` | `sc_static_sdsp_advance` chama `js_dsp_v10_33_step_phase` direto. | Chamado a cada ciclo do SPC700. |
 | `v10_2_ppu.c/.h`, `v10_2_renderer.c` | Sprites decodificados guardados enquanto a OAM (`ps2_versao_oam`) e o `$2101` não mudam; janelas por faixa uma vez por linha; camadas por grupos de 8 pontos (as 8 cores do grupo de uma vez); lista de camadas e cor de fundo por linha. | O desenho era ~metade das instruções na corrida. |
+
+## Mudanças (v3, a partir de 27/11/2026: núcleo menos exato, decisão do usuário)
+
+| Arquivo | Mudança | Por que |
+|---|---|---|
+| `v10_2_ppu.h`, `v10_2_renderer.c`, `v10_2_machine.c` | `ps2_sem_desenho`: com 1, o quadro em andamento não desenha as linhas nem publica a imagem (`ps2/jogo.c` liga quando o quadro não vai para a tela; `-DRNRR_DESENHA_1_EM_2` no bench pula os ímpares). Com 0 (padrão) tudo igual à base. As flags de `$213E` (sprites demais na linha) ficam as do último quadro desenhado. | v3a: corrida 183 → 165 ms no PS2 com 1 em 2; CRC do som igual (o jogo não depende do desenho). |

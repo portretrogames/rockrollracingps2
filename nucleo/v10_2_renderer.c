@@ -322,6 +322,7 @@ static int desenha_linha(JSV10_2Ppu *i,unsigned raster_y,unsigned output_y){
 
 int js_v10_2_ppu_render_scanline(JSV10_2Ppu *i,unsigned raster_y,unsigned output_y){
     int r;
+    if(i->ps2_sem_desenho)return 1;   /* PS2 v3: quadro pulado (as flags de $213E ficam as do ultimo desenhado) */
     PERFIL_INICIO(t0);
     r=desenha_linha(i,raster_y,output_y);
     PERFIL_FIM(PERFIL_DESENHO,t0);

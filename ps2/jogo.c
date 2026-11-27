@@ -92,6 +92,9 @@ bool rnrr_jogo_quadro(uint16_t p1, uint16_t p2, uint32_t *pixels, unsigned pitch
   g_som = stereo;
   g_som_max = stereo ? max_amostras : 0;
   g_som_n = 0;
+  /* v3: quadro que nao vai para a tela nao e desenhado (o PPU pula as linhas e nao
+     publica); o jogo e o som sao os mesmos (CRC do som igual no bench). */
+  g_m.ppu.ps2_sem_desenho = pixels ? 0u : 1u;
   js_v10_2_set_controller_state(&g_m, 0, para_snes(p1));
   js_v10_2_set_controller_state(&g_m, 1, para_snes(p2));
 
