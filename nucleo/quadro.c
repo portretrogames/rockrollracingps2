@@ -12,10 +12,12 @@
  * entao as esperas de eco do jogo fazem o SPC700 andar como no console. */
 #include "quadro.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "indice_corpos.h"
 #include "js_v10_2_scpu_dispatch.h"
+#include "perfil.h"
 #include "quadro_dma.h"
 #include "v10_2_apu.h"
 #include "v10_2_ppu.h"
@@ -84,6 +86,46 @@ static const QPlano *q_plano(uint32_t chave) {
         c->ciclos[ms] = (uint16_t)t;
     }
     return c;
+}
+
+/* v3n: tabela direta por banco para o codigo da ROM ($8000-$FFFF): uma entrada pequena por
+ * endereco, na ordem do codigo, entao instrucoes vizinhas caem na mesma linha de cache (o
+ * hash acima custava uma falta de cache por instrucao, ~2,6 ms por quadro no PS2). A entrada
+ * guarda o contexto (E, M, X) da ultima vez; outro contexto, ou codigo fora da ROM, vai pelo
+ * hash. As entradas sao do codigo fixo da ROM e nao mudam durante o jogo. */
+typedef struct { const uint32_t *par; uint16_t mc; uint8_t ciclos[2]; } QEnt;   /* mc = modelo << 4 | 8 | ctx */
+static QEnt *g_qtab[256];
+static uint8_t g_qtab_falhou[256];   /* sem memoria para o banco: fica no hash */
+
+/* Preenche a entrada da tabela direta. 0 = nao cabe (fora da ROM, modelo >= 4096, ciclos >= 256
+ * ou sem memoria): o laco usa o q_plano. */
+static const QEnt *q_entrada_lenta(uint32_t chave) {
+    const QPlano *c;
+    uint32_t pc = (chave >> 3) & 0xFFFFu, banco = chave >> 19;
+    QEnt *e;
+    if (g_qtab_falhou[banco]) return 0;
+    c = q_plano(chave);
+    if (!c || c->modelo >= 4096u || c->ciclos[0] >= 256u || c->ciclos[1] >= 256u) return 0;
+    /* uma vez por banco (80, 81, 92 e 00 na corrida), nos primeiros quadros */
+    if (!g_qtab[banco] && !(g_qtab[banco] = (QEnt *)calloc(32768u, sizeof(QEnt)))) { g_qtab_falhou[banco] = 1; return 0; }
+    e = &g_qtab[banco][pc & 0x7FFFu];
+    e->par = c->par;
+    e->mc = (uint16_t)((c->modelo << 4) | 8u | (chave & 7u));
+    e->ciclos[0] = (uint8_t)c->ciclos[0];
+    e->ciclos[1] = (uint8_t)c->ciclos[1];
+    return e;
+}
+
+static inline const QEnt *q_entrada(uint32_t chave) {
+    uint32_t pc = (chave >> 3) & 0xFFFFu;
+    const QEnt *t;
+    if (!(pc & 0x8000u)) return 0;   /* fora da ROM: so o hash */
+    t = g_qtab[chave >> 19];
+    if (t) {
+        const QEnt *e = &t[pc & 0x7FFFu];
+        if ((e->mc & 15u) == (8u | (chave & 7u))) return e;
+    }
+    return q_entrada_lenta(chave);
 }
 
 /* ------------------------------------------------------------------ barramento --- */
@@ -403,6 +445,11 @@ static int q_espera(JSV10_2Machine *m) {
            m->wram[0x1A5C] == m->wram[0x1A5E] && m->wram[0x1A5D] == m->wram[0x1A5F];
 }
 
+#include "quadro_rotinas.inc"   /* v3l: rotinas quentes do 65816 em C */
+
+/* toda saida de js_quadro_roda: desliga a conferencia do sucessor e a memoria rapida */
+static inline void q_sai_execucao(void) { js_v05c_sem_guarda = 0; js_mem_rapida.wram = 0; }
+
 int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
     JSBus bus;
     JSStop v05;
@@ -417,11 +464,16 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
 #ifndef RNRR_CONFERIR
     /* v3i: sem a conferencia do sucessor so dentro do modo quadro (veja v05c_static_cpu.c) */
     js_v05c_sem_guarda = 1;
+    /* v3k: WRAM e ROM direto nos corpos (v05c_static_cpu.c); desligado em toda saida */
+    if (m->rom) { js_mem_rapida.rom = m->rom; js_mem_rapida.open_bus = &m->open_bus; js_mem_rapida.wram = m->wram; }
 #endif
     for (;;) {
         uint32_t evento = q_proximo_evento();
         while (Q.vclock < evento) {
             const QPlano *c;
+            const uint32_t *par;
+            uint16_t modelo;
+            unsigned ciclos[2];
             JSExecResult r;
             JSCPU *cpu = &m->cpu;
             if (Q.nmi_pendente) {
@@ -437,23 +489,46 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
 #ifdef RNRR_CONFERIR
             if (q_chave(cpu) != js_cpu_context_key(cpu)) goto parou;
 #endif
-            c = q_plano(q_chave(cpu));
-            if (!c) goto parou;
+#ifdef Q_ROTINAS_C
+#ifdef RNRR_CONFERE_ROTINAS
+            q_confere_sai(m, cpu);
+            q_confere_entra(m, cpu, evento);
+#else
+            if (q_rotina_c(m, cpu, evento)) continue;
+#endif
+#endif
+            {
+                const QEnt *e;
+                const uint32_t chave = q_chave(cpu);
+                PERFIL_INICIO(tpl);
+                e = q_entrada(chave);
+                if (e) { par = e->par; modelo = (uint16_t)(e->mc >> 4); ciclos[0] = e->ciclos[0]; ciclos[1] = e->ciclos[1]; }
+                else {
+                    c = q_plano(chave);
+                    if (!c) goto parou;
+                    par = c->par; modelo = c->modelo; ciclos[0] = c->ciclos[0]; ciclos[1] = c->ciclos[1];
+                }
+                PERFIL_FIM(PERFIL_PLANO, tpl);
+            }
             if (cpu->e > 1u || (cpu->e && ((cpu->p & (JS_P_M | JS_P_X)) != (JS_P_M | JS_P_X)))) goto parou;
-            r = js_v10_2_compact_execute(cpu, &bus, &v05, c->modelo, c->par);
+#ifdef RNRR_PERFIL_PC
+            { extern uint32_t *g_perfil_pc; if (g_perfil_pc) g_perfil_pc[((uint32_t)cpu->pbr << 16) | cpu->pc]++; }
+#endif
+            { PERFIL_INICIO(tco); r = js_v10_2_compact_execute(cpu, &bus, &v05, modelo, par); PERFIL_FIM(PERFIL_CORPO, tco); }
             if (r != JS_EXEC_OK) {
                 if (s) { s->v05 = v05; s->reason = JSV10_2_STOP_V05; s->source_key = v05.source_key; s->observed_key = v05.observed_key; s->address = v05.address; s->value = v05.value; }
-                js_v05c_sem_guarda = 0;
+                q_sai_execucao();
                 return 0;
             }
-            Q.vclock += c->ciclos[m->memsel ? 1 : 0];
+            Q.vclock += ciclos[m->memsel ? 1 : 0];   /* MEMSEL depois do corpo (um STA $420D vale ja) */
             Q.info.instrucoes++;
             if (Q.reagenda) { Q.reagenda = 0; break; }   /* IRQ reprogramada: novo prazo */
         }
-        if (q_eventos()) { js_v05c_sem_guarda = 0; return 1; }
+        { int pr; PERFIL_INICIO(tev); pr = q_eventos(); PERFIL_FIM(PERFIL_RELOGIO, tev);
+          if (pr) { q_sai_execucao(); return 1; } }
     }
 parou:
-    js_v05c_sem_guarda = 0;
+    q_sai_execucao();
     if (s) {
         s->reason = JSV10_2_STOP_UNKNOWN_CONTEXT;
         s->address = ((uint32_t)m->cpu.pbr << 16) | m->cpu.pc;

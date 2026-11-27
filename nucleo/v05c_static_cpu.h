@@ -129,6 +129,12 @@ void js_op_transfer(JSCPU *cpu, char code);
 int js_branch_condition(const JSCPU *cpu, char code);
 
 extern int js_v05c_sem_guarda;   /* PS2 v3i: 1 = sem a conferencia do sucessor (modo quadro) */
+
+/* PS2 v3k: memoria rapida do modo quadro. Com wram != 0, js_bus_read8/write8 leem e
+ * escrevem a WRAM e a ROM direto (as mesmas regras do q_le/q_escreve do quadro.c) e so
+ * chamam o barramento para o resto (I/O). O quadro.c liga ao entrar e desliga em toda saida. */
+typedef struct JSMemRapida { uint8_t *wram; const uint8_t *rom; uint8_t *open_bus; } JSMemRapida;
+extern JSMemRapida js_mem_rapida;
 JSExecResult js_v05c_guard_successor(const JSCPU *cpu, JSStop *stop, uint32_t source_key,
                                      const uint32_t *allowed, size_t allowed_count,
                                      JSStopReason rejected_reason);

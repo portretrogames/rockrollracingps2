@@ -49,10 +49,27 @@ static uint32_t js_bank_increment(uint32_t address) {
     return (address & 0xFF0000u) | ((address + 1u) & 0x00FFFFu);
 }
 
+JSMemRapida js_mem_rapida;
+
+/* bancos do sistema: 00-3F e 80-BF */
+static inline int js_banco_sistema(uint32_t banco) { return (banco & 0x40u) == 0u; }
+
 int js_bus_read8(const JSBus *bus, uint32_t address, uint8_t *out, JSStop *stop, uint32_t source_key) {
     int ok = 0;
     uint8_t value;
     address &= 0xFFFFFFu;
+    if (js_mem_rapida.wram && out) {
+        /* v3k: igual ao q_le (quadro.c) para WRAM e ROM */
+        uint32_t banco = address >> 16, off = address & 0xFFFFu;
+        if ((banco & 0xFEu) == 0x7Eu) value = js_mem_rapida.wram[((banco & 1u) << 16) | off];
+        else if (off >= 0x8000u) value = js_mem_rapida.rom[((banco & 0x1Fu) << 15) | (off & 0x7FFFu)];
+        else if (off <= 0x1FFFu && js_banco_sistema(banco)) value = js_mem_rapida.wram[off];
+        else goto lento;
+        *js_mem_rapida.open_bus = value;
+        *out = value;
+        return 1;
+    }
+lento:
     if (!bus || !bus->read8 || !out) {
         if (stop) { stop->address = address; }
         (void)js_stop_now(stop, JS_STOP_BUS_UNAVAILABLE, source_key, 0u);
@@ -71,6 +88,17 @@ int js_bus_read8(const JSBus *bus, uint32_t address, uint8_t *out, JSStop *stop,
 int js_bus_write8(const JSBus *bus, uint32_t address, uint8_t value, JSStop *stop, uint32_t source_key) {
     int ok = 0;
     address &= 0xFFFFFFu;
+    if (js_mem_rapida.wram) {
+        /* v3k: igual ao q_escreve (quadro.c) para WRAM e ROM (a ROM descarta) */
+        uint32_t banco = address >> 16, off = address & 0xFFFFu;
+        if ((banco & 0xFEu) == 0x7Eu) js_mem_rapida.wram[((banco & 1u) << 16) | off] = value;
+        else if (off >= 0x8000u || !js_banco_sistema(banco)) { /* descartada */ }
+        else if (off <= 0x1FFFu) js_mem_rapida.wram[off] = value;
+        else goto lento;
+        *js_mem_rapida.open_bus = value;
+        return 1;
+    }
+lento:
     if (!bus || !bus->write8) {
         if (stop) { stop->address = address; stop->value = value; }
         (void)js_stop_now(stop, JS_STOP_BUS_UNAVAILABLE, source_key, 0u);

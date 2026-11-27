@@ -102,6 +102,9 @@ void SMP::op_step() {
   {
     const uint16 opcode_pc = regs.pc;
     ++instruction_count;
+#ifdef RNRR_PERFIL_SPC
+    ::g_perfil_spc[opcode_pc]++;   /* PC: perfil por endereco do SPC700 (bench_pc.c) */
+#endif
     current_static_pc=opcode_pc;
     guard_byte = op_readpc();
     sc_static_apu_trace_instruction_event(opcode_pc, guard_byte);

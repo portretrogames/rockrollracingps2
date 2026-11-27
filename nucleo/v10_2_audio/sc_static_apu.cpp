@@ -194,6 +194,8 @@ extern "C" void sc_static_apu_reset(void){
 }
 extern "C" void sc_static_apu_set_sink(SCStaticAudioSink sink,void *context){g_sink=sink;g_sink_context=context;}
 extern "C" void sc_static_apu_set_trace_callbacks(const SCStaticTraceCallbacks *callbacks){if(callbacks)g_trace=*callbacks;else std::memset(&g_trace,0,sizeof(g_trace));}
+/* PS2 v3m: o laco ocioso em C (smp/ocioso.cpp) nao gera os eventos por instrucao: so roda sem rastreio */
+extern "C" int sc_static_apu_trace_ligado(void){const unsigned char *p=(const unsigned char*)&g_trace;for(size_t i=0;i<sizeof(g_trace);i++)if(p[i])return 1;return 0;}
 extern "C" void sc_static_apu_trace_instruction_event(uint16_t pc,uint8_t opcode){
   g_current_instruction_pc=pc;if(pc==0x0400u)g_program_started=true;
   if(g_trace.instruction)g_trace.instruction(g_trace.context,pc,opcode);

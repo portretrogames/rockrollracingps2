@@ -77,6 +77,7 @@ void sc_static_apu_trace_instruction_event(uint16_t pc,uint8_t opcode);
 int sc_static_apu_trace_aram_write_event(uint16_t address,uint8_t value);
 void sc_static_apu_trace_dsp_write_event(uint8_t address,uint8_t value);
 void sc_static_apu_trace_port_event(uint8_t direction,uint8_t port,uint8_t value);
+int sc_static_apu_trace_ligado(void);
 void sc_static_sdsp_advance(uint32_t cycles);
 uint8_t sc_static_sdsp_read(uint8_t address);
 void sc_static_sdsp_write(uint8_t address,uint8_t value);

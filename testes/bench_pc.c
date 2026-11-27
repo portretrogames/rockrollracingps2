@@ -22,11 +22,18 @@
 #ifdef RNRR_QUADRO
 #include "quadro.h"
 #endif
+#if defined(RNRR_CONFERE_ROTINAS) && (defined(RNRR_CONFERIR) || defined(RNRR_SEM_ROTINAS_C) || !defined(RNRR_QUADRO))
+#error "RNRR_CONFERE_ROTINAS precisa do modo quadro com os lacos em C (sem RNRR_CONFERIR nem RNRR_SEM_ROTINAS_C)"
+#endif
 #ifdef RNRR_CALLGRIND
 #include <valgrind/callgrind.h>   /* valgrind --tool=callgrind --instr-atstart=no */
 #endif
 #ifdef RNRR_PERFIL
 #include "perfil.h"   /* so existe no nucleo/ (BASE=1 nao tem perfil) */
+#endif
+#ifdef RNRR_PERFIL_SPC
+/* Perfil por endereco do SPC700 (PC): grava <pasta>/perfil_spc.csv ("AAAA,execucoes"). */
+uint32_t g_perfil_spc[65536];
 #endif
 #ifdef RNRR_PERFIL_PC
 /* Contagem por endereco de instrucao (nucleo/v10_2_machine.c), desde medir_desde.
@@ -151,6 +158,17 @@ static void contadores_le(uint32_t *c0, uint32_t *c1) {
     __asm__ __volatile__("mfpc %0, 0\n\tmfpc %1, 1" : "=r"(a), "=r"(b));
     *c0 = a; *c1 = b;
 }
+/* So o tempo do nucleo entra na soma (CRC, PPM e printf ficam fora, como no tempo).
+ * Diferencas em 31 bits: o estouro de um contador nao estraga a soma. */
+static uint32_t g_pc0_base, g_pc1_base;
+static uint64_t g_pc0_soma, g_pc1_soma;
+static void contadores_base(void) { contadores_le(&g_pc0_base, &g_pc1_base); }
+static void contadores_soma(void) {
+    uint32_t a, b;
+    contadores_le(&a, &b);
+    g_pc0_soma += (a - g_pc0_base) & 0x7FFFFFFFu;
+    g_pc1_soma += (b - g_pc1_base) & 0x7FFFFFFFu;
+}
 #endif
 
 typedef struct { unsigned quadro; uint16_t botoes; } Passo;
@@ -231,6 +249,7 @@ int main(int argc, char **argv) {
 
 #if defined(_EE) && defined(RNRR_CONTADORES)
     if (medir_desde == 0) contadores_liga();
+    contadores_base();
 #endif
 #ifdef RNRR_CALLGRIND
     if (medir_desde == 0) CALLGRIND_START_INSTRUMENTATION;
@@ -246,7 +265,9 @@ int main(int argc, char **argv) {
             js_v10_2_set_controller_state(&m, 0, roteiro[ir].botoes);
             ir++;
         }
-#ifdef RNRR_DESENHA_1_EM_2
+#if defined(RNRR_SO_LOGICA)
+        m.ppu.ps2_sem_desenho = 1;   /* nenhum quadro desenhado: mede so a logica (no port o desenho e pelo GS) */
+#elif defined(RNRR_DESENHA_1_EM_2)
         m.ppu.ps2_sem_desenho = (uint8_t)(q & 1u);   /* v3: so os quadros pares sao desenhados */
 #endif
         js_v10_2_stop_clear(&stop);
@@ -265,6 +286,9 @@ int main(int argc, char **argv) {
         }
         if (js_v10_2_frame_ready(&m)) {
             double t = agora(), dq = t - tq;  /* so o nucleo desde o fim do quadro anterior */
+#if defined(_EE) && defined(RNRR_CONTADORES)
+            if (q >= medir_desde) contadores_soma();
+#endif
             if (q >= medir_desde) {
                 nucleo += dq;
                 if (dq > pior) pior = dq;
@@ -277,6 +301,9 @@ int main(int argc, char **argv) {
 #endif
 #ifdef RNRR_PERFIL_PC
             if (q + 1u == medir_desde) memset(g_perfil_pc, 0, (1u << 24) * sizeof(uint32_t));
+#endif
+#ifdef RNRR_PERFIL_SPC
+            if (q + 1u == medir_desde) memset(g_perfil_spc, 0, sizeof(g_perfil_spc));
 #endif
 #if defined(_EE) && defined(RNRR_CONTADORES)
             if (q + 1u == medir_desde) contadores_liga();
@@ -305,16 +332,16 @@ int main(int argc, char **argv) {
                        q > medir_desde ? nucleo * 1000.0 / (q - medir_desde) : 0.0);
 #endif
             tq = agora();
+#if defined(_EE) && defined(RNRR_CONTADORES)
+            contadores_base();
+#endif
         }
     }
 #if defined(_EE) && defined(RNRR_CONTADORES)
     {
-        uint32_t c0, c1;
         unsigned nq = q > medir_desde ? q - medir_desde : 1;
-        contadores_le(&c0, &c1);
-        printf("contadores (evento0 %d, evento1 %d) por quadro: PCR0 %.0f, PCR1 %.0f%s\n", EVENTO0, EVENTO1,
-               (double)(c0 & 0x7FFFFFFFu) / nq, (double)(c1 & 0x7FFFFFFFu) / nq,
-               ((c0 | c1) & 0x80000000u) ? " (ESTOUROU: reduza os quadros)" : "");
+        printf("contadores (evento0 %d, evento1 %d) por quadro, so o nucleo: PCR0 %.0f, PCR1 %.0f\n", EVENTO0, EVENTO1,
+               (double)g_pc0_soma / nq, (double)g_pc1_soma / nq);
     }
 #endif
     double total = agora() - inicio;
@@ -340,6 +367,23 @@ int main(int argc, char **argv) {
                 if (g_perfil_pc[a]) { fprintf(f, "%02X:%04X,%u\n", (unsigned)(a >> 16), (unsigned)(a & 0xFFFFu), g_perfil_pc[a]); total += g_perfil_pc[a]; }
             if (fclose(f) != 0) erro = 1;
             printf("perfil por endereco: %s (%llu instrucoes, %.0f por quadro medido)\n", nome, total,
+                   (double)total / (q > medir_desde ? q - medir_desde : 1));
+        }
+    }
+#endif
+#ifdef RNRR_PERFIL_SPC
+    {
+        char nome[1024];
+        snprintf(nome, sizeof(nome), "%s/perfil_spc.csv", pasta ? pasta : ".");
+        FILE *f = fopen(nome, "w");
+        if (!f) { perror(nome); erro = 1; }
+        else {
+            unsigned long long total = 0;
+            fprintf(f, "endereco,execucoes\n");
+            for (uint32_t a = 0; a < 65536u; a++)
+                if (g_perfil_spc[a]) { fprintf(f, "%04X,%u\n", (unsigned)a, g_perfil_spc[a]); total += g_perfil_spc[a]; }
+            if (fclose(f) != 0) erro = 1;
+            printf("perfil do SPC700: %s (%llu instrucoes, %.0f por quadro medido)\n", nome, total,
                    (double)total / (q > medir_desde ? q - medir_desde : 1));
         }
     }
@@ -376,6 +420,12 @@ int main(int argc, char **argv) {
             printf("perfil %-20s %8.2f ms por quadro, %8.0f chamadas por quadro\n", nome[k],
                    g_perfil[k] / por_ms / nq, g_perfil_vezes[k] / nq);
     }
+#endif
+#ifdef RNRR_CONFERE_ROTINAS
+    { extern unsigned long js_quadro_rotinas_resumo(void); if (js_quadro_rotinas_resumo()) erro = 1; }
+#endif
+#ifdef RNRR_CONTA_DSP
+    { extern void dspr_conta_imprime(void); dspr_conta_imprime(); }
 #endif
     js_v10_2_shutdown(&m);
     free(rom);

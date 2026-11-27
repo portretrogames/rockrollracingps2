@@ -137,3 +137,33 @@ Revisão (Antigravity + Codex):
   - "eco antes da voz 0": só muda se o buffer de eco cobrir os dados BRR da voz 0;
   - estados salvos: o port não tem;
   - macros e o `g_dsp` parado: estilo e memória.
+
+## Lógica mais rápida, guiada por medida (v3k-v3n, 27/11/2026)
+
+Medida antes de mudar: no console, corrida, só a lógica (`-DRNRR_SO_LOGICA` no bench), contadores do EE só no tempo do núcleo (`RNRR_CONTADORES`). Início: 21,9 ms por quadro, 4,60 M instruções do EE (IPC 0,71), 24 mil faltas de cache de instrução e 34 mil de dados por quadro. O tempo vai mais na quantidade de instruções do que na cache. `-O2` (20,9 ms) e `-Os` (22,0 ms) perdem para `-O3` (19,5 ms). Perfil por endereço do 65816 (`RNRR_PERFIL_PC`, agora também no modo quadro) e do SPC700 (`RNRR_PERFIL_SPC`, novo).
+
+| Arquivo | Mudança | Por que / resultado |
+|---|---|---|
+| `v05c_static_cpu.c/.h`, `quadro.c` (v3k) | `js_mem_rapida`: no modo quadro, `js_bus_read8/write8` leem e escrevem a WRAM e a ROM direto, com as mesmas regras do `q_le`/`q_escreve` (barramento aberto incluído). O resto (I/O) vai pelo barramento de sempre. Ligado ao entrar em `js_quadro_roda` e desligado em toda saída; desligado com `RNRR_CONFERIR`. | Tira a chamada por ponteiro e duas funções por acesso. Console: 22,3 para 20,4 ms. |
+| `quadro_rotinas.inc` (novo, v3l), `quadro.c` | Laços quentes do 65816 em C, na cabeça de cada laço: as 4 cópias de 80:C74F, a multiplicação de 80:9D94 e as duas esperas do eco do som (80:FC6F, 80:FC9E: a mesma leitura de $2140 pelo `q_le`, no mesmo vclock). Cada volta soma exatamente os ciclos que as instruções somariam (custo fixo do plano) e só roda se couber antes do próximo evento. A volta que cruzaria um evento vai pelas instruções. `-DRNRR_SEM_ROTINAS_C` desliga. `-DRNRR_CONFERE_ROTINAS` (PC) roda o C, desfaz, deixa as instruções originais rodarem e compara CPU, WRAM inteira, barramento aberto e vclock. | Instruções do 65816 interpretadas de 8.255 para 6.114 por quadro. Conferência: 116.935 voltas iguais, nenhuma diferente (7.200 quadros). A espera do som mexe no SPC700 e não dá para desfazer: conferida pelo CRC do som. Console: ~0,3 ms. |
+| `v10_2_audio/smp/ocioso.cpp` (novo, v3m), `smp.cpp/.hpp` | O laço ocioso do driver de som (0457-046D com as chamadas 0580 e 05C8, ~65% das instruções do SPC700 na corrida) em C: as mesmas leituras pelo `mmio_read` (o T2OUT no 70º ciclo da volta), as mesmas escritas (pilha e $0344), os mesmos ciclos e o mesmo estado no fim. Só sem comando do 65816 nas portas, com o código esperado na ARAM e com a volta inteira antes do fim da sincronização. `-DRNRR_SEM_SMP_OCIOSO` desliga. | Instruções do SPC700 de 4.504 para 2.433 por quadro. Console: SPC700 de 4,15 para 3,14 ms. |
+| `v10_2_audio/dsp/dsp_rapido.c` (v3m) | Voz com envelope 0: a saída é 0 sem a interpolação, e as somas da mistura são puladas. Com EVOL L, EVOL R e EFB em 0 (o jogo nunca liga o eco audível), o FIR não é calculado. O buffer de eco continua lido e escrito na ARAM. `-DRNRR_CONTA_DSP` (PC) conta os casos. | 46% das vozes-amostra com envelope 0 na corrida. Console: DSP de 5,2 para 4,2 ms. |
+| `quadro.c` (v3n) | Tabela direta por banco para o código da ROM ($8000-$FFFF de 80, 81 e 92): uma entrada de 8 bytes por endereço (parâmetros, modelo com o contexto, ciclos), na ordem do código. Outro contexto, modelo ≥ 4096, ciclos ≥ 256 ou código fora da ROM vão pelo hash de antes. Perfil das partes do modo quadro com `RNRR_PERFIL` (plano, corpo, eventos). | A busca do plano custava ~124 ciclos por instrução (falta de cache no hash de ~390 KB): de 2,57 para 1,02 ms. Console: 19,5 para 17,2 ms. |
+| `testes/bench_pc.c` | `RNRR_SO_LOGICA` (nenhum quadro desenhado); contadores do EE somados só no tempo do núcleo; `RNRR_PERFIL_SPC`; resumos de `RNRR_CONFERE_ROTINAS` e `RNRR_CONTA_DSP`. | Medir a lógica como o port (o desenho do port é pelo GS). |
+
+CRCs iguais aos de antes em todas as mudanças: modo quadro 1 em 2, 2400 quadros imagem 76078022 e som 3EC5F1FE; 7200 quadros imagem 604125A0 e som A3403867; com `RNRR_CONFERIR`, som D1C6861A.
+
+Resultado no console (bench, só a lógica, corrida): 21,9 para 17,2 ms por quadro. No port, A/B com os mesmos passos da corrida (cada linha do medidor são os mesmos 60 passos): lógica 21,4 para 18,6 ms, passo com desenho 30,9 para 27,9 ms, de 38,7 para 43,6 passos de jogo por segundo.
+
+Revisão (Antigravity + Codex):
+- **Corrigidos:**
+  - MEMSEL lido antes do corpo: o custo agora é escolhido depois (um `STA $420D` vale na hora, como antes da v3n);
+  - laço ocioso: as checagens baratas primeiro (tempo, pilha, portas), para no `sc_aot_fail`, não roda com rastreio ligado (`sc_static_apu_trace_ligado`), e o `RNRR_PERFIL_SPC` conta as voltas feitas em C;
+  - tabela direta: sem segunda busca no hash fora da ROM, e falta de memória lembrada por banco;
+  - `RNRR_CONFERE_ROTINAS` faz o bench sair com erro se algum laço diferir, e não compila junto com `RNRR_CONFERIR`;
+  - saída única do estado do modo quadro (`q_sai_execucao`), memória rápida só com ROM;
+  - espera do som não liga com custo 0.
+- **Descartados:**
+  - `mark_aram_known` na escrita de $0344: o `op_write` do SPC700 rápido também não chama;
+  - liberar as tabelas no fim: a máquina vive o programa inteiro (4 bancos, 1 MB no PS2);
+  - `calloc` dentro do quadro: uma vez por banco, nos primeiros quadros.

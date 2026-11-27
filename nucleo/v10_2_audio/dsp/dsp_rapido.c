@@ -173,10 +173,16 @@ static void calcula_voz(DspRapido *d, unsigned i) {
         v->pos_interp = (v->key_on_atraso & 3u) ? 0x4000u : 0u;
         pitch = 0u;
     }
-    out = gaussiana4(v->buffer, v->buffer_pos, v->pos_interp);
-    if (d->ruido_latch & bit) out = (int16_t)(d->ruido * 2u);
-    d->saida_voz = (out * v->envelope) >> 11;
-    d->saida_voz &= ~1;
+#ifdef RNRR_CONTA_DSP
+    { extern unsigned long g_cd[4]; g_cd[0]++; if (!v->envelope) g_cd[1]++; }
+#endif
+    /* v3m: com envelope 0 a saida e 0 qualquer que seja a interpolacao (sem efeito colateral) */
+    if (v->envelope) {
+        out = gaussiana4(v->buffer, v->buffer_pos, v->pos_interp);
+        if (d->ruido_latch & bit) out = (int16_t)(d->ruido * 2u);
+        d->saida_voz = (out * v->envelope) >> 11;
+        d->saida_voz &= ~1;
+    } else d->saida_voz = 0;
     r[8] = (uint8_t)(v->envelope >> 4u);               /* ENVX */
     r[9] = (uint8_t)((uint32_t)d->saida_voz >> 8u);    /* OUTX */
     /* FLG bit 7 (reset) ou fim de bloco sem loop: release com envelope 0 */
@@ -207,13 +213,16 @@ static void calcula_voz(DspRapido *d, unsigned i) {
     v->pos_interp = (v->pos_interp & 0x3fffu) + pitch;
     if (v->pos_interp > 0x7fffu) v->pos_interp = 0x7fffu;
 
-    /* saida L e R com o volume da voz; EON soma no eco */
+    /* saida L e R com o volume da voz; EON soma no eco (saida 0: as somas nao mudam nada,
+     * mix e eco_saida ja estao na faixa de 16 bits) */
+    if (d->saida_voz) {
     x = (d->saida_voz * (int8_t)r[0]) >> 7;
     d->mix[0] = clamp16(d->mix[0] + x);
     if (d->eon_latch & bit) d->eco_saida[0] = clamp16(d->eco_saida[0] + x);
     x = (d->saida_voz * (int8_t)r[1]) >> 7;
     d->mix[1] = clamp16(d->mix[1] + x);
     if (d->eon_latch & bit) d->eco_saida[1] = clamp16(d->eco_saida[1] + x);
+    }
 
     /* ENDX */
     {
@@ -252,7 +261,10 @@ static void eco_e_mistura(DspRapido *d) {
     d->eco_hist[d->eco_hist_pos][0] = (int16_t)((int16_t)((uint16_t)aram[p] | ((uint16_t)aram[(uint16_t)(p + 1u)] << 8u)) >> 1u);
     d->eco_hist[d->eco_hist_pos][1] = (int16_t)((int16_t)((uint16_t)aram[(uint16_t)(p + 2u)] | ((uint16_t)aram[(uint16_t)(p + 3u)] << 8u)) >> 1u);
 
-    /* FIR de 8 taps: taps 0..5 somam sem truncar, o 6 trunca em 16 bits, o 7 fecha com even16 */
+    /* FIR de 8 taps: taps 0..5 somam sem truncar, o 6 trunca em 16 bits, o 7 fecha com even16.
+     * v3m: com EVOL L, EVOL R e EFB em 0 o resultado so entra multiplicado por 0: pula. */
+    in[0] = in[1] = 0;
+    if (r[0x2c] || r[0x3c] || r[0x0d])
     for (ch = 0u; ch < 2u; ++ch) {
         int32_t s = 0;
         for (t = 0u; t < 6u; ++t) {
@@ -267,6 +279,9 @@ static void eco_e_mistura(DspRapido *d) {
     }
 
     /* mistura: volume principal e de eco; EFB realimenta o eco */
+#ifdef RNRR_CONTA_DSP
+    { extern unsigned long g_cd[4]; g_cd[2]++; if (!r[0x2c] && !r[0x3c] && !r[0x0d]) g_cd[3]++; }
+#endif
     mv = (int8_t)r[0x0c]; ev = (int8_t)r[0x2c]; efb = (int8_t)r[0x0d];
     l = clamp16(((d->mix[0] * mv) >> 7) + ((in[0] * ev) >> 7));
     d->eco_saida[0] = even16(d->eco_saida[0] + ((in[0] * efb) >> 7));
@@ -357,3 +372,9 @@ size_t dspr_pcm_le(DspRapido *d, int16_t *estereo, size_t max_quadros) {
     }
     return n;
 }
+
+#ifdef RNRR_CONTA_DSP
+#include <stdio.h>
+unsigned long g_cd[4];
+void dspr_conta_imprime(void) { printf("DSP: %lu vozes-amostra, %lu com envelope 0; %lu amostras, %lu sem eco audivel\n", g_cd[0], g_cd[1], g_cd[2], g_cd[3]); }
+#endif

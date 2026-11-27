@@ -1,9 +1,13 @@
 #include "../static_snes.hpp"
 #define SMP_CPP
+#ifdef RNRR_PERFIL_SPC
+extern "C" uint32_t g_perfil_spc[65536];
+#endif
 namespace SC_STATIC_SNES {
 SMP smp;
 #include "algorithms.cpp"
 #include "core.cpp"
+#include "ocioso.cpp"
 #include "iplrom.cpp"
 #include "memory.cpp"
 #include "timing.cpp"
@@ -25,6 +29,9 @@ void SMP::enter(){
   if(sc_aot_failed_value){clock=0;return;}
   while(clock<0){
     if(sc_aot_failed_value){clock=0;break;}
+#ifdef RNRR_SMP_OCIOSO
+    if(regs.pc==0x0457u && rnrr_ocioso()) continue;
+#endif
     op_step();
   }
 }
