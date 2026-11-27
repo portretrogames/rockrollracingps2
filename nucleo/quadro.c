@@ -1,0 +1,391 @@
+/* quadro.c - PS2 (reescrita em C, etapa 2): o "modo quadro". Veja quadro.h.
+ *
+ * Tempo: cada quadro tem 262 linhas de 1364 ciclos do relogio mestre (NTSC). O jogo
+ * roda instrucao por instrucao; vclock (ciclos desde o comeco do quadro) cresce com uma
+ * estimativa dos ciclos de cada instrucao (bytes buscados + ciclos internos do plano).
+ * Os eventos acontecem quando vclock passa do ponto deles:
+ *   - linhas 1..224: HDMA da linha e desenho da linha (ponto de desenho da linha);
+ *   - IRQ por V (VTIME, se ligada em $4200);
+ *   - linha 225: inicio do VBlank (quadro pronto, NMI, leitura automatica dos controles);
+ *   - linha 262: fim do quadro (novo quadro, HDMA do comeco).
+ * O som (SPC700 + DSP) sincroniza pelo relogio virtual a cada acesso as portas $2140-$2143,
+ * entao as esperas de eco do jogo fazem o SPC700 andar como no console. */
+#include "quadro.h"
+
+#include <string.h>
+
+#include "indice_corpos.h"
+#include "js_v10_2_scpu_dispatch.h"
+#include "quadro_dma.h"
+#include "v10_2_apu.h"
+#include "v10_2_ppu.h"
+
+enum {
+    Q_LINHA = 1364,                 /* ciclos do relogio mestre por linha */
+    Q_LINHAS = 262,
+    Q_VBLANK = 225,                 /* primeira linha do VBlank (sem overscan) */
+    Q_VISIVEIS = 224,
+    Q_PONTO_DESENHO = 1104,         /* onde, na linha, ela e desenhada (as escritas antes valem) */
+    Q_HBLANK = 1096,                /* $4212 bit 6 a partir daqui na linha */
+    Q_QUADRO = Q_LINHA * Q_LINHAS
+};
+
+/* Estado do modo quadro (uma maquina so, como o resto do nucleo). */
+static struct {
+    JSV10_2Machine *m;
+    QuadroDma dma;
+    uint32_t vclock;                /* ciclos desde o comeco do quadro */
+    uint64_t base;                  /* relogio mestre no comeco do quadro (som) */
+    unsigned prox_linha;            /* proxima linha a desenhar (1..224; 225 = acabou) */
+    uint8_t nmitimen, hdmaen, rdnmi, timeup, irq_linha, irq_feita, nmi_pendente, vblank_feito;
+    uint16_t vtime, htime;
+    uint8_t mpya, mpyb, divb;
+    uint16_t dividendo, rddiv, rdmpy;
+    uint8_t joy[8];
+    uint8_t desenhar;
+    JSQuadroInfo info;
+} Q;
+
+const JSQuadroInfo *js_quadro_info(void) { return &Q.info; }
+
+/* ------------------------------------------------------------- planos e corpos --- */
+typedef struct { uint32_t chave; const JSV10_2TimingPlan *p; const uint32_t *par; uint16_t modelo; uint16_t ciclos[2]; } QPlano;
+static QPlano g_qplano[4096];
+
+static const QPlano *q_plano(uint32_t chave) {
+    QPlano *c = &g_qplano[(chave * 2654435761u) >> 20];
+    const JSV10_2TimingPlan *p;
+    const JSV10_2Corpo *k;
+    const uint32_t *par = 0;
+    unsigned ms;
+    if (c->p && c->chave == chave) return c;
+    p = js_v10_2_timing_plan(chave);
+    if (!p || !p->executable) return 0;
+    k = jsv10_2_corpo(chave, &par);
+    if (!k) return 0;
+    c->chave = chave; c->p = p; c->par = par; c->modelo = k->modelo;
+    /* estimativa do tempo: os bytes buscados (6 ou 8 ciclos cada, como o MEMSEL e o banco
+     * mandam) e o resto dos ciclos do plano a 7 (media entre interno 6 e memoria 8) */
+    for (ms = 0; ms < 2u; ms++) {
+        unsigned i, t = 0;
+        for (i = 0; i < p->length; i++)
+            t += js_v10_2_access_clocks((p->address & 0xFF0000u) | (uint16_t)((p->address + i) & 0xFFFFu), (uint8_t)ms);
+        if (p->cycle_min > p->length) t += 7u * (p->cycle_min - p->length);
+        c->ciclos[ms] = (uint16_t)t;
+    }
+    return c;
+}
+
+/* ------------------------------------------------------------------ barramento --- */
+static void q_acesso_ppu(JSV10_2PpuAccess *a) {
+    JSV10_2Machine *m = Q.m;
+    a->scanline = (uint16_t)(Q.vclock / Q_LINHA);
+    a->hclock = (uint16_t)(Q.vclock % Q_LINHA);
+    a->vblank_start = Q_VBLANK;
+    a->nmi_scanline = Q_VBLANK;
+    a->odd_frame = m->scheduler.field_odd;
+    a->io_port_output = 0xFFu;
+    a->external_open_bus = m->open_bus;
+}
+
+static void q_som_em_dia(void) {
+    JSV10_2Machine *m = Q.m;
+    uint64_t agora = Q.base + Q.vclock;
+    if (agora > m->scheduler.master_clock) m->scheduler.master_clock = agora;
+    js_v10_2_apu_sync(&m->apu, m->scheduler.master_clock);
+    Q.info.sincronizacoes_som++;
+}
+
+static int q_sistema(uint8_t banco) { return banco <= 0x3Fu || (banco >= 0x80u && banco <= 0xBFu); }
+
+static uint8_t q_le_b(void *ctx, uint8_t r);
+static void q_escreve_b(void *ctx, uint8_t r, uint8_t v);
+
+static uint8_t q_le_io(uint16_t off) {
+    JSV10_2Machine *m = Q.m;
+    unsigned linha = Q.vclock / Q_LINHA, h = Q.vclock % Q_LINHA;
+    uint8_t v;
+    switch (off) {
+    case 0x4210: v = (uint8_t)((Q.rdnmi ? 0x80u : 0u) | 0x02u); Q.rdnmi = 0; return v;
+    case 0x4211: v = Q.timeup ? 0x80u : 0u; Q.timeup = 0; Q.irq_linha = 0; return v;
+    case 0x4212:
+        v = 0;
+        if (linha >= Q_VBLANK) v |= 0x80u;
+        if (h >= Q_HBLANK || h < 16u) v |= 0x40u;
+        if ((Q.nmitimen & 1u) && linha >= Q_VBLANK && linha < Q_VBLANK + 3u) v |= 0x01u;
+        return v;
+    case 0x4213: return 0xFFu;
+    case 0x4214: return (uint8_t)Q.rddiv;
+    case 0x4215: return (uint8_t)(Q.rddiv >> 8);
+    case 0x4216: return (uint8_t)Q.rdmpy;
+    case 0x4217: return (uint8_t)(Q.rdmpy >> 8);
+    default:
+        if (off >= 0x4218u && off <= 0x421Fu) return Q.joy[off - 0x4218u];
+        return m->open_bus;
+    }
+}
+
+static void q_escreve_io(uint16_t off, uint8_t v);
+
+static uint8_t q_le(JSV10_2Machine *m, uint32_t a) {
+    uint8_t banco = (uint8_t)(a >> 16), v;
+    uint16_t off = (uint16_t)a;
+    if ((banco & 0xFEu) == 0x7Eu) v = m->wram[((uint32_t)(banco & 1u) << 16) | off];
+    else if (off >= 0x8000u) v = m->rom[((uint32_t)(banco & 0x1Fu) << 15) | (off & 0x7FFFu)];
+    else if (q_sistema(banco)) {
+        if (off <= 0x1FFFu) v = m->wram[off];
+        else if (off >= 0x2100u && off <= 0x21FFu) v = q_le_b(0, (uint8_t)(off - 0x2100u));
+        else if (off == 0x4016u || off == 0x4017u) v = 0;   /* o jogo usa a leitura automatica */
+        else if (off >= 0x4200u && off <= 0x421Fu) v = q_le_io(off);
+        else if (off >= 0x4300u && off <= 0x437Fu) v = quadro_dma_le(&Q.dma, off);
+        else v = m->open_bus;
+    } else v = m->open_bus;
+    m->open_bus = v;
+    return v;
+}
+
+static void q_escreve(JSV10_2Machine *m, uint32_t a, uint8_t v) {
+    uint8_t banco = (uint8_t)(a >> 16);
+    uint16_t off = (uint16_t)a;
+    m->open_bus = v;
+    if ((banco & 0xFEu) == 0x7Eu) { m->wram[((uint32_t)(banco & 1u) << 16) | off] = v; return; }
+    if (!q_sistema(banco) || off >= 0x8000u) return;            /* ROM: o jogo nao escreve */
+    if (off <= 0x1FFFu) { m->wram[off] = v; return; }
+    if (off >= 0x2100u && off <= 0x21FFu) { q_escreve_b(0, (uint8_t)(off - 0x2100u), v); return; }
+    if (off >= 0x4200u && off <= 0x421Fu) { q_escreve_io(off, v); return; }
+    if (off >= 0x4300u && off <= 0x437Fu) { quadro_dma_escreve(&Q.dma, off, v); return; }
+}
+
+/* Barramento B ($2100-$21FF): PPU, portas do som, porta da WRAM. */
+static uint8_t q_le_b(void *ctx, uint8_t r) {
+    JSV10_2Machine *m = Q.m;
+    uint8_t v = m->open_bus;
+    (void)ctx;
+    if (r <= 0x3Fu) {
+        JSV10_2PpuAccess a;
+        q_acesso_ppu(&a);
+        if (js_v10_2_ppu_read(&m->ppu, (uint16_t)(0x2100u + r), &a, &v) != JSV10_2_PPU_OK) v = m->open_bus;
+    } else if (r <= 0x7Fu) {
+        q_som_em_dia();
+        if (js_v10_2_apu_cpu_read(&m->apu, (uint8_t)(r & 3u), &v) != JSV10_2_APU_OK) v = 0;
+    } else if (r == 0x80u) {
+        v = m->wram[m->wram_position & 0x1FFFFu];
+        m->wram_position = (m->wram_position + 1u) & 0x1FFFFu;
+    }
+    return v;
+}
+
+static void q_escreve_b(void *ctx, uint8_t r, uint8_t v) {
+    JSV10_2Machine *m = Q.m;
+    (void)ctx;
+    if (r <= 0x3Fu) {
+        JSV10_2PpuAccess a;
+        q_acesso_ppu(&a);
+        js_v10_2_ppu_write(&m->ppu, (uint16_t)(0x2100u + r), v, &a);
+    } else if (r <= 0x7Fu) {
+        q_som_em_dia();
+        js_v10_2_apu_cpu_write(&m->apu, (uint8_t)(r & 3u), v);
+    } else if (r == 0x80u) {
+        m->wram[m->wram_position & 0x1FFFFu] = v;
+        m->wram_position = (m->wram_position + 1u) & 0x1FFFFu;
+    } else if (r == 0x81u) m->wram_position = (m->wram_position & 0x1FF00u) | v;
+    else if (r == 0x82u) m->wram_position = (m->wram_position & 0x100FFu) | ((uint32_t)v << 8);
+    else if (r == 0x83u) m->wram_position = (m->wram_position & 0x0FFFFu) | ((uint32_t)(v & 1u) << 16);
+}
+
+static uint8_t q_le_a(void *ctx, uint32_t a) { (void)ctx; return q_le(Q.m, a & 0xFFFFFFu); }
+static void q_escreve_a(void *ctx, uint32_t a, uint8_t v) { (void)ctx; q_escreve(Q.m, a & 0xFFFFFFu, v); }
+static const QuadroBarramento g_qbarra = {0, q_le_a, q_escreve_a, q_le_b, q_escreve_b};
+
+static void q_escreve_io(uint16_t off, uint8_t v) {
+    switch (off) {
+    case 0x4200:
+        /* NMI ligada durante o VBlank com o pedido ainda de pe dispara na hora */
+        if ((v & 0x80u) && !(Q.nmitimen & 0x80u) && Q.rdnmi) Q.nmi_pendente = 1;
+        Q.nmitimen = v;
+        if (!(v & 0x30u)) { Q.timeup = 0; Q.irq_linha = 0; }
+        break;
+    case 0x4202: Q.mpya = v; break;
+    case 0x4203: Q.mpyb = v; Q.rdmpy = (uint16_t)(Q.mpya * v); Q.rddiv = v; break;
+    case 0x4204: Q.dividendo = (uint16_t)((Q.dividendo & 0xFF00u) | v); break;
+    case 0x4205: Q.dividendo = (uint16_t)((Q.dividendo & 0x00FFu) | ((uint16_t)v << 8)); break;
+    case 0x4206:
+        Q.divb = v;
+        if (v) { Q.rddiv = (uint16_t)(Q.dividendo / v); Q.rdmpy = (uint16_t)(Q.dividendo % v); }
+        else { Q.rddiv = 0xFFFFu; Q.rdmpy = Q.dividendo; }
+        break;
+    case 0x4207: Q.htime = (uint16_t)((Q.htime & 0x100u) | v); break;
+    case 0x4208: Q.htime = (uint16_t)((Q.htime & 0x0FFu) | ((uint16_t)(v & 1u) << 8)); break;
+    case 0x4209: Q.vtime = (uint16_t)((Q.vtime & 0x100u) | v); break;
+    case 0x420A: Q.vtime = (uint16_t)((Q.vtime & 0x0FFu) | ((uint16_t)(v & 1u) << 8)); break;
+    case 0x420B: Q.vclock += quadro_dma_geral(&Q.dma, v, &g_qbarra); break;
+    case 0x420C: Q.hdmaen = v; break;
+    case 0x420D: Q.m->memsel = (uint8_t)(v & 1u); break;
+    default: break;
+    }
+}
+
+/* JSBus dos corpos da base: tudo direto, sem tempo por acesso. */
+static uint8_t q_bus_le(void *opaque, uint32_t a, int *ok) { *ok = 1; return q_le((JSV10_2Machine *)opaque, a & 0xFFFFFFu); }
+static void q_bus_escreve(void *opaque, uint32_t a, uint8_t v, int *ok) { *ok = 1; q_escreve((JSV10_2Machine *)opaque, a & 0xFFFFFFu, v); }
+
+/* ---------------------------------------------------------------- interrupcoes --- */
+static void q_empilha(JSV10_2Machine *m, uint8_t v) {
+    q_escreve(m, m->cpu.s, v);
+    m->cpu.s = (uint16_t)(m->cpu.s - 1u);
+    if (m->cpu.e) m->cpu.s = (uint16_t)(0x0100u | (m->cpu.s & 0xFFu));
+}
+
+static int q_interrupcao(JSV10_2Machine *m, int nmi) {
+    uint16_t vetor;
+    if (m->cpu.e) {
+        q_empilha(m, (uint8_t)(m->cpu.pc >> 8)); q_empilha(m, (uint8_t)m->cpu.pc);
+        q_empilha(m, (uint8_t)(m->cpu.p | 0x20u));
+        vetor = nmi ? 0xFFFAu : 0xFFFEu;
+    } else {
+        q_empilha(m, m->cpu.pbr);
+        q_empilha(m, (uint8_t)(m->cpu.pc >> 8)); q_empilha(m, (uint8_t)m->cpu.pc);
+        q_empilha(m, m->cpu.p);
+        vetor = nmi ? 0xFFEAu : 0xFFEEu;
+    }
+    m->cpu.p = (uint8_t)((m->cpu.p | JS_P_I) & (uint8_t)~JS_P_D);
+    m->cpu.pbr = 0u;
+    m->cpu.pc = (uint16_t)(q_le(m, vetor) | ((uint16_t)q_le(m, (uint16_t)(vetor + 1u)) << 8));
+    js_cpu_normalize(&m->cpu);
+    Q.vclock += 8u * 7u;   /* 7-8 ciclos da entrada */
+    if (nmi) Q.info.nmis++; else Q.info.irqs++;
+    return js_v10_2_timing_plan(js_cpu_context_key(&m->cpu)) != 0;
+}
+
+/* -------------------------------------------------------------------- eventos --- */
+static uint32_t q_proximo_evento(void) {
+    uint32_t e = Q_QUADRO;
+    if (Q.prox_linha <= Q_VISIVEIS) e = Q.prox_linha * (uint32_t)Q_LINHA + Q_PONTO_DESENHO;
+    if (!Q.vblank_feito && Q_VBLANK * (uint32_t)Q_LINHA < e) e = Q_VBLANK * (uint32_t)Q_LINHA;
+    if ((Q.nmitimen & 0x20u) && !Q.irq_feita && Q.vtime < Q_LINHAS) {
+        uint32_t t = Q.vtime * (uint32_t)Q_LINHA + ((Q.nmitimen & 0x10u) ? (uint32_t)Q.htime * 4u : 0u);
+        if (t >= Q.vclock && t < e) e = t;
+    }
+    return e;
+}
+
+/* Processa os eventos ate vclock. Devolve 1 quando o VBlank comecou (quadro pronto). */
+static int q_eventos(void) {
+    JSV10_2Machine *m = Q.m;
+    int pronto = 0;
+    /* IRQ por V (e H, se ligada) */
+    if ((Q.nmitimen & 0x20u) && !Q.irq_feita && Q.vtime < Q_LINHAS) {
+        uint32_t t = Q.vtime * (uint32_t)Q_LINHA + ((Q.nmitimen & 0x10u) ? (uint32_t)Q.htime * 4u : 0u);
+        if (Q.vclock >= t) { Q.irq_feita = 1; Q.timeup = 1; Q.irq_linha = 1; }
+    }
+    /* linhas visiveis: HDMA da linha e desenho */
+    while (Q.prox_linha <= Q_VISIVEIS && Q.vclock >= Q.prox_linha * (uint32_t)Q_LINHA + Q_PONTO_DESENHO) {
+        Q.vclock += quadro_hdma_linha(&Q.dma, Q.hdmaen, &g_qbarra);
+        if (Q.desenhar) js_v10_2_ppu_render_scanline(&m->ppu, Q.prox_linha, Q.prox_linha - 1u);
+        Q.prox_linha++;
+        Q.info.linhas++;
+    }
+    /* VBlank: quadro pronto, NMI, controles */
+    if (!Q.vblank_feito && Q.vclock >= Q_VBLANK * (uint32_t)Q_LINHA) {
+        unsigned i;
+        Q.vblank_feito = 1;
+        if (Q.desenhar) memcpy(m->published_framebuffer, m->ppu.framebuffer, sizeof(m->published_framebuffer));
+        m->frame_ready = 1u;
+        m->frame_sequence++;
+        Q.rdnmi = 1;
+        if (Q.nmitimen & 0x80u) Q.nmi_pendente = 1;
+        if (Q.nmitimen & 1u) {
+            for (i = 0; i < 2u; i++) {
+                uint16_t w = m->scheduler.controller_state[i];
+                Q.joy[2u * i] = (uint8_t)w;          /* $4218/$421A: A X L R */
+                Q.joy[2u * i + 1u] = (uint8_t)(w >> 8); /* $4219/$421B: B Y Sl St cima baixo esq dir */
+            }
+        }
+        q_som_em_dia();   /* o som anda pelo menos uma vez por quadro, mesmo sem acesso as portas */
+        pronto = 1;
+    }
+    /* fim do quadro */
+    if (Q.vclock >= Q_QUADRO) {
+        Q.vclock -= Q_QUADRO;
+        Q.base += Q_QUADRO;
+        Q.prox_linha = 1;
+        Q.vblank_feito = 0;
+        Q.irq_feita = 0;
+        Q.rdnmi = 0;
+        m->scheduler.field_odd ^= 1u;
+        quadro_hdma_inicia_quadro(&Q.dma, Q.hdmaen, &g_qbarra);
+    }
+    return pronto;
+}
+
+/* ---------------------------------------------------------------------- API --- */
+int js_quadro_liga(JSV10_2Machine *m) {
+    if (!m) return 0;
+    memset(&Q, 0, sizeof(Q));
+    Q.m = m;
+    quadro_dma_inicia(&Q.dma);
+    Q.prox_linha = 1;
+    Q.base = m->scheduler.master_clock;
+    Q.desenhar = 1;
+    quadro_hdma_inicia_quadro(&Q.dma, Q.hdmaen, &g_qbarra);
+    return 1;
+}
+
+/* Laco de espera do quadro (80:BD06: LDA $0355 / CMP #2 / BEQ / JSR $F9F6 / BRA): se o
+ * NMI ainda nao liberou e a fila de comandos de som esta vazia ($1A5C == $1A5E), nada
+ * muda ate o proximo evento: pula para ele. */
+static int q_espera(JSV10_2Machine *m) {
+    return m->cpu.pbr == 0x80u && m->cpu.pc == 0xBD06u && m->wram[0x0355] != 2u &&
+           m->wram[0x1A5C] == m->wram[0x1A5E] && m->wram[0x1A5D] == m->wram[0x1A5F];
+}
+
+int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
+    JSBus bus;
+    JSStop v05;
+    if (!m || Q.m != m) return 0;
+    js_v10_2_stop_clear(s);
+    Q.desenhar = (uint8_t)(desenhar != 0);
+    m->ppu.ps2_sem_desenho = (uint8_t)!Q.desenhar;
+    memset(&Q.info, 0, sizeof(Q.info));
+    bus.opaque = m; bus.read8 = q_bus_le; bus.write8 = q_bus_escreve;
+    m->frame_ready = 0;
+    for (;;) {
+        uint32_t evento = q_proximo_evento();
+        while (Q.vclock < evento) {
+            const QPlano *c;
+            JSExecResult r;
+            JSCPU *cpu = &m->cpu;
+            if (Q.nmi_pendente) {
+                Q.nmi_pendente = 0;
+                if (!q_interrupcao(m, 1)) goto parou;
+                continue;
+            }
+            if (Q.irq_linha && !(cpu->p & JS_P_I)) {
+                if (!q_interrupcao(m, 0)) goto parou;
+                Q.irq_linha = 0;   /* o tratador le $4211; no console a linha cai ali */
+                continue;
+            }
+            if (q_espera(m)) { Q.vclock = evento; Q.info.saltos_espera++; break; }
+            c = q_plano(js_cpu_context_key(cpu));
+            if (!c) goto parou;
+            if (cpu->e > 1u || (cpu->e && ((cpu->p & (JS_P_M | JS_P_X)) != (JS_P_M | JS_P_X)))) goto parou;
+            js_stop_clear(&v05);
+            r = js_v10_2_compact_execute(cpu, &bus, &v05, c->modelo, c->par);
+            if (r != JS_EXEC_OK) {
+                if (s) { s->v05 = v05; s->reason = JSV10_2_STOP_V05; s->source_key = v05.source_key; s->observed_key = v05.observed_key; s->address = v05.address; s->value = v05.value; }
+                return 0;
+            }
+            Q.vclock += c->ciclos[m->memsel ? 1 : 0];
+            Q.info.instrucoes++;
+        }
+        if (q_eventos()) return 1;
+    }
+parou:
+    if (s) {
+        s->reason = JSV10_2_STOP_UNKNOWN_CONTEXT;
+        s->address = ((uint32_t)m->cpu.pbr << 16) | m->cpu.pc;
+        s->source_key = js_cpu_context_key(&m->cpu);
+        s->scanline = (uint16_t)(Q.vclock / Q_LINHA);
+    }
+    return 0;
+}

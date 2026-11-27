@@ -18,8 +18,10 @@ DESTINO="$AQUI/../ELF OU ISO TESTE/APPS/RNRR"
 mkdir -p "$SAI/o" "$SAI/irx" "$DESTINO"
 
 PS2INC=(-I"$PS2SDK/ee/include" -I"$PS2SDK/common/include" -I"$PS2SDK/ports/include" -I"$GSKIT/include")
+# O port usa o modo quadro (nucleo/quadro.c); EXATO=1 volta ao nucleo ciclo a ciclo.
+[ "${EXATO:-0}" = 1 ] || OPT="$OPT -DRNRR_QUADRO"
 FL_NUCLEO=(-D_EE -G0 $OPT -DSC_SMP_AOT=1 "${PS2INC[@]}" "${INC[@]}")
-FL_PS2=(-D_EE -G0 -O2 -fno-strict-aliasing -fwrapv -Wall -Wextra -Wno-unknown-pragmas
+FL_PS2=(-D_EE -G0 -O2 $([ "${EXATO:-0}" = 1 ] || echo -DRNRR_QUADRO) -fno-strict-aliasing -fwrapv -Wall -Wextra -Wno-unknown-pragmas
         -DRNRR_VERSAO="\"$VERSAO\"" "${PS2INC[@]}" "${INC[@]}" -I"$AQUI/ps2" -I"$AQUI/ps2/compat"
         -I"$AQUI/ps2/audsrv/include")
 

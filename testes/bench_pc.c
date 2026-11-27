@@ -19,6 +19,9 @@
 #include <stdint.h>
 #include <time.h>
 #include "v10_2_machine.h"
+#ifdef RNRR_QUADRO
+#include "quadro.h"
+#endif
 #ifdef RNRR_CALLGRIND
 #include <valgrind/callgrind.h>   /* valgrind --tool=callgrind --instr-atstart=no */
 #endif
@@ -200,6 +203,10 @@ int main(int argc, char **argv) {
         return 1;
     }
     printf("tamanho da maquina: %u bytes\n", (unsigned)sizeof(m));
+#ifdef RNRR_QUADRO
+    js_quadro_liga(&m);
+    printf("modo quadro\n");
+#endif
 
 #if defined(_EE) && defined(RNRR_CONTADORES)
     if (medir_desde == 0) contadores_liga();
@@ -222,7 +229,12 @@ int main(int argc, char **argv) {
         m.ppu.ps2_sem_desenho = (uint8_t)(q & 1u);   /* v3: so os quadros pares sao desenhados */
 #endif
         js_v10_2_stop_clear(&stop);
+#ifdef RNRR_QUADRO
+        /* modo quadro (nucleo/quadro.c): um quadro por chamada */
+        JSExecResult r = js_quadro_roda(&m, !(m.ppu.ps2_sem_desenho), &stop) ? JS_EXEC_OK : JS_EXEC_STOP;
+#else
         JSExecResult r = js_v10_2_step(&m, &stop);
+#endif
         passos++;
         if (r != JS_EXEC_OK) {
             printf("PAROU no quadro %u: resultado %d motivo %d endereco %06X linha %u\n",

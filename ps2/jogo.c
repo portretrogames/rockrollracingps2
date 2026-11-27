@@ -5,6 +5,9 @@
 
 #include "v10_2_apu.h"
 #include "v10_2_machine.h"
+#ifdef RNRR_QUADRO
+#include "quadro.h"   /* v3e: modo quadro (padrao do port; o bench escolhe) */
+#endif
 
 /* A maquina tem ~511 KB: fica no bss, nunca na pilha nem em malloc. */
 static JSV10_2Machine g_m;
@@ -60,6 +63,9 @@ bool rnrr_jogo_inicia(const uint8_t *rom) {
   g_som = NULL, g_som_max = 0, g_som_n = 0, g_som_perdidas = 0;
   js_v10_2_apu_set_sink(som, NULL);
   if (!js_v10_2_power_on(&g_m, rom, JSV10_2_ROM_SIZE, NULL)) return false;
+#ifdef RNRR_QUADRO
+  if (!js_quadro_liga(&g_m)) return false;
+#endif
   g_ligado = true;
   return true;
 }
@@ -99,6 +105,13 @@ bool rnrr_jogo_quadro(uint16_t p1, uint16_t p2, uint32_t *pixels, unsigned pitch
   js_v10_2_set_controller_state(&g_m, 1, para_snes(p2));
 
   JSV10_2Stop stop;
+#ifdef RNRR_QUADRO
+  if (!js_quadro_roda(&g_m, pixels != NULL, &stop)) {
+    if (erro) *erro = "o jogo parou (contexto que a base nao provou)";
+    desliga();
+    return false;
+  }
+#endif
   for (uint32_t passos = 0; !js_v10_2_frame_ready(&g_m); ++passos) {
     if (passos >= PASSOS_POR_QUADRO_MAX) {
       if (erro) *erro = "o nucleo nao terminou o quadro";

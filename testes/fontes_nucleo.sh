@@ -44,7 +44,7 @@ if [ "${BASE:-0}" != 1 ]; then
       || { echo "ERRO ao gerar $ENC"; exit 1; }
   fi
   INC+=(-I"$AQUI/build/gerado")
-  FONTES_NUCLEO+=("$RT/perfil.c" "$IDX")
+  FONTES_NUCLEO+=("$RT/perfil.c" "$IDX" "$RT/quadro.c" "$RT/quadro_dma.c")
 fi
 if [ "${BASE:-0}" = 1 ] && [[ "${OPT:-}" == *RNRR_PERFIL* ]]; then
   echo "BASE=1 nao tem o perfil (RNRR_PERFIL so existe no nucleo/)"; exit 1; fi
