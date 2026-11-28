@@ -208,3 +208,10 @@ Revisão do v3q (Antigravity + Codex), sem defeito de execução:
 - **Corrigidos:** as marcas da instrução atual viraram globais de verdade declaradas no `sc_static_apu.h` (`sc_pc_atual`, `sc_programa_iniciado`, `sc_rastreio_instrucao`; o rastreio usa as mesmas por referência) e a constante `SC_PROGRAMA_INICIO`, no lugar de ponteiros crus sem cabeçalho; `PERFIL_DSP_AMOSTRA` no lugar do nome que dizia "vozes"; o bench confere na compilação um nome por parte do perfil; `g_cd` declarado uma vez.
 - **Esclarecido:** os CRCs desta lista são com os caminhos rápidos ligados (o padrão do port: SPC700 rápido, DSP por amostra), 2400 e 7200 quadros; o `RNRR_CONFERIR` desliga esses caminhos e serve para o resto.
 - **Descartado por ora:** `noinline` no `meio_da_amostra` (os 15,11 ms medidos já são com ele em linha; sem medida que mostre problema).
+
+## DSP em lote por voz (v3r, 27/11/2026)
+
+| Arquivo | Mudança | Resultado (console, A/B) |
+|---|---|---|
+| `dsp/dsp_rapido.c/.h`, `sc_static_apu.cpp` | O estado global de cada amostra (latches, KON/KOFF, contador do envelope, ruído, DIR) virou `DsprGlobal`, avançado por uma função só (`avanca_global`), e a voz recebe esse estado, a saída da voz anterior (PMON) e onde somar a mistura e o eco. `dspr_amostras(n)`: com a escrita do eco desligada (FLG bit 5; o jogo nunca liga, conferido em 7.200 quadros) a ARAM e os registradores não mudam no lote, então o estado global de cada amostra é calculado antes e cada voz roda todas as amostras seguidas (voz 0, depois 1..7; a voz 1 usa a voz 0 da amostra anterior), com a mistura e o eco somados na ordem de antes e o eco rodando no fim, amostra por amostra. Com a escrita do eco ligada, ou `-DRNRR_DSP_SEM_LOTE`, amostra por amostra como antes. | 15,11 para 14,89 ms; DSP de 4,36 para 3,95 ms. PCM idêntico (CRC do som igual em 2400 e 7200). |
+| — | Testado e desfeito: cópias locais dos registradores da voz, de ENVX/OUTX/ENDX e do estado da voz durante o lote (14,89 para 15,00 ms). | |

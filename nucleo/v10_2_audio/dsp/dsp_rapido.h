@@ -23,13 +23,27 @@ typedef struct DsprVoz {
     uint8_t ativa;
 } DsprVoz;
 
+/* v3r: o estado global de uma amostra (o que as vozes leem e o meio da amostra avanca).
+ * Nao depende das vozes: no lote por voz ele e calculado antes para cada amostra. */
+typedef struct DsprGlobal {
+    uint16_t contador;              /* contador global do envelope */
+    uint16_t ruido;                 /* LFSR do ruido */
+    uint8_t dir;                    /* DIR (latch) */
+    uint8_t nao;                    /* NON (latch) */
+    uint8_t eon;                    /* EON (latch) */
+    uint8_t pmon;                   /* PMON (latch; bit 0 sempre 0) */
+    uint8_t key_on;
+    uint8_t novo_key_on;
+    uint8_t key_off;
+    uint8_t cada_duas;              /* "every_other_sample" */
+} DsprGlobal;
+
 typedef struct DspRapido {
     uint8_t *aram;                  /* 64 KB da ARAM do SPC700 */
     uint8_t regs[128];
     DsprVoz voz[DSPR_VOZES];
 
-    uint16_t contador;              /* contador global do envelope */
-    uint16_t ruido;                 /* LFSR do ruido */
+    DsprGlobal g;
     int32_t saida_voz;              /* saida da ultima voz calculada (para PMON) */
     int32_t mix[2];                 /* soma das vozes (L,R) */
     int32_t eco_saida[2];           /* soma das vozes com EON + realimentacao */
@@ -38,14 +52,6 @@ typedef struct DspRapido {
     uint16_t eco_tamanho;
     uint8_t eco_hist_pos;
     uint8_t esa_latch;
-    uint8_t dir_latch;
-    uint8_t ruido_latch;            /* NON */
-    uint8_t eon_latch;              /* EON */
-    uint8_t pmon_latch;             /* PMON (bit 0 sempre 0) */
-    uint8_t key_on;
-    uint8_t novo_key_on;
-    uint8_t key_off;
-    uint8_t cada_duas;              /* "every_other_sample" */
 
     size_t fifo_le;
     size_t fifo_escreve;
@@ -57,6 +63,7 @@ void dspr_liga(DspRapido *d, uint8_t *aram);              /* power-on */
 void dspr_escreve(DspRapido *d, uint8_t reg, uint8_t v);  /* SPC700 escreve $F3 (reg 0-127) */
 uint8_t dspr_le(const DspRapido *d, uint8_t reg);         /* SPC700 le $F3 (reg 0-127) */
 void dspr_amostra(DspRapido *d);                          /* uma amostra (= 32 ciclos do DSP) */
+void dspr_amostras(DspRapido *d, unsigned n);             /* v3r: n amostras (lote por voz quando da) */
 size_t dspr_pcm_disponivel(const DspRapido *d);
 size_t dspr_pcm_le(DspRapido *d, int16_t *estereo, size_t max_quadros); /* L,R intercalados */
 

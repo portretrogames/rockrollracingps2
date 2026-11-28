@@ -17,7 +17,7 @@
 #include "gaussian_table_v10_32.inc"
 #include "perfil.h"
 #ifdef RNRR_CONTA_DSP
-unsigned long g_cd[8];   /* contadores do diagnostico (dspr_conta_imprime) */
+unsigned long g_cd[12];   /* contadores do diagnostico (dspr_conta_imprime) */
 #endif
 
 static int16_t clamp16(int32_t x) {
@@ -34,11 +34,11 @@ static const uint16_t o_[32] = {
     1u,0u,1040u,536u,0u,1040u,536u,0u,1040u,536u,0u,1040u,536u,0u,1040u,536u,
     0u,1040u,536u,0u,1040u,536u,0u,1040u,536u,0u,1040u,536u,0u,1040u,0u,0u
 };
-static int confere_contador(const DspRapido *d, unsigned taxa) {
+static int confere_contador(uint16_t contador, unsigned taxa) {
     unsigned x, k;
     taxa &= 31u;
     if (!taxa) return 0;
-    x = (unsigned)d->contador + o_[taxa];
+    x = (unsigned)contador + o_[taxa];
     k = k_[taxa];
     if (x & ((1u << k) - 1u)) return 0;
     x >>= k;
@@ -90,7 +90,7 @@ static void decodifica_brr(DsprVoz *v, uint8_t header, uint8_t data, uint8_t nex
 }
 
 /* envelope: adsr1 = registrador $x5; r = registradores da voz ($x0..$xF) */
-static void processa_envelope(const DspRapido *d, DsprVoz *v, const uint8_t *r, uint8_t adsr1) {
+static void processa_envelope(uint16_t contador, DsprVoz *v, const uint8_t *r, uint8_t adsr1) {
     int32_t env = v->envelope;
     unsigned rate = 0u;
     uint8_t sustain;
@@ -134,32 +134,35 @@ static void processa_envelope(const DspRapido *d, DsprVoz *v, const uint8_t *r, 
         env = env < 0 ? 0 : 0x7ff;
         if (v->modo == 1u) v->modo = 2u;
     }
-    if (confere_contador(d, rate)) v->envelope = env;
+    if (confere_contador(contador, rate)) v->envelope = env;
 }
 
 /* uma voz inteira, uma amostra (fases step1..step9 da referencia) */
-/* v3q: em linha no laco do dspr_amostra (um so lugar chama) */
-static inline __attribute__((always_inline)) void calcula_voz(DspRapido *d, unsigned i) {
+/* Uma voz numa amostra. c = estado global que a voz ve nesta amostra; pmon_in = saida da voz
+ * anterior (PMON); a saida vai para *saida e a voz soma em mix[0..1] e eco[0..1].
+ * v3r: em linha num lugar so (dspr_amostras); calcula_voz_fora e a copia do caminho amostra a amostra. */
+static inline __attribute__((always_inline)) void calcula_voz(DspRapido *d, unsigned i, const DsprGlobal *c,
+                                                              int32_t pmon_in, int32_t *saida, int32_t *mix, int32_t *eco) {
     DsprVoz *v = &d->voz[i];
     const uint8_t *aram = d->aram;
     uint8_t *r = d->regs + (i << 4u);
     uint8_t bit = (uint8_t)(1u << i);
     uint8_t header, data = 0u, data_lido = 0u, adsr1, looped = 0u;
     uint16_t a, prox_end, pitch;
-    int32_t out, x;
+    int32_t out, x, sv;
 
     /* endereco no diretorio: entrada 0 = inicio, entrada 1 (+2) = loop. O endereco seguinte
      * e o byte de dados so sao lidos onde sao usados (key-on, fim de bloco com loop, BRR):
      * a ARAM nao muda dentro desta funcao, entao o resultado e o mesmo, com menos acessos. */
-    a = (uint16_t)(((uint16_t)d->dir_latch << 8u) + (uint16_t)r[4] * 4u);
+    a = (uint16_t)(((uint16_t)c->dir << 8u) + (uint16_t)r[4] * 4u);
     if (v->key_on_atraso == 0u) a = (uint16_t)(a + 2u);
     adsr1 = r[5];
     pitch = (uint16_t)(r[2] | ((r[3] & 0x3fu) << 8u));
     header = aram[v->brr_endereco];
 
     /* PMON: usa a saida da voz anterior (voz 0 nao modula) */
-    if ((d->pmon_latch & bit) && i != 0u)
-        pitch = (uint16_t)(((int32_t)pitch + (((d->saida_voz >> 5) * (int32_t)pitch) >> 10)) & 0x7fff);
+    if ((c->pmon & bit) && i != 0u)
+        pitch = (uint16_t)(((int32_t)pitch + (((pmon_in >> 5) * (int32_t)pitch) >> 10)) & 0x7fff);
     if (v->key_on_atraso) {
         if (v->key_on_atraso == 5u) {
             /* o byte de dados e o do endereco antigo (lido antes da troca, como a referencia) */
@@ -184,22 +187,23 @@ static inline __attribute__((always_inline)) void calcula_voz(DspRapido *d, unsi
     /* v3m: com envelope 0 a saida e 0 qualquer que seja a interpolacao (sem efeito colateral) */
     if (v->envelope) {
         out = gaussiana4(v->buffer, v->buffer_pos, v->pos_interp);
-        if (d->ruido_latch & bit) out = (int16_t)(d->ruido * 2u);
-        d->saida_voz = (out * v->envelope) >> 11;
-        d->saida_voz &= ~1;
-    } else d->saida_voz = 0;
+        if (c->nao & bit) out = (int16_t)(c->ruido * 2u);
+        sv = (out * v->envelope) >> 11;
+        sv &= ~1;
+    } else sv = 0;
+    *saida = sv;
     r[8] = (uint8_t)(v->envelope >> 4u);               /* ENVX */
-    r[9] = (uint8_t)((uint32_t)d->saida_voz >> 8u);    /* OUTX */
+    r[9] = (uint8_t)((uint32_t)sv >> 8u);              /* OUTX */
     /* FLG bit 7 (reset) ou fim de bloco sem loop: release com envelope 0 */
     if ((d->regs[0x6c] & 0x80u) || (header & 3u) == 1u) {
         v->modo = 0u;
         v->envelope = 0;
     }
-    if (d->cada_duas) {
-        if (d->key_off & bit) v->modo = 0u;
-        if (d->key_on & bit) { v->key_on_atraso = 5u; v->modo = 1u; }
+    if (c->cada_duas) {
+        if (c->key_off & bit) v->modo = 0u;
+        if (c->key_on & bit) { v->key_on_atraso = 5u; v->modo = 1u; }
     }
-    if (!v->key_on_atraso) processa_envelope(d, v, r, adsr1);
+    if (!v->key_on_atraso) processa_envelope(c->contador, v, r, adsr1);
 #ifdef RNRR_CONTA_DSP
     { if (v->envelope || v->modo) g_cd[6]++; }
 #endif
@@ -226,13 +230,13 @@ static inline __attribute__((always_inline)) void calcula_voz(DspRapido *d, unsi
 
     /* saida L e R com o volume da voz; EON soma no eco (saida 0: as somas nao mudam nada,
      * mix e eco_saida ja estao na faixa de 16 bits) */
-    if (d->saida_voz) {
-    x = (d->saida_voz * (int8_t)r[0]) >> 7;
-    d->mix[0] = clamp16(d->mix[0] + x);
-    if (d->eon_latch & bit) d->eco_saida[0] = clamp16(d->eco_saida[0] + x);
-    x = (d->saida_voz * (int8_t)r[1]) >> 7;
-    d->mix[1] = clamp16(d->mix[1] + x);
-    if (d->eon_latch & bit) d->eco_saida[1] = clamp16(d->eco_saida[1] + x);
+    if (sv) {
+    x = (sv * (int8_t)r[0]) >> 7;
+    mix[0] = clamp16(mix[0] + x);
+    if (c->eon & bit) eco[0] = clamp16(eco[0] + x);
+    x = (sv * (int8_t)r[1]) >> 7;
+    mix[1] = clamp16(mix[1] + x);
+    if (c->eon & bit) eco[1] = clamp16(eco[1] + x);
     }
 
     /* ENDX */
@@ -291,7 +295,7 @@ static void eco_e_mistura(DspRapido *d) {
 
     /* mistura: volume principal e de eco; EFB realimenta o eco */
 #ifdef RNRR_CONTA_DSP
-    { g_cd[2]++; if (!r[0x2c] && !r[0x3c] && !r[0x0d]) g_cd[3]++; }
+    { g_cd[2]++; if (!r[0x2c] && !r[0x3c] && !r[0x0d]) g_cd[3]++; if (!(flg & 0x20u)) { g_cd[7]++; g_cd[8] = r[0x6d]; g_cd[9] = r[0x7d] & 15u; } }
 #endif
     mv = (int8_t)r[0x0c]; ev = (int8_t)r[0x2c]; efb = (int8_t)r[0x0d];
     l = clamp16(((d->mix[0] * mv) >> 7) + ((in[0] * ev) >> 7));
@@ -321,64 +325,131 @@ void dspr_liga(DspRapido *d, uint8_t *aram) {
     if (!d) return;
     memset(d, 0, sizeof(*d));
     d->aram = aram;
-    d->ruido = 0x4000u;
-    d->cada_duas = 1u;
+    d->g.ruido = 0x4000u;
+    d->g.cada_duas = 1u;
     d->regs[0x6c] = 0xe0u;
-    d->novo_key_on = d->regs[0x4c];
-    d->dir_latch = d->regs[0x5d];
+    d->g.novo_key_on = d->regs[0x4c];
+    d->g.dir = d->regs[0x5d];
     d->esa_latch = d->regs[0x6d];
 }
 
 void dspr_escreve(DspRapido *d, uint8_t reg, uint8_t v) {
     reg &= 0x7fu;
     d->regs[reg] = v;
-    if (reg == 0x4cu) d->novo_key_on = v;
+    if (reg == 0x4cu) d->g.novo_key_on = v;
     else if (reg == 0x7cu) d->regs[0x7c] = 0u; /* escrever ENDX zera */
 }
 
 uint8_t dspr_le(const DspRapido *d, uint8_t reg) { return d->regs[reg & 0x7fu]; }
 
-/* o meio da amostra: entre a voz 7 e a voz 0 */
+/* O estado global avancado no meio da amostra (entre a voz 7 e a voz 0): latches, KON/KOFF a
+ * cada duas amostras, contador do envelope e ruido. Depende so dos registradores. */
+static void avanca_global(DsprGlobal *g, const uint8_t *regs) {
+    /* latches lidos a cada amostra (DIR so depois da voz 0, que ainda usa o anterior) */
+    g->pmon = (uint8_t)(regs[0x2d] & 0xfeu);
+    g->nao = regs[0x3d];
+    g->eon = regs[0x4d];
+
+    /* KON/KOFF a cada duas amostras */
+    g->cada_duas ^= 1u;
+    if (g->cada_duas) g->novo_key_on &= (uint8_t)~g->key_on;
+    if (g->cada_duas) {
+        g->key_on = g->novo_key_on;
+        g->key_off = regs[0x5c];
+    }
+
+    /* contador global e ruido, uma vez por amostra */
+    g->contador = g->contador ? (uint16_t)(g->contador - 1u) : 0x77ffu;
+    if (confere_contador(g->contador, regs[0x6c] & 0x1fu)) {
+        uint16_t n = (uint16_t)(((g->ruido << 14u) ^ (g->ruido << 13u)) & 0x4000u);
+        g->ruido = (uint16_t)(n ^ (g->ruido >> 1));
+    }
+}
+
+/* o meio da amostra: eco e mistura (sai a amostra de PCM) e o estado global */
 static void meio_da_amostra(DspRapido *d) {
     {
         PERFIL_INICIO(tec);
         eco_e_mistura(d);
         PERFIL_FIM(PERFIL_DSP_ECO, tec);
     }
+    avanca_global(&d->g, d->regs);
+}
 
-    /* latches lidos a cada amostra (DIR so depois da voz 0, que ainda usa o anterior) */
-    d->pmon_latch = (uint8_t)(d->regs[0x2d] & 0xfeu);
-    d->ruido_latch = d->regs[0x3d];
-    d->eon_latch = d->regs[0x4d];
-
-    /* KON/KOFF a cada duas amostras */
-    d->cada_duas ^= 1u;
-    if (d->cada_duas) d->novo_key_on &= (uint8_t)~d->key_on;
-    if (d->cada_duas) {
-        d->key_on = d->novo_key_on;
-        d->key_off = d->regs[0x5c];
-    }
-
-    /* contador global e ruido, uma vez por amostra */
-    d->contador = d->contador ? (uint16_t)(d->contador - 1u) : 0x77ffu;
-    if (confere_contador(d, d->regs[0x6c] & 0x1fu)) {
-        uint16_t n = (uint16_t)(((d->ruido << 14u) ^ (d->ruido << 13u)) & 0x4000u);
-        d->ruido = (uint16_t)(n ^ (d->ruido >> 1));
-    }
+/* a voz fora de linha, para o caminho amostra a amostra (pouco usado: so com a escrita do eco ligada) */
+static __attribute__((noinline)) void calcula_voz_fora(DspRapido *d, unsigned i) {
+    calcula_voz(d, i, &d->g, d->saida_voz, &d->saida_voz, d->mix, d->eco_saida);
 }
 
 void dspr_amostra(DspRapido *d) {
     unsigned k;
-    PERFIL_INICIO(tam);
-    /* v3q: um so lugar chama a voz (fica em linha, uma copia so do codigo): vozes 1..7, o meio
-     * da amostra (eco e mistura, latches, KON/KOFF, contador e ruido) e a voz 0 no fim, que
-     * termina no fim da amostra como na referencia. A ordem e a de antes. */
+    /* vozes 1..7, o meio da amostra e a voz 0 no fim (termina no fim da amostra, como na referencia) */
     for (k = 1u; k <= DSPR_VOZES; ++k) {
         const unsigned i = k & (DSPR_VOZES - 1u);
         if (!i) meio_da_amostra(d);
-        calcula_voz(d, i);
+        calcula_voz_fora(d, i);
     }
-    d->dir_latch = d->regs[0x5d];
+    d->g.dir = d->regs[0x5d];
+}
+
+/* v3r: lote por voz. Com a escrita do eco desligada (FLG bit 5; o jogo nunca liga) a ARAM nao
+ * muda durante o lote, os registradores tambem nao (o SPC700 esta parado), e o estado global de
+ * cada amostra nao depende das vozes: ele e calculado antes. Cada voz roda todas as amostras
+ * seguidas, na ordem 0, 1, ..., 7; a voz i usa a saida da voz i-1 da mesma amostra (PMON) e a
+ * voz 1 a da voz 0 da amostra anterior. As somas da mistura e do eco de cada amostra ficam na
+ * ordem de antes (voz 0 da amostra anterior, depois 1..7), e o eco e a mistura rodam no fim,
+ * amostra por amostra. Resultado igual ao caminho amostra a amostra. */
+enum { DSPR_LOTE = 64 };
+
+static void dspr_lote(DspRapido *d, unsigned m) {
+    DsprGlobal pre[DSPR_LOTE], pos[DSPR_LOTE], g = d->g;
+    int32_t mix[DSPR_LOTE + 1][2], eco[DSPR_LOTE + 1][2], sa[DSPR_LOTE], sb[DSPR_LOTE];
+    int32_t *ant = sa, *cur = sb, *t, saida0_ultima;
+    unsigned s, i;
+    for (s = 0; s < m; s++) {
+        pre[s] = g;                     /* vozes 1..7 da amostra s */
+        avanca_global(&g, d->regs);
+        pos[s] = g;                     /* voz 0 da amostra s (DIR ainda o anterior) */
+        g.dir = d->regs[0x5d];
+    }
+    mix[0][0] = d->mix[0]; mix[0][1] = d->mix[1];
+    eco[0][0] = d->eco_saida[0]; eco[0][1] = d->eco_saida[1];
+    for (s = 1; s <= m; s++) mix[s][0] = mix[s][1] = eco[s][0] = eco[s][1] = 0;
+    /* voz 0 (soma na amostra seguinte) e depois 1..7, num laco so: uma copia da voz em linha */
+    for (i = 0; i < DSPR_VOZES; i++) {
+        const DsprGlobal *ctx = i ? pre : pos;
+        const unsigned soma = i ? 0u : 1u;
+        for (s = 0; s < m; s++) {
+            int32_t pin = i == 1u ? (s ? ant[s - 1] : d->saida_voz) : (i ? ant[s] : 0);
+            calcula_voz(d, i, &ctx[s], pin, &cur[s], mix[s + soma], eco[s + soma]);
+        }
+        if (!i) saida0_ultima = cur[m - 1];
+        t = ant; ant = cur; cur = t;
+    }
+    /* eco e mistura e o estado global, amostra por amostra */
+    for (s = 0; s < m; s++) {
+        d->mix[0] = mix[s][0]; d->mix[1] = mix[s][1];
+        d->eco_saida[0] = eco[s][0]; d->eco_saida[1] = eco[s][1];
+        meio_da_amostra(d);
+        d->g.dir = d->regs[0x5d];
+    }
+    d->mix[0] = mix[m][0]; d->mix[1] = mix[m][1];
+    d->eco_saida[0] = eco[m][0]; d->eco_saida[1] = eco[m][1];
+    d->saida_voz = saida0_ultima;
+}
+
+void dspr_amostras(DspRapido *d, unsigned n) {
+    PERFIL_INICIO(tam);
+#ifndef RNRR_DSP_SEM_LOTE
+    if (d->regs[0x6c] & 0x20u) {        /* escrita do eco desligada */
+        while (n >= 2u) {
+            const unsigned m = n < DSPR_LOTE ? n : DSPR_LOTE;
+            dspr_lote(d, m);
+            n -= m;
+        }
+    }
+#endif
+    while (n--) dspr_amostra(d);
     PERFIL_FIM(PERFIL_DSP_AMOSTRA, tam);
 }
 
@@ -399,5 +470,5 @@ size_t dspr_pcm_le(DspRapido *d, int16_t *estereo, size_t max_quadros) {
 
 #ifdef RNRR_CONTA_DSP
 #include <stdio.h>
-void dspr_conta_imprime(void) { printf("DSP: %lu vozes-amostra, %lu com envelope 0; %lu amostras, %lu sem eco audivel; BRR %lu (%lu em vozes mudas); com envelope ou fora do release %lu\n", g_cd[0], g_cd[1], g_cd[2], g_cd[3], g_cd[4], g_cd[5], g_cd[6]); }
+void dspr_conta_imprime(void) { printf("DSP: %lu vozes-amostra, %lu com envelope 0; %lu amostras, %lu sem eco audivel; BRR %lu (%lu em vozes mudas); com envelope ou fora do release %lu; escrita do eco ligada %lu (ESA %02lX EDL %lu)\n", g_cd[0], g_cd[1], g_cd[2], g_cd[3], g_cd[4], g_cd[5], g_cd[6], g_cd[7], g_cd[8], g_cd[9]); }
 #endif

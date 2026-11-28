@@ -229,7 +229,9 @@ static void dsp_em_dia(){
   /* amostras inteiras; o resto (< 32 ciclos) fica para a proxima vez */
   if(g_dsp_pendente>=32u){
     PERFIL_INICIO(perfil_a0);
-    do{dspr_amostra(&g_dspr);g_dsp_pendente-=32u;}while(g_dsp_pendente>=32u);
+    /* v3r: todas de uma vez (lote por voz em dsp_rapido.c, quando da) */
+    const unsigned n_amostras=(unsigned)(g_dsp_pendente/32u);
+    dspr_amostras(&g_dspr,n_amostras);g_dsp_pendente-=32u*n_amostras;
     PERFIL_FIM(PERFIL_SOM_DSP,perfil_a0);
   }
   return;
