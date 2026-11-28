@@ -14,12 +14,24 @@ static struct {
     const GsAlvo *alvo;
     Faixa f[GS_LINHAS];
     unsigned n;
-    uint16_t obj_cor[GS_LINHAS][256];
-    uint8_t obj_z[GS_LINHAS][256];
+    /* v3u: OBJ ja no formato do GS (CT32, Z no alfa). Cada linha so tem pontos dentro de
+     * ox0..ox1 (o que sobra fora e zero); a faixa da linha anterior e limpa antes. */
+    uint32_t obj[GS_LINHAS][256] __attribute__((aligned(16)));
+    uint16_t ox0[GS_LINHAS], ox1[GS_LINHAS];
+    uint32_t pal32[256];          /* cores das paletas de OBJ (128-255) em CT32, sem alfa */
+    uint32_t z_usados;
+    int pal_suja;
     uint8_t brilho[GS_LINHAS];
     uint8_t tem_obj[GS_LINHAS];
     GsInfo info;
 } G;
+
+/* BGR555 -> CT32 do GS (igual ao gs_ps2.c) */
+static uint32_t cor32(uint16_t c, unsigned a) {
+    unsigned r = c & 31u, g = (c >> 5) & 31u, b = (c >> 10) & 31u;
+    r = (r << 3) | (r >> 2); g = (g << 3) | (g >> 2); b = (b << 3) | (b >> 2);
+    return r | (g << 8) | (b << 16) | ((uint32_t)a << 24);
+}
 
 const GsInfo *gs_info(void) { return &G.info; }
 
@@ -99,6 +111,7 @@ static void g_linha(void *ctx, JSV10_2Ppu *p, unsigned raster_y, unsigned y, int
     Faixa k;
     (void)ctx;
     if (y >= GS_LINHAS) return;
+    unsigned ox0, ox1;
     if (!suportada(p)) {
         if (!ja) js_v10_2_ppu_desenha_linha_soft(p, raster_y, y);
         G.alvo->linha_soft(G.alvo->ctx, y, p->framebuffer + y * 512u);
@@ -108,7 +121,7 @@ static void g_linha(void *ctx, JSV10_2Ppu *p, unsigned raster_y, unsigned y, int
         return;
     }
     G.info.linhas_gs++;
-    js_v10_2_ppu_obj_linha(p, y, pals, pris);   /* as flags de sobra, como o desenhador */
+    js_v10_2_ppu_obj_linha_x(p, y, pals, pris, &ox0, &ox1);   /* as flags de sobra, como o desenhador */
     mode = r[0x05] & 7u;
     existem = 0x10u;
     for (l = 0; l < 4u; l++) if (js_v10_2_ppu_bpp(mode, l)) existem |= 1u << l;
@@ -135,14 +148,25 @@ obj:
     G.brilho[y] = (k.inid & 0x80u) ? 15u : (uint8_t)(k.inid & 15u);
     G.tem_obj[y] = 0;
     if ((k.inid & 0x80u) || !(main & 0x10u)) return;
+    if (ox0 > ox1) return;                      /* nenhum OBJ na linha */
     {
-        uint8_t objp[4], tem = 0;
-        for (l = 0; l < 4u; l++) objp[l] = (uint8_t)js_v10_2_ppu_prio_obj(p, mode, l);
-        for (x = 0; x < 256u; x++) {
-            if (pals[x]) { G.obj_cor[y][x] = (uint16_t)(p->cgram[pals[x]] & 0x7fffu); G.obj_z[y][x] = objp[pris[x] & 3u]; tem = 1; }
-            else G.obj_z[y][x] = 0;
+        /* v3u: o mesmo que antes (cor da CGRAM e Z = prioridade do OBJ, Z 0 = sem OBJ), ja
+         * no formato que o GS recebe, so dentro da faixa com OBJ */
+        uint32_t zsh[4], *o = G.obj[y];
+        unsigned vistos = 0;
+        if (G.pal_suja) {
+            for (x = 128u; x < 256u; x++) G.pal32[x] = cor32((uint16_t)(p->cgram[x] & 0x7fffu), 0u);
+            G.pal_suja = 0;
         }
-        G.tem_obj[y] = tem;
+        for (l = 0; l < 4u; l++) zsh[l] = (uint32_t)(js_v10_2_ppu_prio_obj(p, mode, l) & 0xffu) << 24;
+        if (G.ox0[y] <= G.ox1[y]) memset(o + G.ox0[y], 0, (G.ox1[y] - G.ox0[y] + 1u) * 4u);
+        for (x = ox0; x <= ox1; x++) {
+            const unsigned v = pals[x], pr = pris[x] & 3u;
+            if (v && zsh[pr]) { o[x] = G.pal32[v] | zsh[pr]; vistos |= 1u << pr; }
+        }
+        for (l = 0; l < 4u; l++) if (vistos & (1u << l)) G.z_usados |= 1u << ((zsh[l] >> 24) & 31u);
+        G.ox0[y] = (uint16_t)ox0; G.ox1[y] = (uint16_t)ox1;
+        G.tem_obj[y] = 1;
     }
 }
 
@@ -151,12 +175,14 @@ static void g_antes_vram(void *ctx, JSV10_2Ppu *p, uint16_t byte) {
     desenha_pendentes(p);
     if (G.alvo->vram) G.alvo->vram(G.alvo->ctx, byte);
 }
-static void g_antes_cgram(void *ctx, JSV10_2Ppu *p) { (void)ctx; desenha_pendentes(p); }
+static void g_antes_cgram(void *ctx, JSV10_2Ppu *p) { (void)ctx; desenha_pendentes(p); G.pal_suja = 1; }
 static void g_fim(void *ctx, JSV10_2Ppu *p) {
     (void)ctx;
     desenha_pendentes(p);
-    G.alvo->fim(G.alvo->ctx, (const uint16_t (*)[256])G.obj_cor, (const uint8_t (*)[256])G.obj_z, G.tem_obj, G.brilho);
+    G.alvo->fim(G.alvo->ctx, (const uint32_t (*)[256])G.obj, G.tem_obj, G.z_usados, G.brilho);
     memset(G.tem_obj, 0, sizeof(G.tem_obj));   /* linha que nao vier no proximo quadro fica sem OBJ */
+    G.z_usados = 0;
+    G.pal_suja = 1;   /* a cada quadro as cores sao relidas da CGRAM (barato: 128 cores) */
     G.info.quadros++;
 }
 
@@ -165,6 +191,8 @@ static const JSV10_2PpuGanchos g_ganchos = { g_linha, g_antes_vram, g_antes_cgra
 void gs_liga(JSV10_2Ppu *p, const GsAlvo *alvo, int tambem_soft) {
     memset(&G, 0, sizeof(G));
     memset(G.brilho, 15, sizeof(G.brilho));
+    memset(G.ox0, 0xff, sizeof(G.ox0));   /* nenhuma faixa de OBJ escrita (x0 > x1) */
+    G.pal_suja = 1;
     G.alvo = alvo;
     p->ps2_gs_tambem_soft = (uint8_t)(tambem_soft != 0);
     p->ps2_gs_ctx = 0;

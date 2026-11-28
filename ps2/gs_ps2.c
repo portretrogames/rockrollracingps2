@@ -353,8 +353,8 @@ static void p_soft(void *ctx, unsigned y, const uint8_t *l) {
     S.soft[y] = 1;
 }
 
-static void p_fim(void *ctx, const uint16_t (*oc)[256], const uint8_t (*oz)[256], const uint8_t *tem, const uint8_t *br) {
-    unsigned y, x, z, usados = 0, oy0 = GS_LINHAS, oy1 = 0;
+static void p_fim(void *ctx, const uint32_t (*obj)[256], const uint8_t *tem, uint32_t usados, const uint8_t *br) {
+    unsigned y, z, oy0 = GS_LINHAS, oy1 = 0;
     u64x *d;
     (void)ctx;
     if (!S.pronto) return;
@@ -367,17 +367,16 @@ static void p_fim(void *ctx, const uint16_t (*oc)[256], const uint8_t (*oz)[256]
     if (oy0 < GS_LINHAS) {
         unsigned n = oy1 - oy0 + 1u;
         d = imagem(S.obj / 256u, 4, PSM_CT32, 0, oy0, 256, n, 64u * n);
+        /* v3u: as linhas ja vem no formato do GS (desenho_gs.c) */
         for (y = oy0; y <= oy1; y++) {
             uint32_t *o = (uint32_t *)d + (y - oy0) * 256u;
-            if (!tem[y]) { memset(o, 0, 1024); continue; }
-            for (x = 0; x < 256u; x++) {
-                z = oz[y][x];
-                if (z) { o[x] = cor32(oc[y][x], z); usados |= 1u << (z & 31u); } else o[x] = 0;
-            }
+            if (!tem[y]) memset(o, 0, 1024);
+            else memcpy(o, obj[y], 1024);
         }
         ad(R_TEXFLUSH, 0);
     }
-    if (usados) {
+    usados &= ~1u;   /* Z 0 = sem OBJ */
+    if (oy0 < GS_LINHAS && usados) {
         ad(R_TEX0_2, TEX0(S.obj / 256u, 4, PSM_CT32, 8, 8, 0, 0));
         for (z = 1; z < 32u; z++) {
             if (!(usados & (1u << z))) continue;

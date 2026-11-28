@@ -248,3 +248,15 @@ CRCs iguais: modo quadro 2400 som 3EC5F1FE (imagem 3BC0F1DB no PC), 7200 som A34
 
 Revisão do v3t (Antigravity + Codex): Codex sem achado. Descartado (Gemini, BAIXA): "`last_master_clock` avança mesmo quando a sincronização falha"; o `js_v10_2_apu_sync` original também avança, então é o comportamento de antes.
 Port na corrida (A/B com a v3s, demonstração, linhas 36-62): lógica dos picos 19,6/19,2/19,1/20,2 para 18,3/18,0/17,9/18,9 ms; nos trechos mais leves (linhas 56-61) 10,4 para 11,2 ms, provável efeito da disposição do código (a v3t não mexe nesse caminho).
+
+## OBJ do desenho pelo GS direto no formato do GS (v3u, 28/11/2026)
+
+Medida antes (callgrind no PC, `-DRNRR_GS_PC`, quadros de pico da corrida): fora do desenhador de software (que no bench desenha junto só para comparar) e do rasterizador do PC (no PS2 é o GS), o custo do desenho no EE é o dos OBJ: `obj_linha`, o laço de 256 pontos do `g_linha` (cor BGR555 e Z em duas tabelas) e outro laço de 256 pontos no `p_fim` (BGR555 para CT32). No port, um passo desenhado custava ~11,8 ms a mais que um só de lógica nos picos.
+
+| Arquivo | Mudança | Resultado (port, A/B com a v3t) |
+|---|---|---|
+| `v10_2_renderer.c/ppu.h` | `objline` guarda a faixa de x com OBJ da linha; `js_v10_2_ppu_obj_linha_x` devolve essa faixa (o resto igual). | |
+| `gs/desenho_gs.c/.h` | O OBJ de cada linha vai direto em CT32 com o Z no alfa (`G.obj`), só dentro da faixa com OBJ (a faixa da vez anterior é zerada antes); as cores das paletas de OBJ em CT32 (`pal32`) são refeitas quando a CGRAM muda (gancho `antes_cgram`) e a cada quadro; os Z usados saem prontos (`z_usados`). O alvo recebe `fim(obj, tem_obj, z_usados, brilho)`. | |
+| `ps2/gs_ps2.c`, `gs/gs_pc.c` | `p_fim` copia as linhas prontas (`memcpy` de 1 KB); o rasterizador do PC volta o CT32 ao BGR555 (5 bits de cima de cada canal). | Passo desenhado na corrida 2,5-3,8 ms mais barato (pico da linha 52: 30,7 para 26,9 ms; linhas 46-47: 29,4 para 26,6); trechos leves com todos os passos desenhados a 15,5 ms (60 por 60). Lógica igual. |
+
+Conferido no PC: modo quadro com o GS (`-DRNRR_QUADRO -DRNRR_GS_PC`), 7200 quadros, 0 diferentes do desenhador de software; CRCs do núcleo iguais (`check.sh`; modo quadro 7200 som A3403867, imagem 43755A65). O GS sem o modo quadro (`-DRNRR_GS_PC` só) não desenha nada (0 quadros) já antes desta versão.

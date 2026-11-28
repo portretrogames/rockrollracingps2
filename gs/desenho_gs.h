@@ -38,11 +38,12 @@ typedef struct GsAlvo {
                  unsigned hflip, unsigned vflip, unsigned z);
     /* linha pronta pelo desenhador de software (BGR555, 256 pontos, ja com brilho) */
     void (*linha_soft)(void *ctx, unsigned y, const uint8_t *bgr555);
-    /* fim do quadro: OBJ (cor BGR555 e Z por ponto; Z 0 = sem OBJ; tem_obj[y] = a linha
-     * tem algum, as outras ficam sem nada) e o brilho de cada linha (0-14 escurece;
+    /* fim do quadro: OBJ (v3u: ponto CT32 pronto, cor de 8 bits por canal no formato do GS
+     * e o Z no alfa; Z 0 = sem OBJ; tem_obj[y] = a linha tem algum, as outras ficam sem nada;
+     * z_usados = bit z de cada Z usado) e o brilho de cada linha (0-14 escurece;
      * 15 = sem mudanca, tambem nas linhas de software) */
-    void (*fim)(void *ctx, const uint16_t (*obj_cor)[256], const uint8_t (*obj_z)[256],
-                const uint8_t *tem_obj, const uint8_t *brilho_linha);
+    void (*fim)(void *ctx, const uint32_t (*obj)[256], const uint8_t *tem_obj, uint32_t z_usados,
+                const uint8_t *brilho_linha);
 } GsAlvo;
 
 typedef struct GsInfo {

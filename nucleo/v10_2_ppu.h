@@ -114,6 +114,8 @@ int js_v10_2_ppu_read_frame_bgr555(const JSV10_2Ppu *p, uint32_t offset, void *o
  * sobra) e as prioridades do SNES (as mesmas que o desenhador compara). */
 int js_v10_2_ppu_desenha_linha_soft(JSV10_2Ppu *p, unsigned raster_y, unsigned output_y);
 void js_v10_2_ppu_obj_linha(JSV10_2Ppu *p, unsigned output_y, uint8_t pals[256], uint8_t pris[256]);
+/* PS2 v3u: o mesmo, com a faixa de x que tem OBJ (x0 > x1: nenhum) */
+void js_v10_2_ppu_obj_linha_x(JSV10_2Ppu *p, unsigned output_y, uint8_t pals[256], uint8_t pris[256], unsigned *x0, unsigned *x1);
 unsigned js_v10_2_ppu_prio_bg(const JSV10_2Ppu *p, unsigned mode, unsigned l, unsigned hi);
 unsigned js_v10_2_ppu_prio_obj(const JSV10_2Ppu *p, unsigned mode, unsigned pri);
 unsigned js_v10_2_ppu_bpp(unsigned mode, unsigned l);
