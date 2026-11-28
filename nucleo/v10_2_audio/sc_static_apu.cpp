@@ -20,6 +20,8 @@ static DspRapido g_dspr;
 #include <cstdio>
 #include <cstring>
 namespace SC_STATIC_SNES { CPU cpu; }
+/* PS2 v3q: ver sc_static_apu.h */
+extern "C" { uint16_t sc_pc_atual=0xffc0u; uint8_t sc_programa_iniciado=0u; int sc_rastreio_instrucao=0; }
 static void dsp_em_dia();  /* PS2 v3c, mais abaixo */
 static void dsp_reinicia();
 namespace {
@@ -37,13 +39,13 @@ uint64_t g_pcm_known_frames=0,g_pcm_unknown_frames=0;
 uint64_t g_sync_calls=0,g_rendezvous_hash=kFnvOffset;
 uint64_t g_cpu_port_event_count=0,g_cpu_port_event_hash=kFnvOffset;
 uint32_t g_phase_remainder=0,g_max_sync_master_delta=0,g_first_sync_master_delta=0,g_max_followup_sync_master_delta=0;
-uint16_t g_current_instruction_pc=0xffc0u;
+uint16_t &g_current_instruction_pc=sc_pc_atual;   /* PS2 v3q: a global do cabecalho */
 uint32_t g_code_write_barriers=0;
 uint64_t g_sdsp_primitive_steps=0,g_sdsp_primitive_hash=kFnvOffset;
 uint64_t g_sdsp_brr_steps=0,g_sdsp_brr_hash=kFnvOffset;
 uint8_t g_sdsp_static_failed=0,g_sdsp_fail_phase=0;
 uint32_t g_sdsp_fail_reason=0;
-bool g_program_started=false;
+uint8_t &g_program_started=sc_programa_iniciado;  /* PS2 v3q: a global do cabecalho */
 int g_acquired=0;
 struct ApuSnapshotHeader {
   char magic[8]; uint32_t version,smp_size,aram_size,known_size,dsp_size;
@@ -172,9 +174,6 @@ int sync_impl(uint64_t master,char *error,size_t cap){
   g_master=master;record_rendezvous(master,target,master_delta);copy_error(error,cap,"");return 1;
 }
 }
-/* PS2 v3q: o SPC700 rapido marca a instrucao atual sem chamar a funcao de rastreio quando
- * nao ha rastreio de instrucao (o normal): estes dois ponteiros e o indicador (abaixo). */
-extern "C" { uint16_t *sc_pc_atual=&g_current_instruction_pc; bool *sc_programa_iniciado=&g_program_started; int sc_rastreio_instrucao=0; }
 extern "C" int sc_static_apu_acquire(char *error,size_t cap){
   if(g_acquired){copy_error(error,cap,"Only one Full Static S-SMP AOT instance is supported.");return 0;}
   g_acquired=1;sc_static_apu_reset();copy_error(error,cap,"");return 1;
@@ -190,7 +189,7 @@ extern "C" void sc_static_apu_reset(void){
   g_max_sync_master_delta=0;g_first_sync_master_delta=0;
   g_max_followup_sync_master_delta=0;
   g_sync_calls=g_cpu_port_event_count=0;g_rendezvous_hash=g_cpu_port_event_hash=kFnvOffset;
-  g_current_instruction_pc=0xffc0u;g_code_write_barriers=0;g_program_started=false;
+  g_current_instruction_pc=0xffc0u;g_code_write_barriers=0;g_program_started=0u;
   g_sdsp_primitive_steps=g_sdsp_brr_steps=0;g_sdsp_primitive_hash=g_sdsp_brr_hash=kFnvOffset;
   g_sdsp_static_failed=0;g_sdsp_fail_reason=0;g_sdsp_fail_phase=0;
   dsp_reinicia();
@@ -200,7 +199,7 @@ extern "C" void sc_static_apu_set_trace_callbacks(const SCStaticTraceCallbacks *
 /* PS2 v3m: o laco ocioso em C (smp/ocioso.cpp) nao gera os eventos por instrucao: so roda sem rastreio */
 extern "C" int sc_static_apu_trace_ligado(void){const unsigned char *p=(const unsigned char*)&g_trace;for(size_t i=0;i<sizeof(g_trace);i++)if(p[i])return 1;return 0;}
 extern "C" void sc_static_apu_trace_instruction_event(uint16_t pc,uint8_t opcode){
-  g_current_instruction_pc=pc;if(pc==0x0400u)g_program_started=true;
+  g_current_instruction_pc=pc;if(pc==SC_PROGRAMA_INICIO)g_program_started=1u;
   if(g_trace.instruction)g_trace.instruction(g_trace.context,pc,opcode);
 }
 extern "C" int sc_static_apu_trace_aram_write_event(uint16_t address,uint8_t value){

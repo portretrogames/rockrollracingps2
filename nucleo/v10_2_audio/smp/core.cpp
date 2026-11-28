@@ -110,7 +110,7 @@ void SMP::op_step() {
 #ifdef RNRR_SMP_RAPIDO
     /* v3q: sem rastreio de instrucao, so marca a instrucao atual (o mesmo que a funcao faz) */
     if(sc_rastreio_instrucao) sc_static_apu_trace_instruction_event(opcode_pc, guard_byte);
-    else { *sc_pc_atual = opcode_pc; if(opcode_pc == 0x0400u) *sc_programa_iniciado = true; }
+    else { sc_pc_atual = opcode_pc; if(opcode_pc == SC_PROGRAMA_INICIO) sc_programa_iniciado = 1u; }
     if(aot_val[opcode_pc] == (uint16)(0x100u | guard_byte)) ++sc_aot_instructions;
     else {
       if(!sc_aot_prepare(opcode_pc, guard_byte)) return;

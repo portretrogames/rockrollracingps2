@@ -3,7 +3,6 @@
 #ifdef RNRR_PERFIL_SPC
 extern "C" uint32_t g_perfil_spc[65536];
 #endif
-extern "C" { extern uint16_t *sc_pc_atual; extern bool *sc_programa_iniciado; extern int sc_rastreio_instrucao; }
 namespace SC_STATIC_SNES {
 SMP smp;
 #include "algorithms.cpp"

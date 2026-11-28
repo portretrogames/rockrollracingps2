@@ -425,11 +425,12 @@ int main(int argc, char **argv) {
                g_perfil_vezes[PERFIL_SOM_DSP] / nq);
         /* Partes aninhadas: o corpo inclui os acessos (relogio, desenho, som) feitos
          * pela instrucao; o relogio inclui o desenho e o som que acontecem nele. */
-        static const char *nome[PERFIL_PARTES] = {"desenho", "som", "som DSP", "busca do plano",
+        static const char *nome[] = {"desenho", "som", "som DSP", "busca do plano",
                                                   "corpo da instrucao", "relogio", "passo inteiro",
                                                   "busca dos bytes", "lacos em C", "som no corpo",
                                                   "som nos eventos", "som nos lacos em C",
                                                   "DSP: amostras (com o eco)", "DSP: eco e mistura"};
+        _Static_assert(sizeof nome / sizeof nome[0] == PERFIL_PARTES, "um nome para cada parte do perfil");
         for (int k = 0; k < PERFIL_PARTES; k++)
             printf("perfil %-20s %8.2f ms por quadro, %8.0f chamadas por quadro\n", nome[k],
                    g_perfil[k] / por_ms / nq, g_perfil_vezes[k] / nq);

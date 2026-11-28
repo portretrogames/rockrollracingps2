@@ -203,3 +203,8 @@ Medida (console, instruções do EE com `RNRR_PERFIL_INSTR`): as vozes do DSP fa
 | — | Testados e desfeitos, sem ganho: o `op_step` do SPC700 em linha no `enter` (15,24 para 15,32); caminho curto para a voz muda e parada e divisibilidade por 3 e 5 sem divisão no contador do envelope (15,86 para 15,85). | |
 
 `RNRR_PERFIL`: o DSP mostra a amostra inteira e o eco com a mistura. `RNRR_CONTA_DSP` (PC): decodificações BRR (11% das vozes-amostra) e vozes fora do repouso. CRCs iguais (2400 e 7200, `RNRR_CONFERIR`).
+
+Revisão do v3q (Antigravity + Codex), sem defeito de execução:
+- **Corrigidos:** as marcas da instrução atual viraram globais de verdade declaradas no `sc_static_apu.h` (`sc_pc_atual`, `sc_programa_iniciado`, `sc_rastreio_instrucao`; o rastreio usa as mesmas por referência) e a constante `SC_PROGRAMA_INICIO`, no lugar de ponteiros crus sem cabeçalho; `PERFIL_DSP_AMOSTRA` no lugar do nome que dizia "vozes"; o bench confere na compilação um nome por parte do perfil; `g_cd` declarado uma vez.
+- **Esclarecido:** os CRCs desta lista são com os caminhos rápidos ligados (o padrão do port: SPC700 rápido, DSP por amostra), 2400 e 7200 quadros; o `RNRR_CONFERIR` desliga esses caminhos e serve para o resto.
+- **Descartado por ora:** `noinline` no `meio_da_amostra` (os 15,11 ms medidos já são com ele em linha; sem medida que mostre problema).

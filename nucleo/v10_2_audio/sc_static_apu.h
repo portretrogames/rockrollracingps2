@@ -92,6 +92,12 @@ int sc_static_apu_snapshot_save(void *data,size_t capacity);
 int sc_static_apu_snapshot_load(const void *data,size_t size,
                                 char *error,size_t error_capacity);
 
+/* PS2 v3q: o SPC700 rapido marca a instrucao atual direto quando nao ha rastreio de instrucao
+ * (o normal). Definidas no sc_static_apu.cpp (as mesmas que o rastreio usa). */
+#define SC_PROGRAMA_INICIO 0x0400u      /* a instrucao em que o driver de som comeca */
+extern uint16_t sc_pc_atual;            /* instrucao atual do SPC700 */
+extern uint8_t sc_programa_iniciado;    /* o driver ja comecou (barreira de escrita no codigo) */
+extern int sc_rastreio_instrucao;       /* ha callback de rastreio de instrucao */
 #ifdef __cplusplus
 }
 #endif
