@@ -260,3 +260,5 @@ Medida antes (callgrind no PC, `-DRNRR_GS_PC`, quadros de pico da corrida): fora
 | `ps2/gs_ps2.c`, `gs/gs_pc.c` | `p_fim` copia as linhas prontas (`memcpy` de 1 KB); o rasterizador do PC volta o CT32 ao BGR555 (5 bits de cima de cada canal). | Passo desenhado na corrida 2,5-3,8 ms mais barato (pico da linha 52: 30,7 para 26,9 ms; linhas 46-47: 29,4 para 26,6); trechos leves com todos os passos desenhados a 15,5 ms (60 por 60). Lógica igual. |
 
 Conferido no PC: modo quadro com o GS (`-DRNRR_QUADRO -DRNRR_GS_PC`), 7200 quadros, 0 diferentes do desenhador de software; CRCs do núcleo iguais (`check.sh`; modo quadro 7200 som A3403867, imagem 43755A65). O GS sem o modo quadro (`-DRNRR_GS_PC` só) não desenha nada (0 quadros) já antes desta versão.
+
+Revisão do v3u (Antigravity + Codex): Codex sem achado. **Corrigido** (Gemini, BAIXA): a faixa de x no `objline` é somada em variáveis locais e gravada uma vez no fim (as globais ao lado das escritas em `pals`/`pris`, ponteiros de byte, eram relidas e regravadas a cada ponto). Conferido de novo: 7200 quadros, 0 diferentes; `check.sh` igual.
