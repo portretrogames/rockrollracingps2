@@ -8,7 +8,8 @@ extern "C" {
 #endif
 
 #define DSPR_VOZES 8u
-#define DSPR_FIFO_QUADROS 8192u /* potencia de 2 (mascara no indice) */
+#define DSPR_FIFO_QUADROS 8192u
+#define DSPR_LOTE 64u            /* amostras por lote por voz */ /* potencia de 2 (mascara no indice) */
 
 typedef struct DsprVoz {
     int32_t envelope;
@@ -29,7 +30,7 @@ typedef struct DsprGlobal {
     uint16_t contador;              /* contador global do envelope */
     uint16_t ruido;                 /* LFSR do ruido */
     uint8_t dir;                    /* DIR (latch) */
-    uint8_t nao;                    /* NON (latch) */
+    uint8_t ruido_on;               /* NON (latch) */
     uint8_t eon;                    /* EON (latch) */
     uint8_t pmon;                   /* PMON (latch; bit 0 sempre 0) */
     uint8_t key_on;
@@ -52,6 +53,13 @@ typedef struct DspRapido {
     uint16_t eco_tamanho;
     uint8_t eco_hist_pos;
     uint8_t esa_latch;
+
+    /* v3r: espaco de trabalho do lote por voz (dspr_amostras), fora da pilha */
+    struct {
+        DsprGlobal ctx[DSPR_LOTE + 1];   /* estado global antes de cada amostra (ctx[s]) e no fim */
+        int32_t mix[DSPR_LOTE + 1][2], eco[DSPR_LOTE + 1][2];
+        int32_t sa[DSPR_LOTE], sb[DSPR_LOTE];
+    } lote;
 
     size_t fifo_le;
     size_t fifo_escreve;

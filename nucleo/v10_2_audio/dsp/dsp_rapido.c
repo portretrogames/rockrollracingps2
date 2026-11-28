@@ -187,7 +187,7 @@ static inline __attribute__((always_inline)) void calcula_voz(DspRapido *d, unsi
     /* v3m: com envelope 0 a saida e 0 qualquer que seja a interpolacao (sem efeito colateral) */
     if (v->envelope) {
         out = gaussiana4(v->buffer, v->buffer_pos, v->pos_interp);
-        if (c->nao & bit) out = (int16_t)(c->ruido * 2u);
+        if (c->ruido_on & bit) out = (int16_t)(c->ruido * 2u);
         sv = (out * v->envelope) >> 11;
         sv &= ~1;
     } else sv = 0;
@@ -347,7 +347,7 @@ uint8_t dspr_le(const DspRapido *d, uint8_t reg) { return d->regs[reg & 0x7fu]; 
 static void avanca_global(DsprGlobal *g, const uint8_t *regs) {
     /* latches lidos a cada amostra (DIR so depois da voz 0, que ainda usa o anterior) */
     g->pmon = (uint8_t)(regs[0x2d] & 0xfeu);
-    g->nao = regs[0x3d];
+    g->ruido_on = regs[0x3d];
     g->eon = regs[0x4d];
 
     /* KON/KOFF a cada duas amostras */
@@ -399,40 +399,47 @@ void dspr_amostra(DspRapido *d) {
  * voz 1 a da voz 0 da amostra anterior. As somas da mistura e do eco de cada amostra ficam na
  * ordem de antes (voz 0 da amostra anterior, depois 1..7), e o eco e a mistura rodam no fim,
  * amostra por amostra. Resultado igual ao caminho amostra a amostra. */
-enum { DSPR_LOTE = 64 };
-
 static void dspr_lote(DspRapido *d, unsigned m) {
-    DsprGlobal pre[DSPR_LOTE], pos[DSPR_LOTE], g = d->g;
-    int32_t mix[DSPR_LOTE + 1][2], eco[DSPR_LOTE + 1][2], sa[DSPR_LOTE], sb[DSPR_LOTE];
-    int32_t *ant = sa, *cur = sb, *t, saida0_ultima;
+    DsprGlobal *ctx = d->lote.ctx, pos0;
+    int32_t (*mix)[2] = d->lote.mix, (*eco)[2] = d->lote.eco;
+    int32_t *ant = d->lote.sa, *cur = d->lote.sb, *t, saida0_ultima = d->saida_voz;
     unsigned s, i;
+    if (!m || m > DSPR_LOTE) return;
+    /* ctx[s] = estado que as vozes 1..7 da amostra s veem; a voz 0 da amostra s ve ctx[s + 1]
+     * (depois do meio da amostra), so que com o DIR ainda o anterior: isso so muda na amostra 0
+     * (nas outras o DIR anterior ja e o do registrador), por isso a copia pos0. */
+    ctx[0] = d->g;
     for (s = 0; s < m; s++) {
-        pre[s] = g;                     /* vozes 1..7 da amostra s */
-        avanca_global(&g, d->regs);
-        pos[s] = g;                     /* voz 0 da amostra s (DIR ainda o anterior) */
-        g.dir = d->regs[0x5d];
+        ctx[s + 1] = ctx[s];
+        avanca_global(&ctx[s + 1], d->regs);
+        if (!s) pos0 = ctx[1];
+        ctx[s + 1].dir = d->regs[0x5d];
     }
     mix[0][0] = d->mix[0]; mix[0][1] = d->mix[1];
     eco[0][0] = d->eco_saida[0]; eco[0][1] = d->eco_saida[1];
     for (s = 1; s <= m; s++) mix[s][0] = mix[s][1] = eco[s][0] = eco[s][1] = 0;
     /* voz 0 (soma na amostra seguinte) e depois 1..7, num laco so: uma copia da voz em linha */
     for (i = 0; i < DSPR_VOZES; i++) {
-        const DsprGlobal *ctx = i ? pre : pos;
         const unsigned soma = i ? 0u : 1u;
         for (s = 0; s < m; s++) {
+            const DsprGlobal *c = i ? &ctx[s] : (s ? &ctx[s + 1] : &pos0);
             int32_t pin = i == 1u ? (s ? ant[s - 1] : d->saida_voz) : (i ? ant[s] : 0);
-            calcula_voz(d, i, &ctx[s], pin, &cur[s], mix[s + soma], eco[s + soma]);
+            calcula_voz(d, i, c, pin, &cur[s], mix[s + soma], eco[s + soma]);
         }
         if (!i) saida0_ultima = cur[m - 1];
         t = ant; ant = cur; cur = t;
     }
-    /* eco e mistura e o estado global, amostra por amostra */
+    /* eco e mistura, amostra por amostra (o eco nao le nem muda o estado global) */
     for (s = 0; s < m; s++) {
         d->mix[0] = mix[s][0]; d->mix[1] = mix[s][1];
         d->eco_saida[0] = eco[s][0]; d->eco_saida[1] = eco[s][1];
-        meio_da_amostra(d);
-        d->g.dir = d->regs[0x5d];
+        {
+            PERFIL_INICIO(tec);
+            eco_e_mistura(d);
+            PERFIL_FIM(PERFIL_DSP_ECO, tec);
+        }
     }
+    d->g = ctx[m];
     d->mix[0] = mix[m][0]; d->mix[1] = mix[m][1];
     d->eco_saida[0] = eco[m][0]; d->eco_saida[1] = eco[m][1];
     d->saida_voz = saida0_ultima;
