@@ -236,3 +236,4 @@ Revisão do v3s (Antigravity + Codex), sem defeito de execução (3 achados BAIX
 - **Corrigidos:** o retorno de delta zero do `sync_impl` fica fora do `-DRNRR_CONFERIR`, que volta a conferir o acumulador em toda sincronização; o comentário de `sc_audio_clock_div33` diz a pré-condição real (o chamador passa no máximo 5.140.062.460).
 - **Descartado:** "o retorno de delta zero pode pular algum efeito do resto do `sync_impl`": com delta zero o laço não roda e o resto da fase não muda; está documentado no comentário.
 - O `check.sh` esperava os CRCs de som da base, de antes da v3j (DSP por amostra, mudança registrada acima). Atualizado para 400 = 3F79536D e 7200 = 24E29C18, conferidos iguais na v3j, na v3r e na v3s.
+- Port na corrida (A/B com a v3r, demonstração do jogo, linhas 36-62 do medidor): lógica dos picos 23,6/23,5/22,7/24,6 ms para 19,6/19,2/19,1/20,2 ms (linhas 40, 46, 47, 52); trechos leves ~0,4 ms menos (10,4-12 ms).
