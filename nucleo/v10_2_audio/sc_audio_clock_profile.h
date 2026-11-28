@@ -14,8 +14,37 @@
 #define SC_AUDIO_CLOCK_RATIO_DENOMINATOR UINT32_C(328125)
 #define SC_AUDIO_CLOCK_MASTER_HZ UINT32_C(21477270)
 
+/* PS2 v3s: o R5900 nao divide 64 bits (vira chamada de software da libgcc, centenas de ciclos), e
+ * isto roda a cada sincronizacao do som (milhares por quadro quando o 65816 manda dados ao SPC700).
+ * Caminho de 32 bits quando o delta cabe em 32 bits (sempre, entre sincronizacoes): o numerador
+ * cabe em 33 bits e e dividido em duas partes com 2^32 = 328125 * 13089 + 139171. Mesmo resultado
+ * (conferido contra a forma de 64 bits; -DRNRR_CONFERIR confere tambem o acumulador inteiro). */
+#if SC_AUDIO_CLOCK_RATIO_DENOMINATOR == 328125u && SC_AUDIO_CLOCK_RATIO_NUMERATOR == 15664u
+#define SC_AUDIO_CLOCK_32 1
+static inline uint32_t sc_audio_clock_div33(uint64_t a, uint32_t *resto) {
+    const uint32_t alto = (uint32_t)(a >> 32), baixo = (uint32_t)a;   /* alto e 0 ou 1 */
+    uint32_t q = 0u, x = baixo;
+    if (alto) { q = 13089u; x = baixo + 139171u; }                    /* nao estoura: a < 2 * 2^32 */
+    q += x / SC_AUDIO_CLOCK_RATIO_DENOMINATOR;
+    *resto = x % SC_AUDIO_CLOCK_RATIO_DENOMINATOR;
+    return q;
+}
+#endif
+
 static inline uint64_t sc_audio_clock_advance(uint64_t master_delta,
                                               uint32_t *remainder) {
+#ifdef SC_AUDIO_CLOCK_32
+    if (master_delta <= UINT32_C(0xFFFFFFFF) && remainder && *remainder < SC_AUDIO_CLOCK_RATIO_DENOMINATOR) {
+        const uint32_t md = (uint32_t)master_delta;
+        const uint32_t whole = md / SC_AUDIO_CLOCK_RATIO_DENOMINATOR;
+        const uint32_t partial = md % SC_AUDIO_CLOCK_RATIO_DENOMINATOR;
+        const uint64_t numerator = (uint64_t)partial * SC_AUDIO_CLOCK_RATIO_NUMERATOR + *remainder;
+        uint32_t resto;
+        const uint32_t q = sc_audio_clock_div33(numerator, &resto);
+        *remainder = resto;
+        return (uint64_t)whole * SC_AUDIO_CLOCK_RATIO_NUMERATOR + q;
+    }
+#endif
     const uint64_t whole = master_delta / SC_AUDIO_CLOCK_RATIO_DENOMINATOR;
     const uint64_t partial = master_delta % SC_AUDIO_CLOCK_RATIO_DENOMINATOR;
     const uint64_t numerator = partial * SC_AUDIO_CLOCK_RATIO_NUMERATOR +

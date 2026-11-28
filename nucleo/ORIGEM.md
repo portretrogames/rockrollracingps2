@@ -219,3 +219,15 @@ Revisão do v3q (Antigravity + Codex), sem defeito de execução:
 Revisão do v3r (Antigravity + Codex): equivalência do lote confirmada pelos dois (ordem dos `clamp16`, PMON, DIR, guarda do eco).
 - **Corrigidos:** o estado global não é mais recalculado no laço do eco (copiado uma vez no fim); um vetor só de estados (`ctx`, com a cópia `pos0` para o DIR da amostra 0); os vetores do lote saíram da pilha (~3 KB) para o `DspRapido` (`lote`); `saida0_ultima` com valor inicial e guarda para `m` fora de 1..64; o NON virou `ruido_on`.
 - Console depois das correções: 14,91 ms (igual, dentro do ruído). Port na corrida (A/B, mesmos passos): 58,0 passos por segundo nas linhas 14-30, 54,4 nas linhas 10-45.
+
+## Picos da corrida: custo de cada sincronização CPU→SPC (v3s, 27/11/2026)
+
+Nos picos da corrida (linhas 39-40, 46-47 e 51-52 do medidor) o 65816 manda dados ao SPC (80:FC4F) com espera de eco: ~2.100 sincronizações por quadro contra 1 nos quadros leves. O SPC700 não fica girando; o custo é o de cada sincronização.
+
+| Arquivo | Mudança | Resultado (console, A/B) |
+|---|---|---|
+| `sc_static_apu.cpp` | `copy_error` sem `snprintf` (cópia direta, ou só zera a string quando não há erro). | junto com a linha de baixo: 14,91 para 14,04 ms; pior quadro 30,8 para 26,5 ms |
+| `sc_audio_clock_profile.h` | `sc_audio_clock_advance` em 32 bits quando cabe (sem `__udivdi3`/`__umoddi3`, o R5900 não divide 64 bits), pela identidade 2^32 = 328125×13089 + 139171. Conferido contra a fórmula de 64 bits em 20 milhões de casos, 0 diferenças. | |
+| `sc_static_apu.cpp` | `sync_impl` volta logo quando o relógio pedido é o atual (`master==g_master`): pula a segunda sincronização de delta zero em cada leitura da porta. | 14,04 para 13,83 ms; pior quadro 26,5 para 25,5 ms |
+
+CRCs iguais: 2400 = 3EC5F1FE/76078022, 7200 = A3403867/604125A0, CONFERIR = D1C6861A.

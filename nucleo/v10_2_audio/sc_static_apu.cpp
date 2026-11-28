@@ -60,7 +60,9 @@ struct ApuSnapshotHeader {
   uint8_t sdsp_static_failed,sdsp_fail_phase,program_started;
 };
 #include "smp/sc_smp_aot_code_bitmap.inc"
-void copy_error(char *out,size_t cap,const char *text){if(out&&cap)std::snprintf(out,cap,"%s",text?text:"");}
+/* PS2 v3s: sem erro (o caso de toda sincronizacao) so zera a mensagem: o snprintf custava caro no
+ * EE e rodava milhares de vezes por quadro quando o 65816 manda dados ao SPC700. */
+void copy_error(char *out,size_t cap,const char *text){if(!out||!cap)return;if(!text||!*text){out[0]='\0';return;}std::snprintf(out,cap,"%s",text);}
 uint64_t mix8(uint64_t h,uint8_t v){h^=v;return h*kFnvPrime;}
 uint64_t mix32(uint64_t h,uint32_t v){for(unsigned i=0;i<4u;++i)h=mix8(h,(uint8_t)(v>>(i*8u)));return h;}
 uint64_t mix64(uint64_t h,uint64_t v){for(unsigned i=0;i<8u;++i)h=mix8(h,(uint8_t)(v>>(i*8u)));return h;}
@@ -146,6 +148,9 @@ int sync_impl(uint64_t master,char *error,size_t cap){
   if(master<g_master){copy_error(error,cap,"Static S-SMP AOT master clock moved backwards.");return 0;}
   if(SC_STATIC_SNES::smp.sc_aot_failed_value)return fail_message(error,cap);
   if(g_sdsp_static_failed)return fail_dsp_message(error,cap);
+  /* PS2 v3s: o mesmo instante da ultima sincronizacao (a leitura da porta logo depois do
+   * q_som_em_dia): nada anda; so o registro (o mesmo contador e o mesmo hash de antes). */
+  if(master==g_master){record_rendezvous(master,g_cycles,0u);if(error&&cap)error[0]='\0';return 1;}
   const uint64_t master_delta=master-g_master;
   uint64_t delta=sc_audio_clock_advance(master_delta,&g_phase_remainder);
   const uint64_t target=g_cycles+delta;
