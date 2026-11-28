@@ -48,7 +48,7 @@ bool SMP::rnrr_ocioso() {
   if (sc_static_apu_trace_ligado() || !rnrr_ocioso_codigo(apuram)) return false;
   /* os opcodes do laco ja passaram pelo sc_aot_prepare (o op_step contaria em sc_aot_instructions) */
   for (unsigned i = 0; i < INSTR; i++)
-    if (!(aot_ok[pcs[i] >> 3] & (1u << (pcs[i] & 7u))) || aot_op[pcs[i]] != apuram[pcs[i]]) return false;
+    if (aot_val[pcs[i]] != (uint16)(0x100u | apuram[pcs[i]])) return false;
   while (clock + VOLTA < 0 && !sc_aot_failed_value) {
     /* 0457..045F: X = SP, CMP X,#$12, BCC, INC X (X = 0), BNE, CALL $0580; 0580: CALL $05C8 */
     RNRR_EMPILHA(0x04u); RNRR_EMPILHA(0x62u);

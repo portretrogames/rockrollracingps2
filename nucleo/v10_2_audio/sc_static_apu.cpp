@@ -172,11 +172,14 @@ int sync_impl(uint64_t master,char *error,size_t cap){
   g_master=master;record_rendezvous(master,target,master_delta);copy_error(error,cap,"");return 1;
 }
 }
+/* PS2 v3q: o SPC700 rapido marca a instrucao atual sem chamar a funcao de rastreio quando
+ * nao ha rastreio de instrucao (o normal): estes dois ponteiros e o indicador (abaixo). */
+extern "C" { uint16_t *sc_pc_atual=&g_current_instruction_pc; bool *sc_programa_iniciado=&g_program_started; int sc_rastreio_instrucao=0; }
 extern "C" int sc_static_apu_acquire(char *error,size_t cap){
   if(g_acquired){copy_error(error,cap,"Only one Full Static S-SMP AOT instance is supported.");return 0;}
   g_acquired=1;sc_static_apu_reset();copy_error(error,cap,"");return 1;
 }
-extern "C" void sc_static_apu_release(void){g_acquired=0;g_sink=nullptr;g_sink_context=nullptr;std::memset(&g_trace,0,sizeof(g_trace));}
+extern "C" void sc_static_apu_release(void){g_acquired=0;g_sink=nullptr;g_sink_context=nullptr;std::memset(&g_trace,0,sizeof(g_trace));sc_rastreio_instrucao=0;}
 extern "C" void sc_static_apu_reset(void){
   SC_STATIC_SNES::cpu.reset();SC_STATIC_SNES::smp.power();
   js_dsp_v10_33_power_on(&g_dsp,SC_STATIC_SNES::smp.apuram,SC_STATIC_SNES::smp.aram_known);
@@ -193,7 +196,7 @@ extern "C" void sc_static_apu_reset(void){
   dsp_reinicia();
 }
 extern "C" void sc_static_apu_set_sink(SCStaticAudioSink sink,void *context){g_sink=sink;g_sink_context=context;}
-extern "C" void sc_static_apu_set_trace_callbacks(const SCStaticTraceCallbacks *callbacks){if(callbacks)g_trace=*callbacks;else std::memset(&g_trace,0,sizeof(g_trace));}
+extern "C" void sc_static_apu_set_trace_callbacks(const SCStaticTraceCallbacks *callbacks){if(callbacks)g_trace=*callbacks;else std::memset(&g_trace,0,sizeof(g_trace));sc_rastreio_instrucao=g_trace.instruction!=nullptr;}
 /* PS2 v3m: o laco ocioso em C (smp/ocioso.cpp) nao gera os eventos por instrucao: so roda sem rastreio */
 extern "C" int sc_static_apu_trace_ligado(void){const unsigned char *p=(const unsigned char*)&g_trace;for(size_t i=0;i<sizeof(g_trace);i++)if(p[i])return 1;return 0;}
 extern "C" void sc_static_apu_trace_instruction_event(uint16_t pc,uint8_t opcode){

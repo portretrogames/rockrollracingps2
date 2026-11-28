@@ -117,8 +117,7 @@ public:
   uint32 ciclos;            /* PS2: ciclos andados (sem volta; so a diferenca importa) */
   uint32 ciclos_timers;     /* ate onde os temporizadores ja andaram */
   void timers_em_dia();
-  uint8 aot_op[65536];      /* PS2: opcode ja conferido em cada endereco */
-  uint8 aot_ok[8192];
+  uint16 aot_val[65536];    /* PS2: 0 = nao conferido; 0x100 | opcode conferido (v3q: uma leitura so) */
   void op_io();
   void op_io(unsigned clocks);
   uint8 op_read(uint16 addr);

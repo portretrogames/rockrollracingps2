@@ -15,6 +15,7 @@
 #include <string.h>
 #include "dsp_rapido.h"
 #include "gaussian_table_v10_32.inc"
+#include "perfil.h"
 
 static int16_t clamp16(int32_t x) {
     if (x > INT16_MAX) return INT16_MAX;
@@ -134,7 +135,8 @@ static void processa_envelope(const DspRapido *d, DsprVoz *v, const uint8_t *r, 
 }
 
 /* uma voz inteira, uma amostra (fases step1..step9 da referencia) */
-static void calcula_voz(DspRapido *d, unsigned i) {
+/* v3q: em linha no laco do dspr_amostra (um so lugar chama) */
+static inline __attribute__((always_inline)) void calcula_voz(DspRapido *d, unsigned i) {
     DsprVoz *v = &d->voz[i];
     const uint8_t *aram = d->aram;
     uint8_t *r = d->regs + (i << 4u);
@@ -174,7 +176,7 @@ static void calcula_voz(DspRapido *d, unsigned i) {
         pitch = 0u;
     }
 #ifdef RNRR_CONTA_DSP
-    { extern unsigned long g_cd[4]; g_cd[0]++; if (!v->envelope) g_cd[1]++; }
+    { extern unsigned long g_cd[8]; g_cd[0]++; if (!v->envelope) g_cd[1]++; }
 #endif
     /* v3m: com envelope 0 a saida e 0 qualquer que seja a interpolacao (sem efeito colateral) */
     if (v->envelope) {
@@ -195,11 +197,17 @@ static void calcula_voz(DspRapido *d, unsigned i) {
         if (d->key_on & bit) { v->key_on_atraso = 5u; v->modo = 1u; }
     }
     if (!v->key_on_atraso) processa_envelope(d, v, r, adsr1);
+#ifdef RNRR_CONTA_DSP
+    { extern unsigned long g_cd[8]; if (v->envelope || v->modo) g_cd[6]++; }
+#endif
 
     /* BRR: proximo grupo quando a posicao passa de 0x4000 */
     if (v->pos_interp >= 0x4000u && v->ativa) {
         uint8_t next = aram[(uint16_t)(v->brr_endereco + v->brr_offset + 1u)];
         if (!data_lido) data = aram[(uint16_t)(v->brr_endereco + v->brr_offset)];
+#ifdef RNRR_CONTA_DSP
+        { extern unsigned long g_cd[8]; g_cd[4]++; if (!v->envelope && !v->modo) g_cd[5]++; }
+#endif
         decodifica_brr(v, header, data, next);
         if (v->brr_offset >= 7u) {
             if (header & 1u) {
@@ -280,7 +288,7 @@ static void eco_e_mistura(DspRapido *d) {
 
     /* mistura: volume principal e de eco; EFB realimenta o eco */
 #ifdef RNRR_CONTA_DSP
-    { extern unsigned long g_cd[4]; g_cd[2]++; if (!r[0x2c] && !r[0x3c] && !r[0x0d]) g_cd[3]++; }
+    { extern unsigned long g_cd[8]; g_cd[2]++; if (!r[0x2c] && !r[0x3c] && !r[0x0d]) g_cd[3]++; }
 #endif
     mv = (int8_t)r[0x0c]; ev = (int8_t)r[0x2c]; efb = (int8_t)r[0x0d];
     l = clamp16(((d->mix[0] * mv) >> 7) + ((in[0] * ev) >> 7));
@@ -327,12 +335,13 @@ void dspr_escreve(DspRapido *d, uint8_t reg, uint8_t v) {
 
 uint8_t dspr_le(const DspRapido *d, uint8_t reg) { return d->regs[reg & 0x7fu]; }
 
-void dspr_amostra(DspRapido *d) {
-    unsigned i;
-    /* vozes 1..7 (a voz 0 termina no fim da amostra, como na referencia) */
-    for (i = 1u; i < DSPR_VOZES; ++i) calcula_voz(d, i);
-
-    eco_e_mistura(d);
+/* o meio da amostra: entre a voz 7 e a voz 0 */
+static void meio_da_amostra(DspRapido *d) {
+    {
+        PERFIL_INICIO(tec);
+        eco_e_mistura(d);
+        PERFIL_FIM(PERFIL_DSP_ECO, tec);
+    }
 
     /* latches lidos a cada amostra (DIR so depois da voz 0, que ainda usa o anterior) */
     d->pmon_latch = (uint8_t)(d->regs[0x2d] & 0xfeu);
@@ -353,9 +362,21 @@ void dspr_amostra(DspRapido *d) {
         uint16_t n = (uint16_t)(((d->ruido << 14u) ^ (d->ruido << 13u)) & 0x4000u);
         d->ruido = (uint16_t)(n ^ (d->ruido >> 1));
     }
+}
 
-    calcula_voz(d, 0u);
+void dspr_amostra(DspRapido *d) {
+    unsigned k;
+    PERFIL_INICIO(tam);
+    /* v3q: um so lugar chama a voz (fica em linha, uma copia so do codigo): vozes 1..7, o meio
+     * da amostra (eco e mistura, latches, KON/KOFF, contador e ruido) e a voz 0 no fim, que
+     * termina no fim da amostra como na referencia. A ordem e a de antes. */
+    for (k = 1u; k <= DSPR_VOZES; ++k) {
+        const unsigned i = k & (DSPR_VOZES - 1u);
+        if (!i) meio_da_amostra(d);
+        calcula_voz(d, i);
+    }
     d->dir_latch = d->regs[0x5d];
+    PERFIL_FIM(PERFIL_DSP_VOZES, tam);
 }
 
 size_t dspr_pcm_disponivel(const DspRapido *d) { return d ? d->fifo_n : 0u; }
@@ -375,6 +396,6 @@ size_t dspr_pcm_le(DspRapido *d, int16_t *estereo, size_t max_quadros) {
 
 #ifdef RNRR_CONTA_DSP
 #include <stdio.h>
-unsigned long g_cd[4];
-void dspr_conta_imprime(void) { printf("DSP: %lu vozes-amostra, %lu com envelope 0; %lu amostras, %lu sem eco audivel\n", g_cd[0], g_cd[1], g_cd[2], g_cd[3]); }
+unsigned long g_cd[8];
+void dspr_conta_imprime(void) { printf("DSP: %lu vozes-amostra, %lu com envelope 0; %lu amostras, %lu sem eco audivel; BRR %lu (%lu em vozes mudas); com envelope ou fora do release %lu\n", g_cd[0], g_cd[1], g_cd[2], g_cd[3], g_cd[4], g_cd[5], g_cd[6]); }
 #endif

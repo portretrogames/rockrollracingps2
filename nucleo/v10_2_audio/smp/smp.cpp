@@ -3,6 +3,7 @@
 #ifdef RNRR_PERFIL_SPC
 extern "C" uint32_t g_perfil_spc[65536];
 #endif
+extern "C" { extern uint16_t *sc_pc_atual; extern bool *sc_programa_iniciado; extern int sc_rastreio_instrucao; }
 namespace SC_STATIC_SNES {
 SMP smp;
 #include "algorithms.cpp"
@@ -54,7 +55,7 @@ void SMP::reset(){
   timer0.stage2_ticks=timer1.stage2_ticks=timer2.stage2_ticks=0;
   timer0.stage3_ticks=timer1.stage3_ticks=timer2.stage3_ticks=0;
   ciclos_timers=ciclos;
-  for(unsigned n=0;n<8192u;n++)aot_ok[n]=0u;
+  for(unsigned n=0;n<65536u;n++)aot_val[n]=0u;
 }
 bool SMP::aram_is_known(uint16 address) const {
   return (aram_known[address>>3u]&(uint8)(1u<<(address&7u)))!=0u;

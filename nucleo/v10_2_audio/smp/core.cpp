@@ -107,14 +107,17 @@ void SMP::op_step() {
 #endif
     current_static_pc=opcode_pc;
     guard_byte = op_readpc();
-    sc_static_apu_trace_instruction_event(opcode_pc, guard_byte);
 #ifdef RNRR_SMP_RAPIDO
-    if((aot_ok[opcode_pc>>3u]&(uint8)(1u<<(opcode_pc&7u))) && aot_op[opcode_pc]==guard_byte) ++sc_aot_instructions;
+    /* v3q: sem rastreio de instrucao, so marca a instrucao atual (o mesmo que a funcao faz) */
+    if(sc_rastreio_instrucao) sc_static_apu_trace_instruction_event(opcode_pc, guard_byte);
+    else { *sc_pc_atual = opcode_pc; if(opcode_pc == 0x0400u) *sc_programa_iniciado = true; }
+    if(aot_val[opcode_pc] == (uint16)(0x100u | guard_byte)) ++sc_aot_instructions;
     else {
       if(!sc_aot_prepare(opcode_pc, guard_byte)) return;
-      aot_op[opcode_pc]=guard_byte; aot_ok[opcode_pc>>3u]|=(uint8)(1u<<(opcode_pc&7u));
+      aot_val[opcode_pc] = (uint16)(0x100u | guard_byte);
     }
 #else
+    sc_static_apu_trace_instruction_event(opcode_pc, guard_byte);
     if(!sc_aot_prepare(opcode_pc, guard_byte)) return;
 #endif
   }

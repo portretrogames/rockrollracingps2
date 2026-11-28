@@ -191,3 +191,15 @@ Revisão do v3p (Antigravity + Codex), sem achado grave:
 - **Descartado:** limite do índice do `g_perfil_modelo` (o modelo é `uint16_t`, sempre < 65536).
 
 Port na corrida (mesmos passos, linhas 14 a 30 do medidor): 38,7 (antes de hoje), 43,6 (v3n), **57,2 passos de jogo por segundo** (v3p). No trecho mais longo (linhas 14 a 27): lógica 13,1 ms, passo com desenho 22,6 ms, 20 imagens a cada 60 passos (1 em 3): ~61 passos por segundo, a velocidade certa. Os trechos mais pesados (lógica ~18-19 ms) ainda ficam abaixo.
+
+## Som: menos custo por instrução do SPC700 e por voz do DSP (v3q, 27/11/2026)
+
+Medida (console, instruções do EE com `RNRR_PERFIL_INSTR`): as vozes do DSP fazem ~254 instruções por voz e amostra, a ~1 instrução por ciclo (o custo é de quantidade, não de cache); o SPC700 faz ~245 instruções do EE por instrução dele. O DSP por amostra divide em vozes 3,76 ms e eco com mistura 0,27 ms.
+
+| Arquivo | Mudança | Resultado (console, A/B, mesmas opções) |
+|---|---|---|
+| `smp/core.cpp`, `smp/smp.hpp/.cpp`, `smp/ocioso.cpp`, `sc_static_apu.cpp` | Opcode conferido numa tabela só (`aot_val`: 0x100 \| opcode, uma leitura no lugar de duas); sem rastreio de instrução ligado (o normal), a instrução atual é marcada direto (`sc_pc_atual`, `sc_programa_iniciado`) sem chamar a função de rastreio em outro arquivo. | 15,85 para 15,24 ms. |
+| `dsp/dsp_rapido.c` | Um só lugar chama a voz (laço das vozes 1..7, o meio da amostra, a voz 0 no fim, na mesma ordem), com a voz em linha: uma cópia só do código. | 15,24 para 15,11 ms. |
+| — | Testados e desfeitos, sem ganho: o `op_step` do SPC700 em linha no `enter` (15,24 para 15,32); caminho curto para a voz muda e parada e divisibilidade por 3 e 5 sem divisão no contador do envelope (15,86 para 15,85). | |
+
+`RNRR_PERFIL`: o DSP mostra a amostra inteira e o eco com a mistura. `RNRR_CONTA_DSP` (PC): decodificações BRR (11% das vozes-amostra) e vozes fora do repouso. CRCs iguais (2400 e 7200, `RNRR_CONFERIR`).
