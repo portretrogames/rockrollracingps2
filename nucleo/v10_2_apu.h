@@ -44,6 +44,8 @@ int js_v10_2_apu_reset(JSV10_2Apu *a);
 void js_v10_2_apu_shutdown(JSV10_2Apu *a);
 JSV10_2ApuResult js_v10_2_apu_sync(JSV10_2Apu *a, uint64_t master_clock);
 JSV10_2ApuResult js_v10_2_apu_cpu_read(JSV10_2Apu *a, uint8_t port, uint8_t *value);
+/* PS2 v3t: js_v10_2_apu_sync(master) seguido de js_v10_2_apu_cpu_read, numa chamada so. */
+JSV10_2ApuResult js_v10_2_apu_sync_le(JSV10_2Apu *a, uint64_t master_clock, uint8_t port, uint8_t *value);
 JSV10_2ApuResult js_v10_2_apu_cpu_write(JSV10_2Apu *a, uint8_t port, uint8_t value);
 void js_v10_2_apu_set_sink(JSV10_2AudioSink sink, void *context);
 int js_v10_2_apu_read_aram(uint32_t offset, void *output, size_t bytes);

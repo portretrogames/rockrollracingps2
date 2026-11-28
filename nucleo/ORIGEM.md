@@ -237,3 +237,11 @@ Revisão do v3s (Antigravity + Codex), sem defeito de execução (3 achados BAIX
 - **Descartado:** "o retorno de delta zero pode pular algum efeito do resto do `sync_impl`": com delta zero o laço não roda e o resto da fase não muda; está documentado no comentário.
 - O `check.sh` esperava os CRCs de som da base, de antes da v3j (DSP por amostra, mudança registrada acima). Atualizado para 400 = 3F79536D e 7200 = 24E29C18, conferidos iguais na v3j, na v3r e na v3s.
 - Port na corrida (A/B com a v3r, demonstração do jogo, linhas 36-62 do medidor): lógica dos picos 23,6/23,5/22,7/24,6 ms para 19,6/19,2/19,1/20,2 ms (linhas 40, 46, 47, 52); trechos leves ~0,4 ms menos (10,4-12 ms).
+
+## Leitura da porta do som numa chamada só (v3t, 27/11/2026)
+
+| Arquivo | Mudança | Resultado (console, A/B) |
+|---|---|---|
+| `quadro.c`, `quadro_rotinas.inc`, `v10_2_apu.cpp/.h`, `sc_static_apu.cpp/.h` | A leitura de $2140-$2143 (`q_le_b` e a espera do eco em C) era `js_v10_2_apu_sync` + `js_v10_2_apu_cpu_read`, cada um com as próprias guardas e uma `sync_impl` (a segunda de delta zero). Agora `q_le_porta_som` chama `js_v10_2_apu_sync_le`, que faz as guardas uma vez e `sc_static_apu_sync_le_porta`: `sync_impl`, o registro do encontro de delta zero, a leitura e o registro do evento da porta, na mesma ordem de antes. A espera do eco chama `q_le_porta_som` direto, sem decodificar o endereço (só roda nos bancos do sistema). Fora do caso comum (guarda falha) e com `-DRNRR_CONFERIR`, as duas chamadas de antes. | 13,82 para 13,39 ms; pior quadro 25,5 para 22,7 ms |
+
+CRCs iguais: modo quadro 2400 som 3EC5F1FE (imagem 3BC0F1DB no PC), 7200 som A3403867 (imagem 43755A65 no PC, igual à v3s); `RNRR_CONFERIR` D1C6861A; `check.sh` 400 e 7200 iguais.

@@ -129,12 +129,13 @@ static int q_laco_mult(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento) {
 
 /* ---- 80:FC6F e 80:FC9E: espera do eco do som ----
  *   L: CPX $2140 / BNE L      (X de 8 bits; a leitura sincroniza o som, como sempre)
- * Cada volta le a porta pelo mesmo q_le, no mesmo vclock da instrucao original. */
+ * Cada volta le a porta no mesmo vclock da instrucao original, pelo q_le_porta_som (v3t: o mesmo
+ * caminho do q_le para $2140 nos bancos do sistema, sem a decodificacao do endereco). */
 static struct { uint8_t pronto, ok; uint32_t volta; } g_espera_cic[2][2];
 
 static int q_laco_espera(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento, unsigned k) {
     unsigned ms = m->memsel ? 1u : 0u;
-    uint32_t n = 0, volta, porta = ((uint32_t)cpu->dbr << 16) | 0x2140u;
+    uint32_t n = 0, volta;
     uint8_t x = (uint8_t)cpu->x, v, p = cpu->p;
     if (!g_espera_cic[k][ms].pronto) {
         unsigned falta = 0;
@@ -147,7 +148,8 @@ static int q_laco_espera(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento, unsigne
     volta = g_espera_cic[k][ms].volta;
     if (!g_espera_cic[k][ms].ok || (cpu->dbr & 0x40u)) return 0;   /* $2140 so nos bancos do sistema */
     while (Q.vclock + volta < evento) {
-        v = q_le(m, porta);                     /* CPX $2140: le no comeco da instrucao */
+        v = q_le_porta_som(0u);                 /* CPX $2140: le no comeco da instrucao */
+        m->open_bus = v;                        /* como o q_le */
         p = (uint8_t)(p & (uint8_t)~(JS_P_N | JS_P_Z | JS_P_C));
         if (x >= v) p |= JS_P_C;
         if (x == v) p |= JS_P_Z;

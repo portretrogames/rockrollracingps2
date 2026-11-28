@@ -329,6 +329,23 @@ extern "C" void sc_static_sdsp_write(uint8_t address,uint8_t value){
   if(result!=JS_STOP_NONE){g_sdsp_static_failed=1u;g_sdsp_fail_reason=(uint32_t)result;g_sdsp_fail_phase=js_dsp_v10_33_phase(&g_dsp);}
 }
 extern "C" int sc_static_apu_sync_to_master(uint64_t m,char *e,size_t c){return sync_impl(m,e,c);}
+/* PS2 v3t: a leitura da porta logo depois da sincronizacao, como antes: a segunda sync_impl
+ * (mesmo instante, delta zero) so registra o encontro; depois le a porta e registra o evento.
+ * Se a primeira falha, a segunda falharia igual (as mesmas guardas): devolve 0 com o erro. */
+extern "C" uint8_t sc_static_apu_sync_le_porta(uint64_t m,unsigned p,int *ok,char *e,size_t c){
+  if(ok) *ok=0;
+  if(p>=4u){copy_error(e,c,"Invalid static APUIO port.");return 0;}
+  if(!sync_impl(m,e,c)) return 0;
+#ifdef RNRR_CONFERIR
+  if(!sync_impl(m,e,c)) return 0;
+#else
+  record_rendezvous(m,g_cycles,0u);
+#endif
+  const uint8_t value=(uint8_t)SC_STATIC_SNES::smp.port_read(p);
+  record_cpu_port(0u,m,p,value);
+  if(ok) *ok=1;
+  return value;
+}
 extern "C" int sc_static_apu_cpu_write_port(uint64_t m,unsigned p,uint8_t v,char *e,size_t c){
   if(p>=4u){copy_error(e,c,"Invalid static APUIO port.");return 0;}if(!sync_impl(m,e,c))return 0;
   SC_STATIC_SNES::cpu.port_write((uint8)p,v);record_cpu_port(1u,m,p,v);return 1;

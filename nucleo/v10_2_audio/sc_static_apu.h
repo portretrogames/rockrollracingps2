@@ -84,6 +84,9 @@ void sc_static_sdsp_write(uint8_t address,uint8_t value);
 int sc_static_apu_sync_to_master(uint64_t master_clock,char *error,size_t error_capacity);
 int sc_static_apu_cpu_write_port(uint64_t master_clock,unsigned port,uint8_t value,char *error,size_t error_capacity);
 uint8_t sc_static_apu_cpu_read_port(uint64_t master_clock,unsigned port,int *ok,char *error,size_t error_capacity);
+/* PS2 v3t: sincroniza e le a porta numa chamada so (o mesmo que sync_to_master + cpu_read_port
+ * no mesmo instante). Sem -DRNRR_CONFERIR. */
+uint8_t sc_static_apu_sync_le_porta(uint64_t master_clock,unsigned port,int *ok,char *error,size_t error_capacity);
 int sc_static_apu_status(SCStaticApuStatus *status);
 int sc_static_apu_read_aram(uint32_t offset,void *output,size_t bytes);
 int sc_static_apu_read_dsp_register(uint8_t address,uint8_t *value);

@@ -148,6 +148,17 @@ static void q_som_em_dia(void) {
     Q.info.sincronizacoes_som++;
 }
 
+/* PS2 v3t: leitura de $2140-$2143 (o mesmo que q_som_em_dia + js_v10_2_apu_cpu_read em q_le_b) */
+static uint8_t q_le_porta_som(uint8_t porta) {
+    JSV10_2Machine *m = Q.m;
+    uint64_t agora = Q.base + Q.vclock;
+    uint8_t v;
+    if (agora > m->scheduler.master_clock) m->scheduler.master_clock = agora;
+    if (js_v10_2_apu_sync_le(&m->apu, m->scheduler.master_clock, porta, &v) != JSV10_2_APU_OK) v = 0;
+    Q.info.sincronizacoes_som++;
+    return v;
+}
+
 static int q_sistema(uint8_t banco) { return banco <= 0x3Fu || (banco >= 0x80u && banco <= 0xBFu); }
 
 static uint8_t q_le_b(void *ctx, uint8_t r);
@@ -218,8 +229,7 @@ static uint8_t q_le_b(void *ctx, uint8_t r) {
         q_acesso_ppu(&a);
         if (js_v10_2_ppu_read(&m->ppu, (uint16_t)(0x2100u + r), &a, &v) != JSV10_2_PPU_OK) v = m->open_bus;
     } else if (r <= 0x7Fu) {
-        q_som_em_dia();
-        if (js_v10_2_apu_cpu_read(&m->apu, (uint8_t)(r & 3u), &v) != JSV10_2_APU_OK) v = 0;
+        v = q_le_porta_som((uint8_t)(r & 3u));
     } else if (r == 0x80u) {
         v = m->wram[m->wram_position & 0x1FFFFu];
         m->wram_position = (m->wram_position + 1u) & 0x1FFFFu;

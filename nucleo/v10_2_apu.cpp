@@ -109,6 +109,23 @@ extern "C" JSV10_2ApuResult js_v10_2_apu_cpu_read(JSV10_2Apu *apu, uint8_t port,
 #endif
 }
 
+/* PS2 v3t: a espera do eco do som (quadro_rotinas.inc) le a porta milhares de vezes por quadro
+ * nos picos da corrida; cada leitura era sync + cpu_read, com as guardas e a sincronizacao de
+ * delta zero repetidas. Fora do caso comum (ou com -DRNRR_CONFERIR), as duas chamadas de antes. */
+extern "C" JSV10_2ApuResult js_v10_2_apu_sync_le(JSV10_2Apu *apu, uint64_t master_clock, uint8_t port, uint8_t *value) {
+#ifndef RNRR_CONFERIR
+    if (apu && g_owner == apu && value && apu->acquired && master_clock >= apu->last_master_clock) {
+        int ok = 0;
+        *value = sc_static_apu_sync_le_porta(master_clock, port & 3u, &ok, apu->last_error, sizeof(apu->last_error));
+        apu->last_master_clock = master_clock;
+        return ok ? JSV10_2_APU_OK : update_status(apu, false);
+    }
+#endif
+    const JSV10_2ApuResult r = js_v10_2_apu_sync(apu, master_clock);
+    (void)r;   /* como antes: a leitura vem depois, deu certo ou nao */
+    return js_v10_2_apu_cpu_read(apu, port, value);
+}
+
 extern "C" JSV10_2ApuResult js_v10_2_apu_cpu_write(JSV10_2Apu *apu, uint8_t port, uint8_t value) {
     if (!apu || g_owner != apu || !apu->acquired) return JSV10_2_APU_PROTOCOL_ERROR;
     const int ok = sc_static_apu_cpu_write_port(apu->last_master_clock, port & 3u, value,
