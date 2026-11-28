@@ -231,3 +231,8 @@ Nos picos da corrida (linhas 39-40, 46-47 e 51-52 do medidor) o 65816 manda dado
 | `sc_static_apu.cpp` | `sync_impl` volta logo quando o relógio pedido é o atual (`master==g_master`): pula a segunda sincronização de delta zero em cada leitura da porta. | 14,04 para 13,83 ms; pior quadro 26,5 para 25,5 ms |
 
 CRCs iguais: 2400 = 3EC5F1FE/76078022, 7200 = A3403867/604125A0, CONFERIR = D1C6861A.
+
+Revisão do v3s (Antigravity + Codex), sem defeito de execução (3 achados BAIXA):
+- **Corrigidos:** o retorno de delta zero do `sync_impl` fica fora do `-DRNRR_CONFERIR`, que volta a conferir o acumulador em toda sincronização; o comentário de `sc_audio_clock_div33` diz a pré-condição real (o chamador passa no máximo 5.140.062.460).
+- **Descartado:** "o retorno de delta zero pode pular algum efeito do resto do `sync_impl`": com delta zero o laço não roda e o resto da fase não muda; está documentado no comentário.
+- O `check.sh` esperava os CRCs de som da base, de antes da v3j (DSP por amostra, mudança registrada acima). Atualizado para 400 = 3F79536D e 7200 = 24E29C18, conferidos iguais na v3j, na v3r e na v3s.

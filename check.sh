@@ -14,9 +14,11 @@ case "$MODO" in completo|rapido) ;; *) echo "uso: $0 [rapido]"; exit 1 ;; esac
 [ -f testes/compilar_bench_pc.sh ] || { echo "ERRO: rode dentro de Codigo/"; exit 1; }
 
 ROM="../ROM/Rock N' Roll Racing (USA).sfc"
-# CRCs esperados (imagem, som), iguais ao BASE=1 (runtime original da base)
-CRC_400_IMG=5D420C16;  CRC_400_SOM=9003AD58
-CRC_7200_IMG=D53C3CC4; CRC_7200_SOM=6595B005
+# CRCs esperados (imagem, som). A imagem e igual ao BASE=1 (runtime original da base). O som mudou
+# na v3j (DSP por amostra, decisao registrada no nucleo/ORIGEM.md; base: 400 9003AD58, 7200 6595B005)
+# e nao mudou depois (conferido na v3s contra a v3j).
+CRC_400_IMG=5D420C16;  CRC_400_SOM=3F79536D
+CRC_7200_IMG=D53C3CC4; CRC_7200_SOM=24E29C18
 
 LOG_BUILD=$(mktemp /tmp/rnrr_check_build.XXXXXX)
 LOG_BENCH=$(mktemp /tmp/rnrr_check_bench.XXXXXX)

@@ -24,7 +24,9 @@
 static inline uint32_t sc_audio_clock_div33(uint64_t a, uint32_t *resto) {
     const uint32_t alto = (uint32_t)(a >> 32), baixo = (uint32_t)a;   /* alto e 0 ou 1 */
     uint32_t q = 0u, x = baixo;
-    if (alto) { q = 13089u; x = baixo + 139171u; }                    /* nao estoura: a < 2 * 2^32 */
+    /* pre-condicao: a <= 2^32 + (UINT32_MAX - 139171). O unico chamador passa no maximo
+     * 328124 * 15664 + 328124 = 5.140.062.460 (baixo + 139171 <= 845.234.335, cabe em 32 bits). */
+    if (alto) { q = 13089u; x = baixo + 139171u; }
     q += x / SC_AUDIO_CLOCK_RATIO_DENOMINATOR;
     *resto = x % SC_AUDIO_CLOCK_RATIO_DENOMINATOR;
     return q;

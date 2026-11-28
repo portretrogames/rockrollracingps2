@@ -149,8 +149,12 @@ int sync_impl(uint64_t master,char *error,size_t cap){
   if(SC_STATIC_SNES::smp.sc_aot_failed_value)return fail_message(error,cap);
   if(g_sdsp_static_failed)return fail_dsp_message(error,cap);
   /* PS2 v3s: o mesmo instante da ultima sincronizacao (a leitura da porta logo depois do
-   * q_som_em_dia): nada anda; so o registro (o mesmo contador e o mesmo hash de antes). */
+   * q_som_em_dia): nada anda; so o registro (o mesmo contador e o mesmo hash de antes). Com delta
+   * zero o resto do sync_impl nao faz nada alem disso (o laco nao roda e o resto da fase nao muda,
+   * pois g_phase_remainder < 328125). Com -DRNRR_CONFERIR segue o caminho inteiro, com a conferencia. */
+#ifndef RNRR_CONFERIR
   if(master==g_master){record_rendezvous(master,g_cycles,0u);if(error&&cap)error[0]='\0';return 1;}
+#endif
   const uint64_t master_delta=master-g_master;
   uint64_t delta=sc_audio_clock_advance(master_delta,&g_phase_remainder);
   const uint64_t target=g_cycles+delta;
