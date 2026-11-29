@@ -46,10 +46,6 @@ JSV10_2ApuResult js_v10_2_apu_sync(JSV10_2Apu *a, uint64_t master_clock);
 JSV10_2ApuResult js_v10_2_apu_cpu_read(JSV10_2Apu *a, uint8_t port, uint8_t *value);
 /* PS2 v3t: js_v10_2_apu_sync(master) seguido de js_v10_2_apu_cpu_read, numa chamada so. */
 JSV10_2ApuResult js_v10_2_apu_sync_le(JSV10_2Apu *a, uint64_t master_clock, uint8_t port, uint8_t *value);
-/* PS2 v3v: ate `max` vezes js_v10_2_apu_sync_le no instante m0 + k*passo, parando ao ler `valor`.
- * Devolve quantas leituras fez (0: use o caminho de sempre); *value = a ultima; *res = o resultado dela. */
-unsigned js_v10_2_apu_espera(JSV10_2Apu *a, uint64_t m0, uint32_t passo, unsigned max, uint8_t port, uint8_t valor,
-                             uint8_t *value, JSV10_2ApuResult *res);
 JSV10_2ApuResult js_v10_2_apu_cpu_write(JSV10_2Apu *a, uint8_t port, uint8_t value);
 void js_v10_2_apu_set_sink(JSV10_2AudioSink sink, void *context);
 int js_v10_2_apu_read_aram(uint32_t offset, void *output, size_t bytes);
