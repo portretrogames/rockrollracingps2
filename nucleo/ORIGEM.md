@@ -287,3 +287,13 @@ CRCs iguais depois das correções (2400, 7200, `check.sh`, `RNRR_CONFERIR`); PC
 - (Gemini MÉDIA) **Corrigido:** o 1º salto era calculado duas vezes; agora a conta da guarda é usada na 1ª volta. (A parte "divisão de 64 bits" não vale: é o caminho de 32 bits.)
 - (Gemini BAIXA) **Corrigido:** o teto do lote só divide quando vale (`max*passo` antes).
 CRCs iguais (2400, 7200, `check.sh`, `RNRR_CONFERIR`, `RNRR_DSP_FASES` D1C6861A).
+
+## Sprites de cada linha por máscara e cores por tabela (v3w, 29/11/2026)
+
+Depois da v3u, o que sobrava do desenho dos OBJ no EE era o `objline` (~4.500 instruções do PC por linha nos picos): os 128 objetos conferidos em toda linha (com cópia da estrutura), e a cor de cada ponto tirada bit a bit.
+
+| Arquivo | Mudança | Resultado (PC, callgrind, quadros 2340-2400 com o GS) |
+|---|---|---|
+| `v10_2_renderer.c` | Quando os objetos decodificados mudam (o cache `objs_decodificados`, pela OAM e pelo $2101), `obj_mascaras` monta uma máscara de 128 bits por linha (objeto n na linha y se `((y+1-o.y)&255) < o.height` e o teste de x passa, os dois testes do laço original). O `objline` percorre só os bits da linha, na mesma ordem (first..127, 0..first-1; o próximo bit pelo de Bruijn, o R5900 não tem ctz) e com o mesmo limite de 32 (`range_over`, por uma variável local: o desenhador de software não zera a flag por linha). As 8 cores de um tile saem de uma tabela (cada byte do plano espalhado em 8 bytes, uma tabela para o espelhado); um tile sem ponto na linha não escreve nada. `-DRNRR_PPU_ANTIGA` mantém o `objline` de antes. | `objline` 60,4 para 17,5 milhões de instruções (-71%); `g_linha` (OBJ do desenho pelo GS) 72,4 para 29,5 (-59%). Console: medir. |
+
+Conferido: teste sorteado (OAM, VRAM, $2101, `first`, flags já ligadas) do `objline` novo contra o da v3v, 960 mil linhas, 0 diferentes (37 mil com `range_over`, 168 mil com `time_over`, ~2.000 voltas com `first` != 0); GS no modo quadro 7200 quadros, 0 diferentes; CRCs iguais (modo quadro 2400/7200, `check.sh` 400/7200 — o desenhador de software usa o mesmo `objline`).

@@ -117,18 +117,89 @@ static TgObject g_obj[128];
 static uint32_t g_obj_versao,g_obj_geracao;
 static int g_obj_sel=-1;
 static const JSV10_2Ppu *g_obj_ppu;
+#ifndef RNRR_PPU_ANTIGA
+static void obj_mascaras(const TgObject *objs);
+#endif
 static const TgObject *objs_decodificados(void){
     unsigned n;
 #ifndef RNRR_PPU_ANTIGA
     if(g_obj_ppu==g_i&&g_obj_geracao==g_i->ps2_geracao&&g_obj_versao==g_i->ps2_versao_oam&&g_obj_sel==(int)regv(0x2101u))return g_obj;
 #endif
     for(n=0;n<128u;n++)g_obj[n]=decobj(n);
+#ifndef RNRR_PPU_ANTIGA
+    obj_mascaras(g_obj);   /* v3w: objetos de cada linha (objline) */
+#endif
     g_obj_ppu=g_i;g_obj_geracao=g_i->ps2_geracao;g_obj_versao=g_i->ps2_versao_oam;g_obj_sel=regv(0x2101u);
     return g_obj;
 }
 /* PS2 v3u: faixa de x com OBJ na ultima linha calculada (x0 > x1: nenhum), para o desenho pelo GS */
 static unsigned g_obj_x0=256u,g_obj_x1=0u;
+#ifdef RNRR_PPU_ANTIGA
 static void objline(unsigned y,uint8_t pals[256],uint8_t pris[256]){TgObjectLine items[32];TgObjectTile tiles[34];unsigned ic=0,tc=0,scan,i,t,p;uint8_t sel=regv(0x2101u);unsigned first=g_i->enable_oam_priority?((unsigned)g_i->internal_oam_address>>1)&127u:0u;const TgObject*objs=objs_decodificados();memset(pals,0,256);memset(pris,0,256);unsigned fx0=256u,fx1=0u;for(scan=0;scan<128;scan++){unsigned n=(first+scan)&127u;TgObject o=objs[n];uint8_t line=(uint8_t)((y+1u-o.y)&0xffu);if((o.x<=256u||(uint32_t)o.x+o.width-1u>=512u)&&line<o.height){if(ic>=32){g_i->range_over=1u;break;}items[ic].object=o;items[ic].line=line;ic++;}}for(i=ic;i>0;i--){TgObject o=items[i-1].object;unsigned yy=items[i-1].line,xx=o.x&511u,base=(sel&7u)<<13,cx=o.character&15u,cy,tw,tx;if(o.vflip){if(o.width==o.height)yy=o.height-1u-yy;else if(yy<o.width)yy=o.width-1u-yy;else yy=o.width+(o.width-1u)-(yy-o.width);}if(o.name_select)base+=(1u+((sel>>3)&3u))<<12;cy=(((o.character>>4)+(yy>>3))&15u)<<4;tw=o.width>>3;for(tx=0;tx<tw;tx++){unsigned ox=(xx+(tx<<3))&511u,mx,ad,a0,a1;uint16_t w0,w1;if(xx!=256u&&ox>=256u&&ox+7u<512u)continue;mx=o.hflip?tw-1u-tx:tx;ad=base+((cy+((cx+mx)&15u))<<4);ad=(ad&0xfff0u)+(yy&7u);a0=(ad*2u)&0xffffu;a1=((ad+8u)*2u)&0xffffu;w0=vr16(a0);w1=vr16(a1);if(tc>=34){g_i->time_over=1u;break;}tiles[tc].x=(uint16_t)ox;tiles[tc].priority=o.priority;tiles[tc].palette=(uint8_t)(128u+(o.palette<<4));tiles[tc].hflip=o.hflip;tiles[tc].data=(uint32_t)w0|((uint32_t)w1<<16);tc++;}if(tc>=34){g_i->time_over=1u;break;}}for(t=0;t<tc;t++){unsigned xx=tiles[t].x;for(p=0;p<8;p++){unsigned shift;uint8_t col;xx&=511u;if(xx<256u){shift=tiles[t].hflip?p:7u-p;col=(uint8_t)(((tiles[t].data>>shift)&1u)|(((tiles[t].data>>(shift+8u))&1u)<<1)|(((tiles[t].data>>(shift+16u))&1u)<<2)|(((tiles[t].data>>(shift+24u))&1u)<<3));if(col){pals[xx]=(uint8_t)(tiles[t].palette+col);pris[xx]=tiles[t].priority;if(xx<fx0)fx0=xx;if(xx>fx1)fx1=xx;}}xx++;}}g_obj_x0=fx0;g_obj_x1=fx1;}
+#else
+/* PS2 v3w: o mesmo objline (mesma ordem, mesmos limites de 32 objetos e 34 tiles, mesmas
+ * flags), com duas trocas:
+ *  - os objetos da linha saem de uma mascara de 128 bits por linha, montada quando os objetos
+ *    decodificados mudam (objs_decodificados); antes os 128 eram conferidos em toda linha.
+ *    A mascara tem o objeto n na linha y quando ((y+1-o.y)&255) < o.height e o teste de x
+ *    passa (os dois testes do laco original; nenhum depende da linha alem disso);
+ *  - as 8 cores de um tile saem de uma tabela (cada byte do plano espalhado em 8 bytes, um por
+ *    ponto); um tile sem nenhum ponto na linha nao escreve nada (como antes). */
+static uint32_t g_obj_linhas[256][4];
+static uint64_t g_esp_obj[2][256];   /* [hflip][byte]: byte k = bit (hflip ? k : 7-k) */
+static int g_esp_obj_ok;
+static void obj_mascaras(const TgObject *objs){
+    unsigned n,k;
+    memset(g_obj_linhas,0,sizeof(g_obj_linhas));
+    for(n=0;n<128u;n++){
+        const TgObject *o=&objs[n];
+        if(!(o->x<=256u||(uint32_t)o->x+o->width-1u>=512u))continue;
+        for(k=0;k<o->height;k++){const unsigned y=(o->y+k-1u)&0xffu;g_obj_linhas[y][n>>5]|=1u<<(n&31u);}
+    }
+}
+static unsigned obj_ctz(uint32_t b){   /* b != 0; de Bruijn (o R5900 nao tem ctz) */
+    static const uint8_t t[32]={0,1,28,2,29,14,24,3,30,22,20,15,25,17,4,8,31,27,13,23,21,19,16,7,26,12,18,6,11,5,10,9};
+    return t[((b&(0u-b))*0x077CB531u)>>27];
+}
+static void objline(unsigned y,uint8_t pals[256],uint8_t pris[256]){
+    TgObjectLine items[32];TgObjectTile tiles[34];unsigned ic=0,tc=0,i,t,p,parte;uint8_t sel=regv(0x2101u);
+    unsigned first=g_i->enable_oam_priority?((unsigned)g_i->internal_oam_address>>1)&127u:0u;
+    const TgObject*objs=objs_decodificados();const uint32_t *mk=g_obj_linhas[y&0xffu];
+    unsigned fx0=256u,fx1=0u;int cheio=0;   /* 33o objeto na linha: range_over e para (como o break) */
+    memset(pals,0,256);memset(pris,0,256);
+    if(!g_esp_obj_ok){unsigned b,k;for(b=0;b<256u;b++){uint64_t a=0,f=0;for(k=0;k<8u;k++){a|=(uint64_t)((b>>(7u-k))&1u)<<(8u*k);f|=(uint64_t)((b>>k)&1u)<<(8u*k);}g_esp_obj[0][b]=a;g_esp_obj[1][b]=f;}g_esp_obj_ok=1;}
+    /* objetos na ordem first..127, 0..first-1 (como scan 0..127 com n = (first+scan)&127) */
+    for(parte=0;parte<2u&&!cheio;parte++){
+        const unsigned lo=parte?0u:first,hi=parte?first:128u;unsigned w;
+        for(w=lo>>5;w<4u&&(w<<5)<hi;w++){
+            uint32_t bits=mk[w];
+            if(!bits)continue;
+            if((w<<5)<lo)bits&=~0u<<(lo&31u);
+            if(hi<(w<<5)+32u)bits&=(1u<<(hi&31u))-1u;
+            while(bits){
+                const unsigned n=(w<<5)+obj_ctz(bits);const TgObject *o=&objs[n];
+                bits&=bits-1u;
+                if(ic>=32){g_i->range_over=1u;cheio=1;break;}
+                items[ic].object=*o;items[ic].line=(uint8_t)((y+1u-o->y)&0xffu);ic++;
+            }
+            if(cheio)break;
+        }
+    }
+    for(i=ic;i>0;i--){TgObject o=items[i-1].object;unsigned yy=items[i-1].line,xx=o.x&511u,base=(sel&7u)<<13,cx=o.character&15u,cy,tw,tx;if(o.vflip){if(o.width==o.height)yy=o.height-1u-yy;else if(yy<o.width)yy=o.width-1u-yy;else yy=o.width+(o.width-1u)-(yy-o.width);}if(o.name_select)base+=(1u+((sel>>3)&3u))<<12;cy=(((o.character>>4)+(yy>>3))&15u)<<4;tw=o.width>>3;for(tx=0;tx<tw;tx++){unsigned ox=(xx+(tx<<3))&511u,mx,ad,a0,a1;uint16_t w0,w1;if(xx!=256u&&ox>=256u&&ox+7u<512u)continue;mx=o.hflip?tw-1u-tx:tx;ad=base+((cy+((cx+mx)&15u))<<4);ad=(ad&0xfff0u)+(yy&7u);a0=(ad*2u)&0xffffu;a1=((ad+8u)*2u)&0xffffu;w0=vr16(a0);w1=vr16(a1);if(tc>=34){g_i->time_over=1u;break;}tiles[tc].x=(uint16_t)ox;tiles[tc].priority=o.priority;tiles[tc].palette=(uint8_t)(128u+(o.palette<<4));tiles[tc].hflip=o.hflip;tiles[tc].data=(uint32_t)w0|((uint32_t)w1<<16);tc++;}if(tc>=34){g_i->time_over=1u;break;}}
+    for(t=0;t<tc;t++){
+        const uint32_t d=tiles[t].data;const uint64_t *e=g_esp_obj[tiles[t].hflip?1:0];
+        const uint64_t cores=e[d&0xffu]|(e[(d>>8)&0xffu]<<1)|(e[(d>>16)&0xffu]<<2)|(e[d>>24]<<3);
+        unsigned xx=tiles[t].x;
+        if(!cores)continue;   /* nenhum ponto do tile nesta linha */
+        for(p=0;p<8;p++){
+            xx&=511u;
+            if(xx<256u){const uint8_t col=(uint8_t)(cores>>(8u*p));if(col){pals[xx]=(uint8_t)(tiles[t].palette+col);pris[xx]=tiles[t].priority;if(xx<fx0)fx0=xx;if(xx>fx1)fx1=xx;}}
+            xx++;
+        }
+    }
+    g_obj_x0=fx0;g_obj_x1=fx1;
+}
+#endif
 static uint8_t wnib(unsigned l){if(l<2)return(uint8_t)((regv(0x2123u)>>(l*4u))&15u);if(l<4)return(uint8_t)((regv(0x2124u)>>((l-2u)*4u))&15u);if(l==4)return regv(0x2125u)&15u;return regv(0x2125u)>>4;}static unsigned wlogic(unsigned l){if(l<4)return(regv(0x212au)>>(l*2u))&3u;if(l==4)return regv(0x212bu)&3u;return(regv(0x212bu)>>2)&3u;}static int inside(unsigned x,unsigned a,unsigned b){return a<=b&&x>=a&&x<=b;}static int wmask(unsigned l,unsigned x){uint8_t n=wnib(l);int e1=(n&2)!=0,e2=(n&8)!=0,v1=inside(x,regv(0x2126u),regv(0x2127u)),v2=inside(x,regv(0x2128u),regv(0x2129u));unsigned q;if(!e1&&!e2)return 0;if(n&1)v1=!v1;if(n&4)v2=!v2;if(!e1)return v2;if(!e2)return v1;q=wlogic(l);if(q==0)return v1||v2;if(q==1)return v1&&v2;if(q==2)return v1!=v2;return v1==v2;}static int applies(unsigned s,int in){if(s==0)return 0;if(s==1)return!in;if(s==2)return in;return 1;}
 static TgPixel screenpx(unsigned mask,unsigned wen,unsigned x,unsigned y,uint8_t opal,uint8_t opri){TgPixel best;unsigned mode=regv(0x2105u)&7u,l;memset(&best,0,sizeof(best));best.color=cg(0);best.layer=5;for(l=0;l<4;l++){TgPixel c;if((mask&(1u<<l))==0)continue;if((wen&(1u<<l))&&wmask(l,x))continue;if(mode==7){if(!mode7_pixel(l,x,y,&c))continue;}else{if(!bpp(mode,l)||!tiled_pixel(l,x,y,&c))continue;}if(!c.transparent&&c.priority>best.priority)best=c;}if((mask&0x10u)&&opal){uint8_t pr=objpri(mode,opri);if(!((wen&0x10u)&&wmask(4,x))&&pr>best.priority){best.color=cg(opal);best.palette_index=opal;best.priority=pr;best.layer=4;best.obj_palette=(uint8_t)((opal-128u)>>4);}}return best;}
 
