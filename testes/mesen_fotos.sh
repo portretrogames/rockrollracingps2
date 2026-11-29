@@ -12,15 +12,16 @@ AQUI="$(cd "$(dirname "$0")/.." && pwd)"
 ROM_PADRAO="$AQUI/../ROM/Rock N' Roll Racing (USA).sfc"   # o apostrofo do nome fora do ${...:-}
 ROM="${ROM:-$ROM_PADRAO}"
 MESEN="${MESEN:-$HOME/.local/bin/mesen}"
-CONF="$HOME/.config/MesenCE/settings.json"
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/MesenCE/settings.json"
 [ $# -ge 2 ] || { echo "uso: $0 <pasta> <quadro> [quadro...]"; exit 1; }
 [ -f "$ROM" ] || { echo "ROM nao encontrada: $ROM"; exit 1; }
-[ -x "$MESEN" ] || { echo "Mesen nao encontrado: $MESEN"; exit 1; }
+MESEN_EXE="$(command -v "$MESEN" || true)"
+[ -n "$MESEN_EXE" ] && [ ! -d "$MESEN_EXE" ] || { echo "Mesen nao encontrado: $MESEN"; exit 1; }
 [ -f "$CONF" ] || { echo "abra o Mesen uma vez (falta $CONF)"; exit 1; }
 # quadros: inteiros positivos, normalizados (02400 vira 2400); conferidos antes de qualquer coisa
 QUADROS=()
 for q in "${@:2}"; do
-  [[ "$q" =~ ^[0-9]+$ ]] || { echo "quadro invalido: $q"; exit 1; }
+  [[ "$q" =~ ^0*[0-9]{1,7}$ ]] || { echo "quadro invalido: $q"; exit 1; }   # ate 9.999.999 (sem estouro)
   q=$((10#$q))
   if [ "$q" -lt 1 ]; then echo "quadro invalido: $q"; exit 1; fi
   QUADROS+=("$q")
@@ -39,36 +40,49 @@ printf '%s\n' "${QUADROS[@]}" > "$TMP/quadros.txt"
 # O Lua le a pasta e os quadros de fora (variavel de ambiente e arquivo): nada do usuario vira codigo.
 # Qualquer erro no Lua para o Mesen (senao ele fica rodando ate o timeout).
 cat > "$TMP/fotos.lua" <<'LUA'
-local pasta = os.getenv("RNRR_MESEN_SAIDA")
+local function falha(erro) emu.log("ERRO: " .. tostring(erro)); print("ERRO: " .. tostring(erro)); emu.stop(2) end
+local pasta, id = os.getenv("RNRR_MESEN_SAIDA"), os.getenv("RNRR_MESEN_ID")
 local alvos, ultimo = {}, 0
-for linha in io.lines(os.getenv("RNRR_MESEN_QUADROS")) do
-  local q = tonumber(linha); alvos[q] = true; if q > ultimo then ultimo = q end
-end
+local ok_ini, erro_ini = pcall(function()
+  if not pasta or not id then error("faltam RNRR_MESEN_SAIDA / RNRR_MESEN_ID") end
+  for linha in io.lines(os.getenv("RNRR_MESEN_QUADROS")) do
+    local q = tonumber(linha); alvos[q] = true; if q > ultimo then ultimo = q end
+  end
+end)
+if not ok_ini then falha(erro_ini); return end
 local quadro = 0
 local function foto(q)
   local nome = pasta .. "/mesen_" .. q .. ".png"
-  local f, erro = io.open(nome .. ".tmp", "wb")
-  if not f then error("nao abriu " .. nome .. ": " .. tostring(erro)) end
-  local ok, erro2 = f:write(emu.takeScreenshot())
-  local fechou = f:close()
-  if not ok or not fechou then os.remove(nome .. ".tmp"); error("nao gravou " .. nome .. ": " .. tostring(erro2)) end
-  local r, erro3 = os.rename(nome .. ".tmp", nome)
-  if not r then os.remove(nome .. ".tmp"); error("nao renomeou " .. nome .. ": " .. tostring(erro3)) end
+  local tmp = nome .. "." .. id .. ".tmp"   -- unico por execucao
+  local dados = emu.takeScreenshot()
+  if type(dados) ~= "string" or #dados == 0 then error("captura vazia no quadro " .. q) end
+  local f, erro = io.open(tmp, "wb")
+  if not f then error("nao abriu " .. tmp .. ": " .. tostring(erro)) end
+  local ok, erro2 = f:write(dados)
+  local fechou, erro_f = f:close()
+  if not ok or not fechou then os.remove(tmp); error("nao gravou " .. nome .. ": " .. tostring(erro2 or erro_f)) end
+  local r, erro3 = os.rename(tmp, nome)
+  if not r then os.remove(tmp); error("nao renomeou " .. nome .. ": " .. tostring(erro3)) end
 end
 emu.addEventCallback(function()
   quadro = quadro + 1
   if alvos[quadro] then
     local ok, erro = pcall(foto, quadro)
-    if not ok then emu.log("ERRO: " .. tostring(erro)); print("ERRO: " .. tostring(erro)); emu.stop(2); return end
+    if not ok then falha(erro); return end
   end
   if quadro >= ultimo then emu.stop(0) end
 end, emu.eventType.endFrame)
 LUA
-if ! RNRR_MESEN_SAIDA="$SAI" RNRR_MESEN_QUADROS="$TMP/quadros.txt" XDG_CONFIG_HOME="$TMP" \
-     timeout -k 5 200 xvfb-run -a "$MESEN" --testRunner --enableStdout --doNotSaveSettings --timeout=180 \
-     "$ROM" "$TMP/fotos.lua" > "$TMP/saida.txt" 2>&1; then
-  grep -v 'Uninitialized memory read' "$TMP/saida.txt" | grep -E 'ERRO|rror' | tail -5 || true
-  echo "o Mesen falhou"; exit 1
+rc=0
+RNRR_MESEN_SAIDA="$SAI" RNRR_MESEN_ID="$$" RNRR_MESEN_QUADROS="$TMP/quadros.txt" XDG_CONFIG_HOME="$TMP" \
+  timeout -k 5 200 xvfb-run -a "$MESEN_EXE" --testRunner --enableStdout --doNotSaveSettings --timeout=180 \
+  "$ROM" "$TMP/fotos.lua" > "$TMP/saida.txt" 2>&1 || rc=$?
+if [ "$rc" -ne 0 ]; then
+  msg="$(grep -v 'Uninitialized memory read' "$TMP/saida.txt" | grep -E 'ERRO|rror' | tail -5 || true)"
+  [ -n "$msg" ] || msg="$(grep -v 'Uninitialized memory read' "$TMP/saida.txt" | tail -10 || true)"
+  printf '%s\n' "$msg"
+  [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ] && echo "(tempo esgotado)"
+  echo "o Mesen falhou (codigo $rc)"; exit 1
 fi
 python3 - "$SAI" "${QUADROS[@]}" <<'PY'
 import sys
