@@ -94,6 +94,12 @@ núcleo e a regra do CRC: `nucleo/ORIGEM.md`. Não existe `CHECKLISTS.md` neste 
     no `check.sh` (que já zera `OPT`, `PG` e `BASE`).
 15. **Bancada:** um `ps2ctl` por vez; nunca `pkill -f` com texto que está no próprio comando
     (catálogo B3/B4); contadores do EE em "ciclos" só em poucos quadros (catálogo B6).
+16. **Sempre comparar com o jogo num emulador de Super Nintendo** (pedido do Guilherme, 29/11/2026):
+    imagem (cores, tamanho, proporção), velocidade e som do port no PS2 se conferem contra o mesmo
+    momento do jogo no emulador (o Mesen está em `~/.local/bin/mesen`), não só contra o bench do PC.
+    Fotos do Mesen em quadros escolhidos: `bash testes/mesen_fotos.sh <pasta> 2400 2700` (sem janela;
+    o Mesen também tem trace logger, visualizador de eventos, memória e profiler para estudar o jogo).
+    O teste do GS no PC (`gs/gs_pc.c`) não pega erro das CLUTs do GS (o HUD lilás da v3x passou nele).
 
 ## Comandos (dentro de `Codigo/`)
 - **Bench no PC:** `bash testes/compilar_bench_pc.sh` → `build/bench_pc/bench` (`PG=1` gprof;
