@@ -272,3 +272,12 @@ Nos picos da corrida o 65816 lê a porta 0 do som ~900 vezes por quadro na esper
 | `sc_static_apu.cpp/.h`, `v10_2_apu.cpp/.h`, `quadro_rotinas.inc` | `sc_static_apu_espera_porta` (por `js_v10_2_apu_espera`) faz as leituras da espera num laço só: em cada uma, o mesmo da `sync_impl` + leitura (SPC700 até o instante, os dois registros do encontro, a leitura e o registro do evento), parando ao ler o valor esperado ou no limite de voltas antes do evento. Os timers, o DSP e as amostras são acertados uma vez no fim (os três andam pela diferença de ciclos). Da 2ª leitura em diante o delta é sempre o da volta: o relógio do som anda por soma com vai-um, sem divisão. Só quando o relógio do agendador não está à frente; com `-DRNRR_CONFERIR`, falha do som ou fora disso, o laço de antes. | PC (callgrind, quadros 2340-2400 da corrida, só lógica): 290,9 para 279,4 milhões de instruções (-4%). Console: medir (PS2 desligado no dia). |
 
 CRCs iguais: modo quadro 2400 som 3EC5F1FE (imagem 3BC0F1DB no PC), 7200 som A3403867 (imagem 43755A65); `RNRR_CONFERIR` D1C6861A; `check.sh` 400 e 7200 iguais.
+
+Revisão do v3v (Antigravity + Codex), casos de borda que o jogo não alcança, todos corrigidos:
+- (Gemini ALTA) `passo*15664` estourava 32 bits com passo >= 274.194: a guarda agora é `passo <= UINT32_MAX/15664`.
+- (Gemini ALTA, Codex MÉDIA) um 1º salto maior que um bloco (131.072 ciclos do SPC700) mudava o resto da fase antes de desistir: o 1º salto é calculado numa cópia e, se não couber, a função devolve 0 sem mexer em nada (o chamador segue pela sincronização de sempre).
+- (Codex MÉDIA) com a escrita do eco ligada, o DSP pode escrever em $F4-$F7 na ARAM antes da leitura: nesse caso timers e DSP andam a cada volta, logo depois do SPC700, como na `sync_impl` (conferido com `-DRNRR_DSP_FASES`, que passa sempre por esse ramo: som D1C6861A, igual ao `RNRR_CONFERIR`).
+- (Gemini MÉDIA, Codex BAIXA) fila de amostras num lote muito longo: teto de 2^20 ciclos mestres por chamada.
+- (Gemini BAIXA) multiplicação de 64 bits por volta virou soma.
+- Descartado: "não acertar timers e DSP depois de uma falha": a `sync_impl` original também acerta antes de conferir a falha.
+CRCs iguais depois das correções (2400, 7200, `check.sh`, `RNRR_CONFERIR`); PC 279,6 milhões de instruções nos picos.

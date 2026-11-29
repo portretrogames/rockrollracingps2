@@ -364,15 +364,27 @@ extern "C" unsigned sc_static_apu_espera_porta(uint64_t m0,uint32_t passo,unsign
   unsigned n=0;
   uint8_t v=0;
   *ok=1;
-  if(!g_acquired||p>=4u||!max||m0<g_master||!passo||passo>=SC_AUDIO_CLOCK_RATIO_DENOMINATOR||
+  /* passo*15664 cabe em 32 bits (passo <= 274.194; na espera sao dezenas de ciclos) */
+  if(!g_acquired||p>=4u||!max||m0<g_master||!passo||passo>UINT32_MAX/SC_AUDIO_CLOCK_RATIO_NUMERATOR||
      SC_STATIC_SNES::smp.sc_aot_failed_value||g_sdsp_static_failed)return 0;
+  /* teto do lote: as amostras so saem no fim (a fila do DSP tem 8.192); 2^20 ciclos mestres sao
+   * ~1.600 amostras, mais o 1o salto (ate 131.072 ciclos do SPC700, ~4.100). Na espera, o
+   * limite e o proximo evento (uma linha): dezenas de voltas. */
+  if(max>(1u<<20)/passo)max=(1u<<20)/passo;
+  if(!max)return 0;
+  /* 1o salto: com uma copia do resto; se nao couber num bloco, nada muda e o chamador
+   * segue pelo caminho de sempre */
+  {
+    uint32_t r0=g_phase_remainder;
+    if(m0>g_master&&sc_audio_clock_advance(m0-g_master,&r0)>131072u)return 0;
+  }
   /* da 2a leitura em diante o delta e sempre `passo`: sc_audio_clock_advance(passo) sem divisao
    * (passo < 328125: o inteiro e 0 e o numerador passo*15664 + resto da qb + vai-um) */
   const uint32_t inc=passo*SC_AUDIO_CLOCK_RATIO_NUMERATOR;
   const uint32_t qb=inc/SC_AUDIO_CLOCK_RATIO_DENOMINATOR,rb=inc%SC_AUDIO_CLOCK_RATIO_DENOMINATOR;
+  uint64_t master=m0;
   PERFIL_INICIO(perfil_e0);
   while(n<max){
-    const uint64_t master=m0+(uint64_t)n*passo;
     const uint64_t master_delta=master-g_master;
     n++;
     if(master_delta){
@@ -382,12 +394,18 @@ extern "C" unsigned sc_static_apu_espera_porta(uint64_t m0,uint32_t passo,unsign
         delta=qb;
         if(r>=SC_AUDIO_CLOCK_RATIO_DENOMINATOR){r-=SC_AUDIO_CLOCK_RATIO_DENOMINATOR;delta++;}
         g_phase_remainder=r;
-      } else delta=sc_audio_clock_advance(master_delta,&g_phase_remainder);
+      } else delta=sc_audio_clock_advance(master_delta,&g_phase_remainder);   /* so o 1o (cabe, visto acima) */
       const uint64_t target=g_cycles+delta;
-      if(delta>131072u){*ok=0;break;}                 /* nunca na espera (o passo e curto) */
       if(delta){
         SC_STATIC_SNES::smp.clock-=(int32)delta;
         SC_STATIC_SNES::smp.enter();
+        /* com a escrita do eco ligada, o DSP pode escrever na ARAM (ate em $F4-$F7, onde fica
+         * o valor da porta): ai timers e DSP andam aqui, como na sync_impl. O jogo nunca liga
+         * (FLG bit 5 sempre 1); desligada, a ARAM nao muda pelo DSP e eles andam no fim. */
+#ifdef RNRR_DSP_AMOSTRA
+        if(!(g_dspr.regs[0x6c]&0x20u))
+#endif
+        { SC_STATIC_SNES::smp.timers_em_dia(); dsp_em_dia(); }
         if(SC_STATIC_SNES::smp.sc_aot_failed_value||g_sdsp_static_failed){*ok=0;break;}
       }
       g_cycles=target;g_master=master;record_rendezvous(master,target,master_delta);
@@ -396,6 +414,7 @@ extern "C" unsigned sc_static_apu_espera_porta(uint64_t m0,uint32_t passo,unsign
     v=(uint8_t)SC_STATIC_SNES::smp.port_read(p);
     record_cpu_port(0u,master,p,v);
     if(v==valor)break;
+    master+=passo;
   }
   SC_STATIC_SNES::smp.timers_em_dia();
   dsp_em_dia();
@@ -403,8 +422,7 @@ extern "C" unsigned sc_static_apu_espera_porta(uint64_t m0,uint32_t passo,unsign
     /* como a sync_impl: a leitura que falhou devolve 0 com a mensagem */
     *ok=0;v=0;
     if(SC_STATIC_SNES::smp.sc_aot_failed_value)fail_message(e,c);
-    else if(g_sdsp_static_failed)fail_dsp_message(e,c);
-    else copy_error(e,c,"Static S-SMP AOT wait step too large.");
+    else fail_dsp_message(e,c);
   } else drain_samples();
   PERFIL_FIM(PERFIL_SOM,perfil_e0);
   *lido=v;
