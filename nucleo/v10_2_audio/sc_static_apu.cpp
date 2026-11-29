@@ -370,14 +370,13 @@ extern "C" unsigned sc_static_apu_espera_porta(uint64_t m0,uint32_t passo,unsign
   /* teto do lote: as amostras so saem no fim (a fila do DSP tem 8.192); 2^20 ciclos mestres sao
    * ~1.600 amostras, mais o 1o salto (ate 131.072 ciclos do SPC700, ~4.100). Na espera, o
    * limite e o proximo evento (uma linha): dezenas de voltas. */
-  if(max>(1u<<20)/passo)max=(1u<<20)/passo;
+  if((uint64_t)max*passo>(1u<<20))max=(1u<<20)/passo;   /* so divide quando o teto vale */
   if(!max)return 0;
-  /* 1o salto: com uma copia do resto; se nao couber num bloco, nada muda e o chamador
-   * segue pelo caminho de sempre */
-  {
-    uint32_t r0=g_phase_remainder;
-    if(m0>g_master&&sc_audio_clock_advance(m0-g_master,&r0)>131072u)return 0;
-  }
+  /* 1o salto: com uma copia do resto (usada na 1a volta); se nao couber num bloco, nada muda
+   * e o chamador segue pelo caminho de sempre */
+  uint32_t r0=g_phase_remainder;
+  const uint64_t d0=m0>g_master?sc_audio_clock_advance(m0-g_master,&r0):0u;
+  if(d0>131072u)return 0;
   /* da 2a leitura em diante o delta e sempre `passo`: sc_audio_clock_advance(passo) sem divisao
    * (passo < 328125: o inteiro e 0 e o numerador passo*15664 + resto da qb + vai-um) */
   const uint32_t inc=passo*SC_AUDIO_CLOCK_RATIO_NUMERATOR;
@@ -394,18 +393,15 @@ extern "C" unsigned sc_static_apu_espera_porta(uint64_t m0,uint32_t passo,unsign
         delta=qb;
         if(r>=SC_AUDIO_CLOCK_RATIO_DENOMINATOR){r-=SC_AUDIO_CLOCK_RATIO_DENOMINATOR;delta++;}
         g_phase_remainder=r;
-      } else delta=sc_audio_clock_advance(master_delta,&g_phase_remainder);   /* so o 1o (cabe, visto acima) */
+      } else { delta=d0; g_phase_remainder=r0; }    /* so a 1a volta (o salto de m0 - g_master) */
       const uint64_t target=g_cycles+delta;
       if(delta){
         SC_STATIC_SNES::smp.clock-=(int32)delta;
         SC_STATIC_SNES::smp.enter();
-        /* com a escrita do eco ligada, o DSP pode escrever na ARAM (ate em $F4-$F7, onde fica
-         * o valor da porta): ai timers e DSP andam aqui, como na sync_impl. O jogo nunca liga
-         * (FLG bit 5 sempre 1); desligada, a ARAM nao muda pelo DSP e eles andam no fim. */
-#ifdef RNRR_DSP_AMOSTRA
-        if(!(g_dspr.regs[0x6c]&0x20u))
-#endif
-        { SC_STATIC_SNES::smp.timers_em_dia(); dsp_em_dia(); }
+        /* timers e DSP andam aqui, como na sync_impl: o DSP le a ARAM (amostras, eco) e com o eco
+         * ligado escreve nela (ate em $F4-$F7), entao a ordem com o SPC700 fica a mesma. Quase
+         * sempre e barato: em ~1 ciclo do SPC700 por volta raramente vence uma amostra. */
+        SC_STATIC_SNES::smp.timers_em_dia(); dsp_em_dia();
         if(SC_STATIC_SNES::smp.sc_aot_failed_value||g_sdsp_static_failed){*ok=0;break;}
       }
       g_cycles=target;g_master=master;record_rendezvous(master,target,master_delta);

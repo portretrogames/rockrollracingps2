@@ -281,3 +281,9 @@ Revisão do v3v (Antigravity + Codex), casos de borda que o jogo não alcança, 
 - (Gemini BAIXA) multiplicação de 64 bits por volta virou soma.
 - Descartado: "não acertar timers e DSP depois de uma falha": a `sync_impl` original também acerta antes de conferir a falha.
 CRCs iguais depois das correções (2400, 7200, `check.sh`, `RNRR_CONFERIR`); PC 279,6 milhões de instruções nos picos.
+
+2ª rodada da revisão do v3v:
+- (Codex MÉDIA) **Corrigido:** mesmo com a escrita do eco desligada, o DSP lê a ARAM (amostras BRR, eco); acertado só no fim, ele poderia ler um byte que o SPC700 mudou numa volta depois. Agora timers e DSP andam a cada volta logo depois do SPC700, como na `sync_impl` (a ordem SPC700/DSP é a mesma de antes, sem exceção). Custo: PC 281,5 milhões de instruções nos picos (era 290,9 na v3t; 279,6 com o DSP só no fim).
+- (Gemini MÉDIA) **Corrigido:** o 1º salto era calculado duas vezes; agora a conta da guarda é usada na 1ª volta. (A parte "divisão de 64 bits" não vale: é o caminho de 32 bits.)
+- (Gemini BAIXA) **Corrigido:** o teto do lote só divide quando vale (`max*passo` antes).
+CRCs iguais (2400, 7200, `check.sh`, `RNRR_CONFERIR`, `RNRR_DSP_FASES` D1C6861A).
