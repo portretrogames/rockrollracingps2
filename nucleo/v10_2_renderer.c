@@ -146,7 +146,7 @@ static void objline(unsigned y,uint8_t pals[256],uint8_t pris[256]){TgObjectLine
  *  - as 8 cores de um tile saem de uma tabela (cada byte do plano espalhado em 8 bytes, um por
  *    ponto); um tile sem nenhum ponto na linha nao escreve nada (como antes). */
 static uint32_t g_obj_linhas[256][4];
-static uint64_t g_esp_obj[2][256];   /* [hflip][byte]: byte k = bit (hflip ? k : 7-k) */
+static uint64_t g_esp_obj[256];   /* byte k = bit (7-k): a cor do ponto k; espelhado, a do ponto 7-k */
 static int g_esp_obj_ok;
 static void obj_mascaras(const TgObject *objs){
     unsigned n,k;
@@ -167,7 +167,7 @@ static void objline(unsigned y,uint8_t pals[256],uint8_t pris[256]){
     const TgObject*objs=objs_decodificados();const uint32_t *mk=g_obj_linhas[y&0xffu];
     unsigned fx0=256u,fx1=0u;int cheio=0;   /* 33o objeto na linha: range_over e para (como o break) */
     memset(pals,0,256);memset(pris,0,256);
-    if(!g_esp_obj_ok){unsigned b,k;for(b=0;b<256u;b++){uint64_t a=0,f=0;for(k=0;k<8u;k++){a|=(uint64_t)((b>>(7u-k))&1u)<<(8u*k);f|=(uint64_t)((b>>k)&1u)<<(8u*k);}g_esp_obj[0][b]=a;g_esp_obj[1][b]=f;}g_esp_obj_ok=1;}
+    if(!g_esp_obj_ok){unsigned b,k;for(b=0;b<256u;b++){uint64_t a=0;for(k=0;k<8u;k++)a|=(uint64_t)((b>>(7u-k))&1u)<<(8u*k);g_esp_obj[b]=a;}g_esp_obj_ok=1;}
     /* objetos na ordem first..127, 0..first-1 (como scan 0..127 com n = (first+scan)&127) */
     for(parte=0;parte<2u&&!cheio;parte++){
         const unsigned lo=parte?0u:first,hi=parte?first:128u;unsigned w;
@@ -187,13 +187,15 @@ static void objline(unsigned y,uint8_t pals[256],uint8_t pris[256]){
     }
     for(i=ic;i>0;i--){TgObject o=items[i-1].object;unsigned yy=items[i-1].line,xx=o.x&511u,base=(sel&7u)<<13,cx=o.character&15u,cy,tw,tx;if(o.vflip){if(o.width==o.height)yy=o.height-1u-yy;else if(yy<o.width)yy=o.width-1u-yy;else yy=o.width+(o.width-1u)-(yy-o.width);}if(o.name_select)base+=(1u+((sel>>3)&3u))<<12;cy=(((o.character>>4)+(yy>>3))&15u)<<4;tw=o.width>>3;for(tx=0;tx<tw;tx++){unsigned ox=(xx+(tx<<3))&511u,mx,ad,a0,a1;uint16_t w0,w1;if(xx!=256u&&ox>=256u&&ox+7u<512u)continue;mx=o.hflip?tw-1u-tx:tx;ad=base+((cy+((cx+mx)&15u))<<4);ad=(ad&0xfff0u)+(yy&7u);a0=(ad*2u)&0xffffu;a1=((ad+8u)*2u)&0xffffu;w0=vr16(a0);w1=vr16(a1);if(tc>=34){g_i->time_over=1u;break;}tiles[tc].x=(uint16_t)ox;tiles[tc].priority=o.priority;tiles[tc].palette=(uint8_t)(128u+(o.palette<<4));tiles[tc].hflip=o.hflip;tiles[tc].data=(uint32_t)w0|((uint32_t)w1<<16);tc++;}if(tc>=34){g_i->time_over=1u;break;}}
     for(t=0;t<tc;t++){
-        const uint32_t d=tiles[t].data;const uint64_t *e=g_esp_obj[tiles[t].hflip?1:0];
-        const uint64_t cores=e[d&0xffu]|(e[(d>>8)&0xffu]<<1)|(e[(d>>16)&0xffu]<<2)|(e[d>>24]<<3);
-        unsigned xx=tiles[t].x;
-        if(!cores)continue;   /* nenhum ponto do tile nesta linha */
-        for(p=0;p<8;p++){
+        const uint32_t d=tiles[t].data;const uint64_t *e=g_esp_obj;
+        uint64_t cores;unsigned xx=tiles[t].x,sh,dsh;
+        if(!d)continue;   /* nenhum ponto do tile nesta linha (cada bit vira um ponto) */
+        cores=e[d&0xffu]|(e[(d>>8)&0xffu]<<1)|(e[(d>>16)&0xffu]<<2)|(e[d>>24]<<3);
+        /* ponto p: byte p da tabela (bit 7-p); espelhado, byte 7-p (bit p), como o shift original */
+        if(tiles[t].hflip){sh=56u;dsh=(unsigned)-8;}else{sh=0u;dsh=8u;}
+        for(p=0;p<8;p++,sh+=dsh){
             xx&=511u;
-            if(xx<256u){const uint8_t col=(uint8_t)(cores>>(8u*p));if(col){pals[xx]=(uint8_t)(tiles[t].palette+col);pris[xx]=tiles[t].priority;if(xx<fx0)fx0=xx;if(xx>fx1)fx1=xx;}}
+            if(xx<256u){const uint8_t col=(uint8_t)(cores>>sh);if(col){pals[xx]=(uint8_t)(tiles[t].palette+col);pris[xx]=tiles[t].priority;if(xx<fx0)fx0=xx;if(xx>fx1)fx1=xx;}}
             xx++;
         }
     }
