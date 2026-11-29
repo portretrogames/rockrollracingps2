@@ -147,6 +147,33 @@ static int q_laco_espera(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento, unsigne
     }
     volta = g_espera_cic[k][ms].volta;
     if (!g_espera_cic[k][ms].ok || (cpu->dbr & 0x40u)) return 0;   /* $2140 so nos bancos do sistema */
+#ifndef RNRR_CONFERIR
+    /* v3v: as voltas inteiras de uma vez no som (js_v10_2_apu_espera): o mesmo que uma
+     * q_le_porta_som por volta; o resultado do CPX sai so da ultima leitura. Se o som
+     * falhar, as voltas que sobram seguem pelo laco de sempre (que le 0 a cada volta). */
+    /* so quando o relogio do agendador nao esta a frente: entao cada volta le no instante
+     * Q.base + Q.vclock, como o q_le_porta_som */
+    if (Q.vclock + volta < evento && Q.base + Q.vclock >= m->scheduler.master_clock) {
+        const unsigned max = (evento - Q.vclock - 1u) / volta;   /* voltas que cabem antes do evento */
+        JSV10_2ApuResult res = JSV10_2_APU_OK;
+        unsigned feitas;
+        m->scheduler.master_clock = Q.base + Q.vclock;
+        feitas = js_v10_2_apu_espera(&m->apu, m->scheduler.master_clock, volta, max, 0u, x, &v, &res);
+        if (feitas) {
+            const uint64_t ultima = m->scheduler.master_clock + (uint64_t)(feitas - 1u) * volta;
+            if (res != JSV10_2_APU_OK) v = 0;
+            if (ultima > m->scheduler.master_clock) m->scheduler.master_clock = ultima;
+            Q.info.sincronizacoes_som += feitas;
+            m->open_bus = v;
+            p = (uint8_t)(p & (uint8_t)~(JS_P_N | JS_P_Z | JS_P_C));
+            if (x >= v) p |= JS_P_C;
+            if (x == v) p |= JS_P_Z;
+            if ((uint8_t)(x - v) & 0x80u) p |= JS_P_N;
+            Q.vclock += feitas * volta; n += 2u * feitas;
+            if (x == v) goto achou;
+        }
+    }
+#endif
     while (Q.vclock + volta < evento) {
         v = q_le_porta_som(0u);                 /* CPX $2140: le no comeco da instrucao */
         m->open_bus = v;                        /* como o q_le */
@@ -157,6 +184,9 @@ static int q_laco_espera(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento, unsigne
         Q.vclock += volta; n += 2u;
         if (x == v) break;                      /* BNE nao tomado */
     }
+#ifndef RNRR_CONFERIR
+achou:
+#endif
     if (!n) return 0;
     cpu->p = p;
     if (p & JS_P_Z) cpu->pc = (uint16_t)(cpu->pc + 5u);

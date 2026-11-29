@@ -350,6 +350,67 @@ extern "C" int sc_static_apu_cpu_write_port(uint64_t m,unsigned p,uint8_t v,char
   if(p>=4u){copy_error(e,c,"Invalid static APUIO port.");return 0;}if(!sync_impl(m,e,c))return 0;
   SC_STATIC_SNES::cpu.port_write((uint8)p,v);record_cpu_port(1u,m,p,v);return 1;
 }
+#ifndef RNRR_CONFERIR
+/* PS2 v3v: a espera do eco do som (o 65816 le a mesma porta a cada `passo` ciclos mestres ate
+ * ler `valor`), ate `max` leituras, a primeira em `m0`. Cada leitura e o que
+ * sc_static_apu_sync_le_porta faz (sync_impl, os dois registros do encontro, a leitura e o
+ * registro do evento), sem o acerto dos timers, do DSP e das amostras a cada volta: os tres
+ * andam pela diferenca de ciclos (preguicosos), entao um acerto so no fim da o mesmo estado.
+ * O 65816 nao escreve nas portas durante a espera, entao o SPC700 anda igual.
+ * Devolve quantas leituras fez (*lido = a ultima). *ok = 0 se o som falhou na ultima leitura
+ * (ela devolve 0, como antes); 0 leituras se nao da para usar este caminho. */
+extern "C" unsigned sc_static_apu_espera_porta(uint64_t m0,uint32_t passo,unsigned max,unsigned p,uint8_t valor,
+                                                uint8_t *lido,int *ok,char *e,size_t c){
+  unsigned n=0;
+  uint8_t v=0;
+  *ok=1;
+  if(!g_acquired||p>=4u||!max||m0<g_master||!passo||passo>=SC_AUDIO_CLOCK_RATIO_DENOMINATOR||
+     SC_STATIC_SNES::smp.sc_aot_failed_value||g_sdsp_static_failed)return 0;
+  /* da 2a leitura em diante o delta e sempre `passo`: sc_audio_clock_advance(passo) sem divisao
+   * (passo < 328125: o inteiro e 0 e o numerador passo*15664 + resto da qb + vai-um) */
+  const uint32_t inc=passo*SC_AUDIO_CLOCK_RATIO_NUMERATOR;
+  const uint32_t qb=inc/SC_AUDIO_CLOCK_RATIO_DENOMINATOR,rb=inc%SC_AUDIO_CLOCK_RATIO_DENOMINATOR;
+  PERFIL_INICIO(perfil_e0);
+  while(n<max){
+    const uint64_t master=m0+(uint64_t)n*passo;
+    const uint64_t master_delta=master-g_master;
+    n++;
+    if(master_delta){
+      uint64_t delta;
+      if(master_delta==passo){
+        uint32_t r=g_phase_remainder+rb;
+        delta=qb;
+        if(r>=SC_AUDIO_CLOCK_RATIO_DENOMINATOR){r-=SC_AUDIO_CLOCK_RATIO_DENOMINATOR;delta++;}
+        g_phase_remainder=r;
+      } else delta=sc_audio_clock_advance(master_delta,&g_phase_remainder);
+      const uint64_t target=g_cycles+delta;
+      if(delta>131072u){*ok=0;break;}                 /* nunca na espera (o passo e curto) */
+      if(delta){
+        SC_STATIC_SNES::smp.clock-=(int32)delta;
+        SC_STATIC_SNES::smp.enter();
+        if(SC_STATIC_SNES::smp.sc_aot_failed_value||g_sdsp_static_failed){*ok=0;break;}
+      }
+      g_cycles=target;g_master=master;record_rendezvous(master,target,master_delta);
+    } else record_rendezvous(master,g_cycles,0u);     /* o mesmo instante: so o registro */
+    record_rendezvous(master,g_cycles,0u);            /* a segunda sincronizacao (delta zero) */
+    v=(uint8_t)SC_STATIC_SNES::smp.port_read(p);
+    record_cpu_port(0u,master,p,v);
+    if(v==valor)break;
+  }
+  SC_STATIC_SNES::smp.timers_em_dia();
+  dsp_em_dia();
+  if(!*ok||SC_STATIC_SNES::smp.sc_aot_failed_value||g_sdsp_static_failed){
+    /* como a sync_impl: a leitura que falhou devolve 0 com a mensagem */
+    *ok=0;v=0;
+    if(SC_STATIC_SNES::smp.sc_aot_failed_value)fail_message(e,c);
+    else if(g_sdsp_static_failed)fail_dsp_message(e,c);
+    else copy_error(e,c,"Static S-SMP AOT wait step too large.");
+  } else drain_samples();
+  PERFIL_FIM(PERFIL_SOM,perfil_e0);
+  *lido=v;
+  return n;
+}
+#endif
 extern "C" uint8_t sc_static_apu_cpu_read_port(uint64_t m,unsigned p,int *ok,char *e,size_t c){
   if(ok) *ok=0;
   if(p>=4u){copy_error(e,c,"Invalid static APUIO port.");return 0;}

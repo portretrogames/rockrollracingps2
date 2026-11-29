@@ -126,6 +126,23 @@ extern "C" JSV10_2ApuResult js_v10_2_apu_sync_le(JSV10_2Apu *apu, uint64_t maste
     return js_v10_2_apu_cpu_read(apu, port, value);
 }
 
+extern "C" unsigned js_v10_2_apu_espera(JSV10_2Apu *apu, uint64_t m0, uint32_t passo, unsigned max, uint8_t port,
+                                       uint8_t valor, uint8_t *value, JSV10_2ApuResult *res) {
+#ifndef RNRR_CONFERIR
+    if (apu && g_owner == apu && value && res && apu->acquired && m0 >= apu->last_master_clock) {
+        int ok = 1;
+        const unsigned n = sc_static_apu_espera_porta(m0, passo, max, port & 3u, valor, value, &ok,
+                                                      apu->last_error, sizeof(apu->last_error));
+        if (!n) return 0;
+        apu->last_master_clock = m0 + (uint64_t)(n - 1u) * passo;   /* a ultima leitura */
+        *res = ok ? JSV10_2_APU_OK : update_status(apu, false);
+        return n;
+    }
+#endif
+    (void)apu; (void)m0; (void)passo; (void)max; (void)port; (void)valor; (void)value; (void)res;
+    return 0;
+}
+
 extern "C" JSV10_2ApuResult js_v10_2_apu_cpu_write(JSV10_2Apu *apu, uint8_t port, uint8_t value) {
     if (!apu || g_owner != apu || !apu->acquired) return JSV10_2_APU_PROTOCOL_ERROR;
     const int ok = sc_static_apu_cpu_write_port(apu->last_master_clock, port & 3u, value,

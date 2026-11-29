@@ -262,3 +262,13 @@ Medida antes (callgrind no PC, `-DRNRR_GS_PC`, quadros de pico da corrida): fora
 Conferido no PC: modo quadro com o GS (`-DRNRR_QUADRO -DRNRR_GS_PC`), 7200 quadros, 0 diferentes do desenhador de software; CRCs do núcleo iguais (`check.sh`; modo quadro 7200 som A3403867, imagem 43755A65). O GS sem o modo quadro (`-DRNRR_GS_PC` só) não desenha nada (0 quadros) já antes desta versão.
 
 Revisão do v3u (Antigravity + Codex): Codex sem achado. **Corrigido** (Gemini, BAIXA): a faixa de x no `objline` é somada em variáveis locais e gravada uma vez no fim (as globais ao lado das escritas em `pals`/`pris`, ponteiros de byte, eram relidas e regravadas a cada ponto). Conferido de novo: 7200 quadros, 0 diferentes; `check.sh` igual.
+
+## Espera do eco do som de uma vez (v3v, 28/11/2026)
+
+Nos picos da corrida o 65816 lê a porta 0 do som ~900 vezes por quadro na espera em C (80:FC6F/FC9E, `CPX $2140 / BNE`), e cada leitura passava pela sincronização inteira.
+
+| Arquivo | Mudança | Resultado |
+|---|---|---|
+| `sc_static_apu.cpp/.h`, `v10_2_apu.cpp/.h`, `quadro_rotinas.inc` | `sc_static_apu_espera_porta` (por `js_v10_2_apu_espera`) faz as leituras da espera num laço só: em cada uma, o mesmo da `sync_impl` + leitura (SPC700 até o instante, os dois registros do encontro, a leitura e o registro do evento), parando ao ler o valor esperado ou no limite de voltas antes do evento. Os timers, o DSP e as amostras são acertados uma vez no fim (os três andam pela diferença de ciclos). Da 2ª leitura em diante o delta é sempre o da volta: o relógio do som anda por soma com vai-um, sem divisão. Só quando o relógio do agendador não está à frente; com `-DRNRR_CONFERIR`, falha do som ou fora disso, o laço de antes. | PC (callgrind, quadros 2340-2400 da corrida, só lógica): 290,9 para 279,4 milhões de instruções (-4%). Console: medir (PS2 desligado no dia). |
+
+CRCs iguais: modo quadro 2400 som 3EC5F1FE (imagem 3BC0F1DB no PC), 7200 som A3403867 (imagem 43755A65); `RNRR_CONFERIR` D1C6861A; `check.sh` 400 e 7200 iguais.
