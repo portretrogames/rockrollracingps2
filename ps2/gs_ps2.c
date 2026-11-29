@@ -150,7 +150,10 @@ static u64x *imagem(uint32_t dbp, unsigned dbw, unsigned psm, unsigned x, unsign
 
 /* ------------------------------------------------------------ preparo --- */
 bool gs_ps2_prepara(GSGLOBAL *gs, uint32_t alvo) {
-    static const uint8_t bl[4][8] = {{0,1,4,5,8,9,12,13},{2,3,6,7,10,11,14,15},{16,17,20,21,24,25,28,29},{18,19,22,23,26,27,30,31}};
+    /* numero de cada bloco 8x8 numa pagina PSMCT32 (8 x 4 blocos), como o GS guarda (manual do
+     * GS; o mesmo do PCSX2). v3x: a tabela antiga so acertava os blocos 0-7 (paletas de 4 bpp);
+     * do 8 em diante (paletas de 2 bpp e a de 8 bpp) as cores saiam de outra paleta (o HUD lilas). */
+    static const uint8_t bl[4][8] = {{0,1,4,5,16,17,20,21},{2,3,6,7,18,19,22,23},{8,9,12,13,24,25,28,29},{10,11,14,15,26,27,30,31}};
     uint32_t base, tam, a;
     unsigned b, k, x, y;
     S.pronto = false;
