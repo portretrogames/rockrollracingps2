@@ -112,6 +112,17 @@ static void contadores_le(uint32_t *c0, uint32_t *c1) {
 }
 #endif
 
+/* v3z: o passo do jogo roda com a pilha na scratchpad (veja chama_na_spr); -DRNRR_PILHA_NORMAL volta
+   a pilha normal. */
+#ifndef RNRR_PILHA_NORMAL
+#define RNRR_PILHA_SPR 1
+#define SPR_BASE 0x70000000u   /* scratchpad do EE */
+#define SPR_TAM 0x4000u
+#endif
+#if defined(RNRR_PILHA_SPR) && defined(RNRR_PERF_LOG)
+static unsigned spr_usado(void);
+#endif
+
 /* Erros fatais usam a tela de texto do PS2SDK, que nao precisa de outro video. */
 static void flip_assincrono(bool ligado);
 static void stop_with(const char *reason) {
@@ -541,6 +552,9 @@ static void perf_step(bool draw, uint32_t ticks) {
 #ifdef RNRR_CONTADORES_PORT
     perf.falhas_i = perf.falhas_d = 0;
 #endif
+#ifdef RNRR_PILHA_SPR
+    printf("RNRR spr: pilha usada %u de %u bytes\n", spr_usado(), SPR_TAM);
+#endif
     perf.inicio = agora;
     perf.som_ticks = 0;
     perf.espera_ticks = 0; perf.fila_min = 1 << 30; perf.fila_max = -1; perf.pulos = 0;
@@ -576,6 +590,50 @@ static int envia_som(const int16_t *s, int amostras) {
   }
   return feitos / 4;
 }
+#ifdef RNRR_PILHA_SPR
+/* v3z: o passo do jogo (rnrr_jogo_quadro) roda com a pilha na scratchpad do EE (16 KB em
+   0x70000000, memoria rapida fora do cache: a pilha do nucleo nao disputa mais o cache de dados
+   com os dados globais, e nenhuma mudanca no tamanho do codigo ou dos dados mexe nisso). Medido
+   no console: logica da corrida ~1 ms menor e ~20% menos faltas de cache de dados; o nucleo usa
+   ~2,2 KB da pilha (o log da bancada mostra o maximo). Ninguem mais usa a scratchpad (nem o
+   gsKit neste port); o passo nao faz DMA de dados da pilha (o g_pac do GS e global). A troca e
+   feita em assembly: guarda o $sp em $s0 (preservado pela funcao chamada), poe o topo da
+   scratchpad e chama; tudo o que a funcao pode mudar esta na lista de registradores alterados. */
+struct passo_args {
+  uint16_t p1, p2; uint32_t *pixels; int16_t *stereo; int *amostras; const char **erro; int ok;
+};
+static void passo_na_spr(struct passo_args *a) {
+  a->ok = rnrr_jogo_quadro(a->p1, a->p2, a->pixels, RNRR_LARGURA, a->stereo, RNRR_MAX_AMOSTRAS,
+                           a->amostras, a->erro);
+}
+static void chama_na_spr(struct passo_args *a) {
+  register struct passo_args *a0 __asm__("$4") = a;
+  register void (*t9)(struct passo_args *) __asm__("$25") = passo_na_spr;
+  const uint32_t topo = SPR_BASE + SPR_TAM - 64u;
+  __asm__ __volatile__(".set push\n\t.set noreorder\n\t"
+                       "move $16, $29\n\t"
+                       "move $29, %2\n\t"
+                       "jalr $25\n\t"
+                       "nop\n\t"
+                       "move $29, $16\n\t"
+                       ".set pop"
+                       : "+r"(a0), "+r"(t9)
+                       : "r"(topo)
+                       : "$1", "$2", "$3", "$5", "$6", "$7", "$8", "$9", "$10", "$11", "$12", "$13",
+                         "$14", "$15", "$16", "$24", "$31", "hi", "lo", "memory",
+                         "$f0", "$f1", "$f2", "$f3", "$f4", "$f5", "$f6", "$f7", "$f8", "$f9",
+                         "$f10", "$f11", "$f12", "$f13", "$f14", "$f15", "$f16", "$f17", "$f18", "$f19");
+}
+#ifdef RNRR_PERF_LOG
+/* quanto da scratchpad a pilha ja usou (o resto continua com o padrao) */
+static void spr_marca(void) { for (uint32_t *p = (uint32_t *)SPR_BASE; p < (uint32_t *)(SPR_BASE + SPR_TAM - 256u); p++) *p = 0xA55AA55Au; }
+static unsigned spr_usado(void) {
+  const uint32_t *p = (const uint32_t *)SPR_BASE;
+  while (p < (const uint32_t *)(SPR_BASE + SPR_TAM) && *p == 0xA55AA55Au) p++;
+  return (unsigned)(SPR_BASE + SPR_TAM - (uint32_t)(uintptr_t)p);
+}
+#endif
+#endif
 static void step_game(bool draw) {
   static uint16_t previous[2];
   unsigned connected = 0;
@@ -590,8 +648,14 @@ static void step_game(bool draw) {
   contadores_le(&ci0, &cd0);
 #endif
   uint32_t start = cpu_ticks();
+#ifdef RNRR_PILHA_SPR
+  struct passo_args pa = {p1, p2, draw ? pixels : NULL, stereo, &amostras, &erro, 0};
+  chama_na_spr(&pa);
+  bool ok = pa.ok != 0;
+#else
   bool ok = rnrr_jogo_quadro(p1, p2, draw ? pixels : NULL, RNRR_LARGURA, stereo, RNRR_MAX_AMOSTRAS,
                              &amostras, &erro);
+#endif
   const uint32_t gasto = cpu_ticks() - start;
 #ifdef RNRR_CONTADORES_PORT
   contadores_le(&ci1, &cd1);
@@ -872,6 +936,9 @@ int main(int argc, char **argv) {
   video.wide = opcoes.tela == 1;
 #ifdef RNRR_CONTADORES_PORT
   contadores_liga();
+#endif
+#if defined(RNRR_PILHA_SPR) && defined(RNRR_PERF_LOG)
+  spr_marca();
 #endif
   /* v3z: a pilha do laco do jogo fica sempre na mesma posicao em relacao aos dados globais
      (_fbss), modulo 4 KB (cada via do cache de dados do EE: 8 KB, 2 vias). Os dados vem logo

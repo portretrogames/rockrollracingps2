@@ -409,6 +409,9 @@ int main(int argc, char **argv) {
 #if defined(_EE) && defined(RNRR_PERFIL_INSTR)
         const double por_ms = 1000.0;     /* aqui "ms" = milhares de instrucoes do EE */
         printf("perfil em MILHARES DE INSTRUCOES (nao ms) por quadro:\n");
+#elif defined(_EE) && defined(RNRR_PERFIL_DCACHE)
+        const double por_ms = 1000.0;     /* aqui "ms" = milhares de faltas de cache de dados */
+        printf("perfil em MILHARES DE FALTAS DE CACHE DE DADOS (nao ms) por quadro:\n");
 #elif defined(_EE)
         const double por_ms = 294912.0;   /* ciclos do EE por ms */
 #else

@@ -30,6 +30,13 @@ static inline uint32_t perfil_agora(void) {
     uint32_t c;   /* PCR0: o bench liga o contador em "instrucoes completadas" */
     __asm__ __volatile__("mfpc %0, 0" : "=r"(c));
     return c;
+#elif defined(_EE) && defined(RNRR_PERFIL_DCACHE)
+#if !defined(RNRR_CONTADORES) || !defined(EVENTO1) || EVENTO1 != 6
+#error "RNRR_PERFIL_DCACHE precisa de -DRNRR_CONTADORES -DEVENTO1=6 (PCR1 em faltas de cache de dados)"
+#endif
+    uint32_t c;   /* v3z: PCR1 em "faltas de cache de dados" (o perfil por parte em faltas) */
+    __asm__ __volatile__("mfpc %0, 1" : "=r"(c));
+    return c;
 #elif defined(_EE)
     uint32_t c;
     __asm__ __volatile__("mfc0 %0, $9" : "=r"(c));
