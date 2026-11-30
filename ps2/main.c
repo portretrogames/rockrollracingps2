@@ -587,6 +587,8 @@ static void perf_step(bool draw, uint32_t ticks) {
              MED_MS(MED_CPP(MED_FC94)), (unsigned)g_medida_vezes[MED_FC94],
              MED_MS(MED_CPP(MED_F9F6)), (unsigned)g_medida_vezes[MED_F9F6],
              MED_MS(MED_CPP(MED_FA38)), (unsigned)g_medida_vezes[MED_FA38]);
+      printf("RNRR medida som: SPC700 %u.%02u - DSP %u.%02u - ENTREGA %u.%02u MS/PASSO\n",
+             MED_MS(MED_CPP(MED_SPC)), MED_MS(MED_CPP(MED_DSP)), MED_MS(MED_CPP(MED_DRENO)));
       printf("RNRR medida desenho: LINHAS %u.%02u (OBJ DA LINHA %u.%02u, COPIA OBJ %u.%02u)"
              " - TILES %u.%02u - FIM %u.%02u MS/IMAGEM\n",
              MED_MS(MED_CPD(MED_LINHA)), MED_MS(MED_CPD(MED_OBJ_LINHA)), MED_MS(MED_CPD(MED_OBJ_COPIA)),

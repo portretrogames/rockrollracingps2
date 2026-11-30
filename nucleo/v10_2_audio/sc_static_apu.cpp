@@ -1,6 +1,13 @@
 #include "sc_static_apu.h"
 #include "sc_audio_clock_profile.h"
 #include "../perfil.h"
+#include "../medida.h"   /* v4d: -DRNRR_MEDE_PARTES */
+#ifdef RNRR_MEDE_PARTES
+namespace { struct MedParte { unsigned i; uint32_t t; explicit MedParte(unsigned k):i(k),t(med_agora()){} ~MedParte(){ g_medida[i]+=med_agora()-t; g_medida_vezes[i]++; } }; }
+#define MED_ESCOPO(i) MedParte med_escopo_##i(i)
+#else
+#define MED_ESCOPO(i) do{}while(0)
+#endif
 #include "static_snes.hpp"
 #include "dsp/project_static_dsp.h"
 /* PS2 v3j: DSP por amostra (dsp/dsp_rapido.c, padrao) no lugar do de 32 fases. So com o
@@ -74,6 +81,7 @@ uint8_t timer_enable_mask(){return (SC_STATIC_SNES::smp.timer0.enable?1u:0u)|(SC
 template <typename TimerT> void mix_timer(uint64_t &h,const TimerT &timer){h=mix8(h,timer.target);h=mix8(h,timer.stage1_ticks);h=mix8(h,timer.stage2_ticks);h=mix8(h,timer.stage3_ticks);}
 template <typename TimerT> void store_timer(uint8_t *target,uint8_t *stage1,uint8_t *stage2,uint8_t *stage3,unsigned index,const TimerT &timer){target[index]=timer.target;stage1[index]=timer.stage1_ticks;stage2[index]=timer.stage2_ticks;stage3[index]=timer.stage3_ticks;}
 void drain_samples(){
+  MED_ESCOPO(MED_DRENO);
   size_t frames;
 #ifdef RNRR_DSP_AMOSTRA
   while((frames=dspr_pcm_le(&g_dspr,g_samples,kScratchSamples/2u))!=0u){
@@ -173,6 +181,7 @@ static void locutor_aplica(uint8_t v){
   r[0xDBu]=(uint8)(a+1u);r[0xDCu]=(uint8)((a+1u)>>8);
 }
 int sync_impl(uint64_t master,char *error,size_t cap){
+
   while(g_loc_fila.n&&g_loc_fila.quando[g_loc_fila.ini]<=master){
     const unsigned i=g_loc_fila.ini;
     if(!sync_base(g_loc_fila.quando[i],error,cap))return 0;
@@ -211,7 +220,13 @@ static int sync_base(uint64_t master,char *error,size_t cap){
   while(delta){
     unsigned chunk=(delta>131072u)?131072u:(unsigned)delta;
     SC_STATIC_SNES::smp.clock-=(int32)chunk;
+#ifdef RNRR_MEDE_PARTES
+    { const uint32_t d0=g_medida[MED_DSP],t0=med_agora();
+      SC_STATIC_SNES::smp.enter();
+      g_medida[MED_SPC]+=(med_agora()-t0)-(g_medida[MED_DSP]-d0); g_medida_vezes[MED_SPC]++; }
+#else
     SC_STATIC_SNES::smp.enter();
+#endif
     SC_STATIC_SNES::smp.timers_em_dia();
     dsp_em_dia();
     if(SC_STATIC_SNES::smp.sc_aot_failed_value)return fail_message(error,cap);
@@ -270,6 +285,7 @@ static uint32_t g_dsp_pendente;
 static uint32_t g_dsp_ciclos;   /* PS2: ate onde (smp.ciclos) o DSP ja andou */
 #endif
 static void dsp_em_dia(){
+  MED_ESCOPO(MED_DSP);
 #ifdef RNRR_SMP_RAPIDO
   g_dsp_pendente+=SC_STATIC_SNES::smp.ciclos-g_dsp_ciclos;g_dsp_ciclos=SC_STATIC_SNES::smp.ciclos;
 #endif
@@ -516,3 +532,4 @@ extern "C" int sc_static_apu_snapshot_load(const void *data,size_t size,char *er
   dsp_reinicia();   /* PS2: o estado e salvo no fim de uma sincronizacao (DSP em dia) */
   copy_error(error,error_capacity,"");return 1;
 }
+

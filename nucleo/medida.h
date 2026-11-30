@@ -22,6 +22,7 @@ enum { MED_FC4F = 0, MED_FC94, MED_F9F6, MED_FA38,   /* rotinas do 65816 (ordem 
        MED_SOM, MED_SOM_NAS_ROTINAS,                 /* todo o SPC700+DSP; e so o que rodou dentro delas */
        MED_LINHA, MED_OBJ_LINHA, MED_OBJ_COPIA,      /* desenho: gancho da linha; OBJ da linha; copia CT32 */
        MED_PENDENTES, MED_FIM_QUADRO,                /* faixas/tiles para o GS; fim do quadro (OBJ ao GS) */
+       MED_SPC, MED_DSP, MED_DRENO,                  /* som: SPC700 (sem o DSP aninhado), DSP, entrega das amostras */
        MED_N };
 extern uint32_t g_medida[MED_N];
 extern uint32_t g_medida_vezes[MED_N];
