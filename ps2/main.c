@@ -515,6 +515,31 @@ static void perf_step(bool draw, uint32_t ticks) {
 }
 
 static void ritmo_entregue(int amostras);   /* v3y: ritmo pelo som (mais abaixo) */
+
+/* v3y: entrega o som do passo ao audsrv sem jogar nada fora: em pedacos de ate 4 KB, esperando
+   lugar no anel (o ritmo do laco o mantem perto do alvo, entao quase nunca espera). A espera tem
+   prazo (100 ms): se o audsrv parar de consumir, o resto deste passo fica de fora em vez de travar
+   o jogo. Devolve as amostras aceitas. Antes, sem lugar, o passo inteiro sumia. */
+static int envia_som(const int16_t *s, int amostras) {
+  const int bytes = amostras * 4;
+  const uint32_t t0 = cpu_ticks();
+  int feitos = 0;
+  while (feitos < bytes) {
+    const int disp = audsrv_available();
+    int n = bytes - feitos;
+    if (disp < 0) break;
+    if (n > 4096) n = 4096;
+    if (disp < n) {
+      if (cpu_ticks() - t0 > 29491200u) break;   /* 100 ms sem lugar: o audsrv parou */
+      DelayThread(500);
+      continue;
+    }
+    const int r = audsrv_play_audio((const char *)s + feitos, n);
+    if (r <= 0) break;
+    feitos += r & ~3;
+  }
+  return feitos / 4;
+}
 static void step_game(bool draw) {
   static uint16_t previous[2];
   unsigned connected = 0;
@@ -528,7 +553,6 @@ static void step_game(bool draw) {
   bool ok = rnrr_jogo_quadro(p1, p2, draw ? pixels : NULL, RNRR_LARGURA, stereo, RNRR_MAX_AMOSTRAS,
                              &amostras, &erro);
   perf_step(draw, cpu_ticks() - start);
-  ritmo_entregue(amostras);
   if (!ok) {
     char msg[128];
     snprintf(msg, sizeof(msg), "O jogo parou: %s", erro ? erro : "erro desconhecido");
@@ -537,27 +561,27 @@ static void step_game(bool draw) {
   /* A TV leva o jogo; o som segue o que o nucleo entrega (ele decide quantas
      amostras saem) e nunca espera o audio: esperar por dois relogios e o que
      causava travadas periodicas. */
+  int aceitas = 0;
   if (sound && amostras > 0) {
-    int bytes = amostras * 4;
 #ifdef RNRR_PERF_LOG
     const uint32_t s0 = cpu_ticks();
 #endif
-    /* v3y: o som nunca e jogado fora (o ritmo do laco mantem o buffer perto do alvo; se
-       mesmo assim faltar lugar, espera abrir). Antes, sem lugar, o passo inteiro sumia. */
-    if (audsrv_available() < bytes) audsrv_wait_audio(bytes);
-    audsrv_play_audio((const char *)stereo, bytes);
+    aceitas = envia_som(stereo, amostras);
 #ifdef RNRR_PERF_LOG
     perf.som_ticks += cpu_ticks() - s0;
 #endif
   }
+  ritmo_entregue(aceitas);
 }
 
 /* v3y: ritmo do jogo pelo som. O "nivel" e quanto som ja foi entregue e ainda nao tocou, em
    ticks do EE: cada amostra entregue soma 1/32000 s e o relogio do EE desconta o que passou.
    Com mais que o alvo o jogo esta adiantado e espera (fica na velocidade do SNES, pelo
    relogio do audio); com menos, esta atrasado e pula desenhos para alcancar. A estimativa e
-   do EE (consultar o IOP a cada espera tirava o tempo do proprio audsrv e o som parava); uma
-   vez por segundo ela e acertada pelo audsrv_queued(). Sem som, cada passo soma 1/60,0988 s.
+   do EE: consultar o IOP a cada espera tirava o tempo do proprio audsrv e o som parava, e o
+   audsrv_queued() logo depois de faltar som le o anel quase cheio (o leitor passou o escritor).
+   Os relogios do EE e do SPU2 diferem em poucos bytes por hora. Sem som, cada passo soma
+   1/60,0988 s.
    Antes o laco arredondava cada volta para quadros inteiros da TV e perdia a fracao: na
    corrida chegava a 71 passos por segundo, e o som que nao cabia era jogado fora. */
 #define RITMO_TICKS_AMOSTRA 9216u                   /* 294,912 MHz / 32 kHz */
@@ -565,7 +589,6 @@ static void step_game(bool draw) {
 #define RITMO_ALVO_TICKS (3u * RITMO_PASSO_TICKS)   /* ~50 ms no buffer (o anel tem ~100 ms) */
 #define RITMO_MAX_TICKS (6u * RITMO_PASSO_TICKS)
 static uint32_t ritmo_nivel_ticks, ritmo_ultimo;
-static unsigned ritmo_acerto;   /* passos ate o proximo acerto pelo audsrv */
 /* Desconta o tempo que passou desde a ultima vez. */
 static uint32_t ritmo_nivel(void) {
   const uint32_t agora = cpu_ticks(), dt = agora - ritmo_ultimo;
@@ -576,11 +599,6 @@ static uint32_t ritmo_nivel(void) {
 /* Espera enquanto adiantado; devolve quantos passos pular antes do proximo desenhado (0-2). */
 static int ritmo_passos_a_pular(void) {
   uint32_t q = ritmo_nivel();
-  if (sound && ++ritmo_acerto >= 60u) {   /* uma vez por segundo: o nivel de verdade */
-    const int b = audsrv_queued();
-    ritmo_acerto = 0;
-    if (b >= 0) ritmo_nivel_ticks = q = (uint32_t)(b / 4) * RITMO_TICKS_AMOSTRA;
-  }
 #ifdef RNRR_PERF_LOG
   const uint32_t e0 = cpu_ticks();
   { const int qb = (int)(q / RITMO_TICKS_AMOSTRA) * 4;
@@ -591,7 +609,8 @@ static int ritmo_passos_a_pular(void) {
     DelayThread(500);
     q = ritmo_nivel();
   }
-  const uint32_t falta = (RITMO_ALVO_TICKS - q) / RITMO_PASSO_TICKS;   /* passos inteiros abaixo do alvo */
+  /* passos abaixo do alvo, arredondado: pula 2 com menos de meio passo de som, 1 com menos de 1,5 */
+  const uint32_t falta = (RITMO_ALVO_TICKS - q + RITMO_PASSO_TICKS / 2u) / RITMO_PASSO_TICKS;
   const int pular = falta >= 3u ? 2 : falta >= 2u ? 1 : 0;
 #ifdef RNRR_PERF_LOG
   perf.espera_ticks += cpu_ticks() - e0;
@@ -601,9 +620,9 @@ static int ritmo_passos_a_pular(void) {
 }
 /* O que cada passo entregou: as amostras de som (com som) ou o tempo de um passo (sem). */
 static void ritmo_entregue(int amostras) {
-  const uint32_t t = sound ? (uint32_t)amostras * RITMO_TICKS_AMOSTRA : RITMO_PASSO_TICKS;
+  const uint32_t t = !sound ? RITMO_PASSO_TICKS : amostras > 0 ? (uint32_t)amostras * RITMO_TICKS_AMOSTRA : 0u;
   ritmo_nivel();
-  ritmo_nivel_ticks = ritmo_nivel_ticks + t > RITMO_MAX_TICKS ? RITMO_MAX_TICKS : ritmo_nivel_ticks + t;
+  ritmo_nivel_ticks = t >= RITMO_MAX_TICKS - ritmo_nivel_ticks ? RITMO_MAX_TICKS : ritmo_nivel_ticks + t;
 }
 
 /* Botoes do PS2 apertados em qualquer controle (1 = apertado). */
