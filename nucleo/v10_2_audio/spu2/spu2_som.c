@@ -119,12 +119,11 @@ static uint32_t prepara_amostra(const uint8_t *aram, uint16_t inicio, uint16_t l
     if (tam > livre_staging || g_n_envios >= MAX_ENVIOS) { spu2_stats.erros++; return 0; }
     if (tam != info.bytes) memset(destino + info.bytes, 0, tam - info.bytes);
     if (g_ram_livre + tam > SPU2_RAM_FIM || g_n_amostras >= MAX_AMOSTRAS) {
-        /* RAM do SPU2 cheia: esquece tudo e para as vozes que tocam (a RAM vai ser reescrita;
-         * caso raro, contado em ram_cheia) */
+        /* RAM do SPU2 cheia (1,25 MB; a demonstracao inteira usa 55 KB): a amostra nova fica no
+         * DSP do EE. Reaproveitar a RAM sobrescreveria por DMA, na hora, amostras que vozes ainda
+         * tocam (o KOFF delas so chegaria depois). */
         spu2_stats.ram_cheia++;
-        for (unsigned v = 0; v < 8u; v++) if (g_tocando & (1u << v)) spu2_som_key_off(g_agora, v);
-        g_n_amostras = 0;
-        g_ram_livre = SPU2_RAM_INICIO;
+        return 0;
     }
     Amostra *s = &g_amostras[g_n_amostras++];
     s->inicio = inicio; s->laco = laco; s->hash = hash; s->bytes_brr = bytes_brr;
