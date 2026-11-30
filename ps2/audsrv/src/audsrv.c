@@ -290,17 +290,24 @@ int audsrv_init()
  */
 int audsrv_available()
 {
-	if (writepos == readpos && vazio)
+	/* RNRR v4e (revisao): os tres lidos juntos; a thread de tocar (prioridade maior) nao entra no meio */
+	int estado, w, r, v;
+	CpuSuspendIntr(&estado);
+	w = writepos;
+	r = readpos;
+	v = vazio;
+	CpuResumeIntr(estado);
+	if (w == r && v)
 	{
 		return ringbuf_size;   /* RNRR v4e */
 	}
-	if (writepos <= readpos)
+	if (w <= r)
 	{
-		return readpos - writepos;
+		return r - w;
 	}
 	else
 	{
-		return (ringbuf_size - (writepos - readpos));
+		return (ringbuf_size - (w - r));
 	}
 }
 
@@ -326,14 +333,7 @@ int audsrv_snes_queued(void)
  */
 int audsrv_queued()
 {
-	if (writepos < readpos)
-	{
-		return (ringbuf_size - (readpos - writepos));
-	}
-	else
-	{
-		return writepos - readpos;
-	}
+	return ringbuf_size - audsrv_available();   /* RNRR v4e: vazio e cheio distinguidos por "vazio" */
 }
 
 /** Blocks until there is enough space to enqueue chunk
@@ -407,13 +407,21 @@ int audsrv_play_audio(const char *buf, int buflen)
 		buflen = buflen - copy;
 		sent = sent + copy;
 
-		writepos = writepos + copy;
-		if (writepos >= ringbuf_size)
 		{
-			/* rewind */
-			writepos = 0;
+			/* RNRR v4e (revisao): writepos ja normalizado e "vazio" publicados juntos; sem isso a
+			 * thread de tocar (prioridade maior) podia ler tudo entre os dois, marcar vazio e o
+			 * escritor desmarcar depois: anel vazio lido como cheio */
+			int estado, novo = writepos + copy;
+			if (novo >= ringbuf_size)
+			{
+				/* rewind */
+				novo = 0;
+			}
+			CpuSuspendIntr(&estado);
+			writepos = novo;
+			vazio = 0;
+			CpuResumeIntr(estado);
 		}
-		vazio = 0;   /* RNRR v4e: a cada pedaco, depois do writepos (a thread de tocar tem prioridade maior) */
 	}
 
 	return sent;

@@ -759,7 +759,7 @@ static void step_game(bool draw) {
   ritmo_entregue(aceitas);
 #ifdef RNRR_SOM_SPU2
   som_spu2_passo(sound && amostras > aceitas ? (unsigned)(amostras - aceitas) : 0u);   /* v4a */
-  if (sound && som_spu2_fila_nova) { ritmo_acerta(som_spu2_fila); som_spu2_fila_nova = 0; }   /* v4e */
+  if (som_spu2_fila_nova) { if (sound) ritmo_acerta(som_spu2_fila); som_spu2_fila_nova = 0; }   /* v4e */
 #endif
 }
 
@@ -816,7 +816,8 @@ static int ritmo_passos_a_pular(void) {
   static int seguidos;
   const int pouco = q < RITMO_PASSO_TICKS;
   seguidos = pouco ? (seguidos < 5 ? seguidos + 1 : 5) : (seguidos > 0 ? seguidos - 1 : 0);
-  const int pular = pouco ? 1 + seguidos : seguidos > 0 ? seguidos : falta >= 1u ? 1 : 0;
+  /* (revisao 2) descendo, so pula enquanto ainda falta som para o alvo */
+  const int pular = pouco ? 1 + seguidos : falta >= 1u ? (seguidos > 1 ? seguidos : 1) : 0;
 #ifdef RNRR_PERF_LOG
   perf.espera_ticks += cpu_ticks() - e0;
   perf.pulos += pular;

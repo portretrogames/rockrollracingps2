@@ -43,7 +43,7 @@ static volatile u32 tocando_inicio;    /* primeira amostra do bloco que comecou 
 static volatile u32 tocando_t0;        /* quando ele comecou (us) */
 static u32 render_inicio_anterior;
 static int render_pcm_anterior;        /* v4e: o bloco gerado tinha PCM (sem: falta de som, silencio) */
-static volatile int tocando_pcm = 1;   /* v4e: o bloco que toca tem PCM; sem, a posicao fica parada */
+static volatile int tocando_pcm;   /* v4e: o bloco que toca tem PCM; sem, a posicao fica parada */
 static volatile int ligado;
 static int ticker_tid;
 
