@@ -107,7 +107,7 @@ SECTIONS {
 
 	/* v3z: a scratchpad e a pilha do passo do jogo (ps2/main.c): nada pode ir para ca */
 	.spad 0x70000000: {
-		*(.spad)
+		*(.spad .spad.*)
 	}
 	ASSERT(SIZEOF(.spad) == 0, "a scratchpad e a pilha do jogo (ps2/main.c): nada pode ir para a secao .spad")
 

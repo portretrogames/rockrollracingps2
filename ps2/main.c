@@ -676,7 +676,6 @@ static void step_game(bool draw) {
 #ifdef RNRR_PILHA_SPR
   struct passo_args pa = {p1, p2, draw ? pixels : NULL, stereo, &amostras, &erro, 0};
   chama_na_spr(&pa);
-  spr_confere();   /* a marca do fim da scratchpad, logo depois de cada passo */
   bool ok = pa.ok != 0;
 #else
   bool ok = rnrr_jogo_quadro(p1, p2, draw ? pixels : NULL, RNRR_LARGURA, stereo, RNRR_MAX_AMOSTRAS,
@@ -687,6 +686,9 @@ static void step_game(bool draw) {
   contadores_le(&ci1, &cd1);
   perf.falhas_i += (ci1 - ci0) & 0x7FFFFFFFu; perf.falhas_d += (cd1 - cd0) & 0x7FFFFFFFu;
   contadores_zera();
+#endif
+#ifdef RNRR_PILHA_SPR
+  spr_confere();   /* a marca do fim da scratchpad, depois de cada passo (fora das medidas) */
 #endif
   perf_step(draw, gasto);
   if (!ok) {
