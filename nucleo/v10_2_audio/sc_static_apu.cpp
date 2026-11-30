@@ -151,7 +151,10 @@ static int sync_base(uint64_t master,char *error,size_t cap);
  * que entraria pelo protocolo; o SPC700 e o DSP andam ate esse instante antes da escrita (o DSP
  * le a amostra BRR do anel enquanto ela e escrita: sem isso ele leria bytes antes da hora). */
 enum{LOCUTOR_FILA=128u};
-static struct{uint64_t quando[LOCUTOR_FILA];uint8_t valor[LOCUTOR_FILA];unsigned ini,n;uint16_t proximo;}g_loc_fila;
+/* sessao: aberta por locutor_pronto, fechada no reset, na carga do retrato e em toda escrita do
+ * 65816 nas portas 0 e 1 (o fim do envio ou qualquer outra conversa com o driver); sem sessao o
+ * byte nao entra na fila. A fila ja posta e aplicada mesmo assim (os bytes ja foram enviados). */
+static struct{uint64_t quando[LOCUTOR_FILA];uint8_t valor[LOCUTOR_FILA];unsigned ini,n;uint16_t proximo;uint8_t sessao;}g_loc_fila;
 static uint16_t locutor_ponteiro(void){
   const uint8 *r=SC_STATIC_SNES::smp.apuram;
   return (uint16_t)(r[0xDBu]|((uint16_t)r[0xDCu]<<8));
@@ -222,9 +225,9 @@ extern "C" int sc_static_apu_acquire(char *error,size_t cap){
   if(g_acquired){copy_error(error,cap,"Only one Full Static S-SMP AOT instance is supported.");return 0;}
   g_acquired=1;sc_static_apu_reset();copy_error(error,cap,"");return 1;
 }
-extern "C" void sc_static_apu_release(void){g_acquired=0;g_sink=nullptr;g_sink_context=nullptr;std::memset(&g_trace,0,sizeof(g_trace));sc_rastreio_instrucao=0;}
+extern "C" void sc_static_apu_release(void){std::memset(&g_loc_fila,0,sizeof(g_loc_fila));g_acquired=0;g_sink=nullptr;g_sink_context=nullptr;std::memset(&g_trace,0,sizeof(g_trace));sc_rastreio_instrucao=0;}
 extern "C" void sc_static_apu_reset(void){
-  g_loc_fila.n=0;g_loc_fila.ini=0;   /* v4b */
+  std::memset(&g_loc_fila,0,sizeof(g_loc_fila));   /* v4b */
   SC_STATIC_SNES::cpu.reset();SC_STATIC_SNES::smp.power();
   js_dsp_v10_33_power_on(&g_dsp,SC_STATIC_SNES::smp.apuram,SC_STATIC_SNES::smp.aram_known);
 #ifdef RNRR_DSP_AMOSTRA
@@ -384,6 +387,7 @@ extern "C" uint8_t sc_static_apu_sync_le_porta(uint64_t m,unsigned p,int *ok,cha
 }
 extern "C" int sc_static_apu_cpu_write_port(uint64_t m,unsigned p,uint8_t v,char *e,size_t c){
   if(p>=4u){copy_error(e,c,"Invalid static APUIO port.");return 0;}if(!sync_impl(m,e,c))return 0;
+  if(p<2u)g_loc_fila.sessao=0;   /* v4b: o fim do envio (ou outra conversa) fecha a sessao do locutor */
   SC_STATIC_SNES::cpu.port_write((uint8)p,v);record_cpu_port(1u,m,p,v);return 1;
 }
 extern "C" uint8_t sc_static_apu_cpu_read_port(uint64_t m,unsigned p,int *ok,char *e,size_t c){
@@ -425,18 +429,22 @@ extern "C" int sc_static_apu_status(SCStaticApuStatus *s){
  * O driver fica dentro da recepcao o envio inteiro: no SNES ele nao le o temporizador 2 nesse
  * tempo (contador de 4 bits, estoura) e o tempo da musica depende disso; tem de continuar igual.
  * Entao o primeiro byte vai pelo protocolo, e
- * locutor_pronto(x) confere que o driver esta parado na espera do proximo contador (05DA/05DC,
- * CMP X,$F4 / BEQ), com o eco e a porta 0 iguais a x; os bytes do meio sao gravados por
+ * locutor_pronto(x) confere que o driver recebeu o contador x (eco e porta 0 iguais a x, X = x,
+ * Y = 0) e esta na espera do proximo (05DA/05DC, CMP X,$F4 / BEQ) ou a caminho dela sem desvio
+ * (05D6 MOV [$DB]+Y,A / 05D8 INCW $DB, que rodam antes do primeiro byte da fila); os bytes do meio sao gravados por
  * locutor_byte onde a recepcao gravaria (MOV [$DB]+Y,A / INCW $DB, com Y = 0) sem o driver
  * rodar, e o ultimo volta pelo protocolo (o driver recebe e faz o fim). */
 extern "C" int sc_static_apu_locutor_pronto(uint8_t x){
+  g_loc_fila.sessao=0;
   if(!g_acquired||!sc_programa_iniciado||sc_rastreio_instrucao||!x||g_loc_fila.n)return 0;
-  if(sc_pc_atual!=0x05DAu&&sc_pc_atual!=0x05DCu)return 0;
-  if(SC_STATIC_SNES::smp.regs.x!=x)return 0;
+  const uint16_t pc=sc_pc_atual;
+  const unsigned falta_gravar=(pc==0x05D6u||pc==0x05D8u)?1u:0u;   /* o byte x ainda vai ser gravado */
+  if(!falta_gravar&&pc!=0x05DAu&&pc!=0x05DCu)return 0;
+  if(SC_STATIC_SNES::smp.regs.x!=x||SC_STATIC_SNES::smp.regs.B.y!=0u)return 0;
   if(SC_STATIC_SNES::cpu.port_read(0)!=x||SC_STATIC_SNES::smp.apuram[0xF4u]!=x)return 0;
-  const uint16_t a=locutor_ponteiro();
-  if(a<0x3900u||a>=0x3C18u)return 0;
-  g_loc_fila.proximo=a;
+  const uint16_t a=(uint16_t)(locutor_ponteiro()+falta_gravar);
+  if(a<0x3900u||a>=0x3C17u||is_code_byte(a))return 0;
+  g_loc_fila.proximo=a;g_loc_fila.sessao=1;
   return 1;
 }
 /* Poe o byte na fila para o instante master (crescente; a fila e aplicada pelo sync_impl).
@@ -444,7 +452,7 @@ extern "C" int sc_static_apu_locutor_pronto(uint8_t x){
  * INCW $DB; o driver esta parado esperando o contador e nao o le ate o ultimo byte. */
 extern "C" int sc_static_apu_locutor_byte(uint64_t master,uint8_t v){
   const uint16_t a=g_loc_fila.proximo;
-  if(g_loc_fila.n>=LOCUTOR_FILA||master<g_master||a<0x3900u||a>=0x3C17u||is_code_byte(a))return 0;   /* o ultimo byte do anel fica com o driver */
+  if(!g_loc_fila.sessao||g_loc_fila.n>=LOCUTOR_FILA||master<g_master||a<0x3900u||a>=0x3C17u||is_code_byte(a))return 0;   /* o ultimo byte do anel fica com o driver */
   if(g_loc_fila.n&&master<g_loc_fila.quando[(g_loc_fila.ini+g_loc_fila.n-1u)%LOCUTOR_FILA])return 0;
   const unsigned k=(g_loc_fila.ini+g_loc_fila.n)%LOCUTOR_FILA;
   g_loc_fila.quando[k]=master;g_loc_fila.valor[k]=v;g_loc_fila.n++;
@@ -472,6 +480,7 @@ extern "C" size_t sc_static_apu_snapshot_size(void){return sizeof(ApuSnapshotHea
 extern "C" int sc_static_apu_snapshot_save(void *data,size_t capacity){
   ApuSnapshotHeader h{};unsigned char *out=(unsigned char*)data;
   if(!g_acquired||!data||capacity<sc_static_apu_snapshot_size())return 0;
+  if(g_loc_fila.n)return 0;   /* v4b: bytes do locutor ainda na fila (no meio de um envio): tente no proximo quadro */
   std::memcpy(h.magic,"RNRAPU04",8u);h.version=4u;h.smp_size=(uint32_t)sizeof(SC_STATIC_SNES::SMP);h.aram_size=65536u;h.known_size=8192u;h.dsp_size=(uint32_t)sizeof(g_dsp);
   std::memcpy(h.cpu_registers,SC_STATIC_SNES::cpu.registers,4u);
   h.master=g_master;h.cycles=g_cycles;h.pcm_frames=g_pcm_frames;h.sync_calls=g_sync_calls;h.rendezvous_hash=g_rendezvous_hash;
@@ -488,8 +497,8 @@ extern "C" int sc_static_apu_snapshot_load(const void *data,size_t size,char *er
   ApuSnapshotHeader h;const unsigned char *in=(const unsigned char*)data;uint8 *apuram,*known;
   if(!g_acquired||!data||size!=sc_static_apu_snapshot_size()){copy_error(error,error_capacity,"Static audio snapshot size is invalid.");return 0;}
   std::memcpy(&h,in,sizeof(h));in+=sizeof(h);
-  g_loc_fila.n=0;g_loc_fila.ini=0;   /* v4b: a fila do locutor nao vai no retrato */
   if(std::memcmp(h.magic,"RNRAPU04",8u)!=0||h.version!=4u||h.smp_size!=sizeof(SC_STATIC_SNES::SMP)||h.aram_size!=65536u||h.known_size!=8192u||h.dsp_size!=sizeof(g_dsp)){copy_error(error,error_capacity,"Static audio snapshot is from another build.");return 0;}
+  std::memset(&g_loc_fila,0,sizeof(g_loc_fila));   /* v4b: o retrato e gravado sem fila do locutor */
   apuram=SC_STATIC_SNES::smp.apuram;known=SC_STATIC_SNES::smp.aram_known;std::memcpy(&SC_STATIC_SNES::smp,in,sizeof(SC_STATIC_SNES::smp));SC_STATIC_SNES::smp.apuram=apuram;SC_STATIC_SNES::smp.aram_known=known;in+=sizeof(SC_STATIC_SNES::smp);
   std::memcpy(apuram,in,65536u);in+=65536u;std::memcpy(known,in,8192u);in+=8192u;std::memcpy(&g_dsp,in,sizeof(g_dsp));g_dsp.aram=apuram;g_dsp.aram_known=known;std::memcpy(SC_STATIC_SNES::cpu.registers,h.cpu_registers,4u);
   g_master=h.master;g_cycles=h.cycles;g_pcm_frames=h.pcm_frames;g_sync_calls=h.sync_calls;g_rendezvous_hash=h.rendezvous_hash;

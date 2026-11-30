@@ -148,8 +148,9 @@ uint32_t g_medida[MED_N];
 uint32_t g_medida_vezes[MED_N];
 int g_medida_rotina = -1;
 static uint32_t q_med_t0;
+static uint8_t q_med_pausado;   /* nos eventos do quadro e fora do nucleo a rotina nao conta */
 #define Q_MED_SOM_FIM(v) do { const uint32_t d_ = med_agora() - (v); g_medida[MED_SOM] += d_; \
-    g_medida_vezes[MED_SOM]++; if (g_medida_rotina >= 0) g_medida[MED_SOM_NAS_ROTINAS] += d_; } while (0)
+    g_medida_vezes[MED_SOM]++; if (g_medida_rotina >= 0 && !q_med_pausado) g_medida[MED_SOM_NAS_ROTINAS] += d_; } while (0)
 /* entrada e saida (o RTS, antes de rodar) das rotinas que falam com o processador de som */
 static inline void q_med_pc(uint16_t pc) {
     if (g_medida_rotina < 0) {
@@ -167,8 +168,11 @@ static inline void q_med_pc(uint16_t pc) {
     }
 }
 /* os eventos do quadro (linhas, VBlank) nao contam no tempo da rotina */
-static inline void q_med_pausa(void) { if (g_medida_rotina >= 0) g_medida[g_medida_rotina] += med_agora() - q_med_t0; }
-static inline void q_med_volta(void) { if (g_medida_rotina >= 0) q_med_t0 = med_agora(); }
+static inline void q_med_pausa(void) {
+    if (g_medida_rotina >= 0 && !q_med_pausado) g_medida[g_medida_rotina] += med_agora() - q_med_t0;
+    q_med_pausado = 1;
+}
+static inline void q_med_volta(void) { if (g_medida_rotina >= 0) q_med_t0 = med_agora(); q_med_pausado = 0; }
 #else
 #define Q_MED_SOM_FIM(v) do { } while (0)
 #endif
@@ -507,6 +511,9 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
     bus.opaque = m; bus.read8 = q_bus_le; bus.write8 = q_bus_escreve;
     m->frame_ready = 0;
     js_stop_clear(&v05);   /* so muda numa parada, e ai a funcao volta */
+#ifdef RNRR_MEDE_PARTES
+    q_med_volta();
+#endif
 #ifndef RNRR_CONFERIR
     /* v3i: sem a conferencia do sucessor so dentro do modo quadro (veja v05c_static_cpu.c) */
     js_v05c_sem_guarda = 1;
@@ -600,7 +607,7 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
 #endif
           pr = q_eventos(); PERFIL_FIM(PERFIL_RELOGIO, tev);
 #ifdef RNRR_MEDE_PARTES
-          q_med_volta();
+          if (!pr) q_med_volta();   /* no fim do quadro a rotina so volta a contar na proxima chamada */
 #endif
 #ifdef RNRR_PERFIL
           g_perfil[PERFIL_SOM_EVENTOS] += g_perfil[PERFIL_SOM] - som0;

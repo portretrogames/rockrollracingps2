@@ -175,78 +175,79 @@ static int q_laco_espera(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento, unsigne
  *         o eco / INX / DEY / BNE FC59        (X comeca em 1, Y em $58 = 88 bytes)
  *   FC94: FC9B: STX $2140 / espera o eco / INX / DEY / BNE FC9B   ($2141 = 0: 88 zeros)
  * O primeiro byte vai pelas instrucoes originais: o driver entra na recepcao e fica esperando o
- * proximo contador (como no SNES, sem ler o temporizador da musica: o atraso da musica durante a
+ * proximo contador (como no SNES, sem ler o temporizador da musica: o tempo da musica durante a
  * fala continua o mesmo). Do segundo em diante, com o driver conferido nessa espera
  * (js_v10_2_apu_locutor_pronto), o C faz as voltas com Y > 1 sem mexer nas portas; a ultima
  * volta (Y = 1) e das instrucoes originais: o driver recebe esse byte pelo protocolo e faz o fim
  * (volta do anel, bloco final, primeira nota) ele mesmo.
  * Cada volta soma Q_LOCUTOR_VOLTA ciclos (medido no PC: 58.868 a 63.283 por envio de 88 bytes,
- * ~669 a ~719 por byte; fica 670): o jogo anda no tempo como antes. Uma volta que cruzaria um
- * evento do quadro espera por ele (vclock = evento) e continua depois.
+ * ~669 a ~719 por byte; fica 670): o jogo anda no tempo como antes. Cada byte vai numa fila com
+ * o instante em que chegaria ao driver (js_v10_2_apu_locutor_byte; a sincronizacao aplica a
+ * fila com o SPC700 e o DSP em dia). Uma volta que cruzaria um evento do quadro espera por ele
+ * (vclock = evento) e o tempo esperado vale para a volta seguinte.
  * -DRNRR_LOCUTOR_PROTOCOLO desliga (volta a troca byte a byte). */
 #ifndef RNRR_LOCUTOR_PROTOCOLO
 #define Q_LOCUTOR 1
-enum { Q_LOCUTOR_VOLTA = 670, Q_LOCUTOR_AVANCO = 400 };   /* 400 > 13 ciclos do SPC700 (~273) */
+enum { Q_LOCUTOR_VOLTA = 670 };
 static struct { uint8_t ativo, zeros, x, falhou; uint32_t credito; } g_loc;   /* envio em andamento pelo C */
 
 static int q_locutor(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento, unsigned zeros) {
     uint8_t *w = m->wram;
     uint8_t x = (uint8_t)cpu->x, y = (uint8_t)cpu->y, v = 0;
-    uint32_t n = 0, primeira = 0;
+    uint32_t n = 0, adiantado = 0;
     const uint32_t dp = (uint32_t)cpu->d + 0xD9u;
-    if (y <= 1u || (cpu->x & 0xFF00u) || (cpu->y & 0xFF00u)) return 0;
+    /* o laco do jogo: X = 1..88 e Y = 88..1 (X + Y = 89) */
+    if (y <= 1u || y > 0x58u || (unsigned)x + y != 0x59u || (cpu->x & 0xFF00u) || (cpu->y & 0xFF00u)) return 0;
     if (!zeros && dp + 2u > 0x1FFFu) return 0;              /* [$D9] na WRAM baixa */
     if (x < 2u) { g_loc.falhou = 0; return 0; }              /* o primeiro byte e do protocolo */
     if (!g_loc.ativo || g_loc.zeros != zeros || g_loc.x != x) {
-        /* O driver tem de estar esperando o contador depois do ultimo byte pelo protocolo (x - 1).
-         * Quando o 65816 ve o eco, o driver ainda vai gravar esse byte (05D6 MOV [$DB]+Y,A e
-         * 05D8 INCW $DB, 13 ciclos do SPC700): o som anda Q_LOCUTOR_AVANCO a mais (pago na
-         * primeira volta) e so entao e conferido. Uma conferencia que falha nao e repetida para
-         * o mesmo x (o tempo ja andou). */
-        uint64_t agora;
+        /* O driver tem de ter recebido o contador do ultimo byte pelo protocolo (x - 1) e estar
+         * na espera do proximo (o som anda ate agora, sem adiantar o 65816). Uma conferencia que
+         * falha nao e repetida para o mesmo x. */
+        uint64_t agora = Q.base + Q.vclock;
         if (g_loc.falhou == x || Q.vclock + Q_LOCUTOR_VOLTA >= evento) return 0;
-        Q.vclock += Q_LOCUTOR_AVANCO;
-        agora = Q.base + Q.vclock;
         if (agora > m->scheduler.master_clock) m->scheduler.master_clock = agora;
-        g_loc.ativo = (uint8_t)js_v10_2_apu_locutor_pronto(&m->apu, m->scheduler.master_clock, (uint8_t)(x - 1u));
-        g_loc.zeros = (uint8_t)zeros; g_loc.x = x;
+        {
+            MED_INI(tm);
+            g_loc.ativo = (uint8_t)js_v10_2_apu_locutor_pronto(&m->apu, m->scheduler.master_clock, (uint8_t)(x - 1u));
+            Q_MED_SOM_FIM(tm);
+        }
+        g_loc.zeros = (uint8_t)zeros; g_loc.x = x; g_loc.credito = 0;
         if (!g_loc.ativo) { g_loc.falhou = x; return 0; }
-        primeira = Q_LOCUTOR_AVANCO;                         /* a primeira volta inclui o avanco */
-        g_loc.credito = 0;
     } else if (Q.vclock + Q_LOCUTOR_VOLTA - g_loc.credito >= evento) {
         /* a volta cruzaria o evento: espera por ele e o tempo esperado vale para a volta (no SNES
          * a volta ja estaria andando); o total do envio fica o mesmo */
-        uint32_t falta = evento - Q.vclock;
-        g_loc.credito += falta;
+        g_loc.credito += evento - Q.vclock;
         if (g_loc.credito > Q_LOCUTOR_VOLTA - 1u) g_loc.credito = Q_LOCUTOR_VOLTA - 1u;
         Q.vclock = evento;
         return 1;
     }
-    primeira += g_loc.credito;
+    adiantado = g_loc.credito;
     g_loc.credito = 0;
-    while (y > 1u && Q.vclock + Q_LOCUTOR_VOLTA - primeira < evento) {
+    while (y > 1u && Q.vclock + Q_LOCUTOR_VOLTA - adiantado < evento) {
+        const uint32_t custo = Q_LOCUTOR_VOLTA - adiantado;
         if (!zeros) {
             const uint32_t a = (uint32_t)w[dp] | ((uint32_t)w[dp + 1u] << 8) | ((uint32_t)w[dp + 2u] << 16);
             v = q_le(m, a);                                  /* LDA [$D9] */
         }
         /* o byte chega ao driver no fim da volta (o eco do contador) */
-        if (!js_v10_2_apu_locutor_byte(&m->apu, Q.base + Q.vclock + Q_LOCUTOR_VOLTA - primeira, v)) {
+        if (!js_v10_2_apu_locutor_byte(&m->apu, Q.base + Q.vclock + custo, v)) {
             g_loc.ativo = 0; g_loc.falhou = x; break;
         }
         if (!zeros) {                                        /* INC $D9 / INC $DA / INC $DB + LDA #$80 / STA $DA */
             if (++w[dp] == 0u && ++w[dp + 1u] == 0u) { w[dp + 2u]++; w[dp + 1u] = 0x80u; }
         }
         x++; y--; n++;
-        Q.vclock += Q_LOCUTOR_VOLTA - primeira;
-        primeira = 0;
+        Q.vclock += custo;
+        adiantado = 0;
     }
-    if (!n) return 0;
+    if (!n) { g_loc.credito = adiantado; return 0; }
     g_loc.x = x;
     if (y <= 1u) g_loc.ativo = 0;                            /* a ultima volta e das instrucoes */
     if (!zeros) { cpu->a = (uint16_t)((cpu->a & 0xFF00u) | v); m->open_bus = v; }
     cpu->x = x;
     cpu->y = y;
-    cpu->p = (uint8_t)(cpu->p & (uint8_t)~(JS_P_N | JS_P_Z));   /* do ultimo DEY (y >= 1) e do CPX igual */
+    cpu->p = (uint8_t)(cpu->p & (uint8_t)~(JS_P_N | JS_P_Z));   /* do ultimo DEY (1 <= y <= $57) e do CPX igual */
     cpu->p |= JS_P_C;
     cpu->pc = zeros ? 0xFC9Bu : 0xFC59u;
     Q.info.instrucoes += (zeros ? 6u : 11u) * n;

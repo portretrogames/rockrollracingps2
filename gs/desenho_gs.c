@@ -194,7 +194,7 @@ static void g_fim(void *ctx, JSV10_2Ppu *p) {
     desenha_pendentes(p);
     { MED_INI(tm);
       G.alvo->fim(G.alvo->ctx, (const uint32_t (*)[256])G.obj, G.tem_obj, G.z_usados, G.brilho);
-      MED_FIM(MED_FIM, tm); }
+      MED_FIM(MED_FIM_QUADRO, tm); }
     memset(G.tem_obj, 0, sizeof(G.tem_obj));   /* linha que nao vier no proximo quadro fica sem OBJ */
     G.z_usados = 0;
     G.pal_suja = 1;   /* a cada quadro as cores sao relidas da CGRAM (barato: 128 cores) */
