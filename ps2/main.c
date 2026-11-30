@@ -84,8 +84,22 @@ static struct {
   uint32_t draw_ticks, logic_ticks, present_ticks, vsync_ticks;
   uint32_t som_ticks, inicio;   /* so no log da bancada: envio do som e relogio das 60 passadas */
   uint32_t espera_ticks; int fila_min, fila_max, pulos;   /* ritmo (v3y), so no log */
+  uint32_t falhas_i, falhas_d;  /* RNRR_CONTADORES_PORT: faltas de cache no nucleo */
   char text[64];
 } perf;
+#ifdef RNRR_CONTADORES_PORT
+/* teste (v3z): faltas de cache de instrucoes (PCR0, evento 6) e de dados (PCR1, evento 6) do EE
+   so dentro do rnrr_jogo_quadro (como o bench). */
+static void contadores_liga(void) {
+  uint32_t pccr = (1u << 31) | (6u << 15) | (0xFu << 11) | (6u << 5) | (0xFu << 1), zero = 0;
+  __asm__ __volatile__("mtps %0, 0\n\tsync.p\n\tmtpc %1, 0\n\tmtpc %1, 1\n\tsync.p" : : "r"(pccr), "r"(zero));
+}
+static void contadores_le(uint32_t *c0, uint32_t *c1) {
+  uint32_t a, b;
+  __asm__ __volatile__("mfpc %0, 0\n\tmfpc %1, 1" : "=r"(a), "=r"(b));
+  *c0 = a; *c1 = b;
+}
+#endif
 
 /* Erros fatais usam a tela de texto do PS2SDK, que nao precisa de outro video. */
 static void flip_assincrono(bool ligado);
@@ -502,9 +516,18 @@ static void perf_step(bool draw, uint32_t ticks) {
     unsigned v = perf.presents ? perf.vsync_ticks / perf.presents / 29491 : 0;
     unsigned s = perf.som_ticks / 60u / 2949u;   /* centesimos de ms */
     unsigned r = perf.inicio && dt ? (unsigned)(60ull * 294912000ull * 10ull / dt) : 0;
-    printf("RNRR perf: %s - TV %u.%u MS - SOM %u.%02u MS - REAL %u.%u PASSOS/S - FILA %d-%d ESPERA %u MS PULOS %d\n",
+    printf("RNRR perf: %s - TV %u.%u MS - SOM %u.%02u MS - REAL %u.%u PASSOS/S - FILA %d-%d ESPERA %u MS PULOS %d"
+#ifdef RNRR_CONTADORES_PORT
+           " - FALHAS I %u D %u POR PASSO"
+#endif
+           "\n",
            perf.text, v / 10, v % 10, s / 100, s % 100, r / 10, r % 10, perf.fila_min, perf.fila_max,
-           (unsigned)(perf.espera_ticks / 294912u), perf.pulos);   /* so na bancada */
+           (unsigned)(perf.espera_ticks / 294912u), perf.pulos   /* so na bancada */
+#ifdef RNRR_CONTADORES_PORT
+           , (unsigned)(perf.falhas_i / 60u), (unsigned)(perf.falhas_d / 60u)
+#endif
+           );
+    perf.falhas_i = perf.falhas_d = 0;
     perf.inicio = agora;
     perf.som_ticks = 0;
     perf.espera_ticks = 0; perf.fila_min = 1 << 30; perf.fila_max = -1; perf.pulos = 0;
@@ -549,10 +572,19 @@ static void step_game(bool draw) {
   p2 = video_hotkeys(p2, raw2, &previous[1]);
   int amostras = 0;
   const char *erro = NULL;
+#ifdef RNRR_CONTADORES_PORT
+  uint32_t ci0, cd0, ci1, cd1;
+  contadores_le(&ci0, &cd0);
+#endif
   uint32_t start = cpu_ticks();
   bool ok = rnrr_jogo_quadro(p1, p2, draw ? pixels : NULL, RNRR_LARGURA, stereo, RNRR_MAX_AMOSTRAS,
                              &amostras, &erro);
-  perf_step(draw, cpu_ticks() - start);
+  const uint32_t gasto = cpu_ticks() - start;
+#ifdef RNRR_CONTADORES_PORT
+  contadores_le(&ci1, &cd1);
+  perf.falhas_i += (ci1 - ci0) & 0x7FFFFFFFu; perf.falhas_d += (cd1 - cd0) & 0x7FFFFFFFu;
+#endif
+  perf_step(draw, gasto);
   if (!ok) {
     char msg[128];
     snprintf(msg, sizeof(msg), "O jogo parou: %s", erro ? erro : "erro desconhecido");
@@ -824,6 +856,33 @@ int main(int argc, char **argv) {
 
   rnrr_intro(gs, video.p480, sound, RNRR_VERSAO, video.suave);
   video.wide = opcoes.tela == 1;
+#ifdef RNRR_CONTADORES_PORT
+  contadores_liga();
+#endif
+  /* v3z: a pilha do laco do jogo fica sempre na mesma posicao em relacao aos dados globais
+     (_fbss), modulo 4 KB (cada via do cache de dados do EE: 8 KB, 2 vias). Os dados vem logo
+     depois do codigo, entao qualquer mudanca no tamanho do codigo os movia em relacao a pilha
+     (que fica no topo da memoria); em algumas posicoes algum dado global quente caia nas mesmas
+     linhas do cache que a pilha e o nucleo ia de ~11 mil para 60 a 100 mil faltas de cache de
+     dados por passo (logica de 13 para ate 21 ms, medido com -DRNRR_CONTADORES_PORT). Medido no
+     console (posicao do $sp aqui): 224, 736, 1760 e 3808 bons; ~350 e 2784 ruins. 736 e a de
+     todos os testes ate a v3y. */
+#ifndef RNRR_PILHA_REL
+#define RNRR_PILHA_REL 736u
+#endif
+  {
+    extern char _fbss[];
+    uintptr_t sp;
+    __asm__ __volatile__("move %0, $sp" : "=r"(sp));
+    const unsigned rel = (unsigned)((sp - (uintptr_t)_fbss) & 4095u);
+    const unsigned ajuste = ((rel - RNRR_PILHA_REL) & 4095u) & ~15u;
+    if (ajuste) { volatile char *desce = __builtin_alloca(ajuste); desce[0] = 0; }
+#ifdef RNRR_PERF_LOG
+    __asm__ __volatile__("move %0, $sp" : "=r"(sp));
+    printf("RNRR pilha: fbss %08x antes %u ajuste %u agora %u\n", (unsigned)(uintptr_t)_fbss, rel, ajuste,
+           (unsigned)((sp - (uintptr_t)_fbss) & 4095u));
+#endif
+  }
   flip_assincrono(true);
   ritmo_ultimo = cpu_ticks();
   ritmo_nivel_ticks = 0;
