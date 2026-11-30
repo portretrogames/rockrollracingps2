@@ -15,7 +15,13 @@
  *   80:FC94 silencio do locutor: INC $1AE6.
  *   80:FCAE comando direto na porta 0: nada.
  * Os registradores e flags na volta seguem a saida de cada rotina onde o chamador pode olhar
- * (C do F9F6; o resto e restaurado pela propria rotina com PHP/PLP ou nao e lido). */
+ * (C do F9F6; o resto e restaurado pela propria rotina com PHP/PLP ou nao e lido).
+ * Limites (so teste): se a guarda recusar um desses PCs (pilha ou DBR fora da WRAM baixa) o jogo
+ * ficaria esperando um driver que nao roda (nao aconteceu: 7200 quadros no PC, 80 s no console);
+ * a FA38 da primeira carga (fim em $FFC0) tambem reinicia a fila de comandos (vazia nessa hora). */
+#ifdef RNRR_CONFERIR
+#error "RNRR_TESTE_SEM_SPC pula instrucoes e o som: nao combina com RNRR_CONFERIR"
+#endif
 
 static inline uint8_t ts_le(const uint8_t *w, uint32_t a) { return w[a & 0x1FFFu]; }
 
@@ -34,7 +40,7 @@ static void ts_nz8(JSCPU *cpu, uint8_t v) {
 static int q_sem_spc(JSV10_2Machine *m, JSCPU *cpu) {
     uint8_t *w = m->wram;
     uint32_t custo = 40u;   /* ciclos do relogio mestre: o JSR/RTS e algumas instrucoes */
-    if (cpu->e || (cpu->s & 0xE000u) || (cpu->dbr & 0x40u)) return 0;   /* pilha e dados na WRAM baixa */
+    if (cpu->e || cpu->s > 0x1FFDu || (cpu->dbr & 0x40u)) return 0;   /* pilha (S+1, S+2) e dados na WRAM baixa */
     switch (cpu->pc) {
     case 0xF9F6u: {
         uint8_t ini = w[0x1A5Cu], fim = w[0x1A5Eu];
@@ -57,7 +63,8 @@ static int q_sem_spc(JSV10_2Machine *m, JSCPU *cpu) {
         uint16_t r;
         unsigned i;
         if (dp + 2u > 0x1FFFu) return 0;
-        cpu->p |= (uint8_t)(JS_P_M | JS_P_X);
+        cpu->p |= (uint8_t)(JS_P_M | JS_P_X);                         /* SEP #$30: X e Y de 8 bits */
+        cpu->x &= 0x00FFu; cpu->y &= 0x00FFu;
         if (!w[dp + 2u]) { cpu->a = (uint16_t)(cpu->a & 0xFF00u); ts_nz8(cpu, 0); break; }   /* LDA $DB / BEQ */
         for (i = 0; i < 0x58u; i++)                                   /* INC $D9 / $DA / $DB + $80 */
             if (++w[dp] == 0u && ++w[dp + 1u] == 0u) { w[dp + 2u]++; w[dp + 1u] = 0x80u; }
