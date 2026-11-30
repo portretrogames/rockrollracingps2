@@ -67,8 +67,10 @@ for p in "${PIDS[@]}"; do wait "$p" || FALHOU=1; done
 
 # Liga de dentro de build/port_ps2 com nomes relativos: o LTO das bibliotecas do PS2SDK
 # (lto-wrapper) quebra com os espacos do caminho do projeto no -o e nos objetos.
+# v3z: o linkfile do port (ps2/linkfile_rnrr.ld): dados em fronteiras de 4 KB (cache de dados do EE).
+cp "$AQUI/ps2/linkfile_rnrr.ld" "$SAI/linkfile_rnrr.ld"   # o link roda de dentro de $SAI (espacos no caminho)
 ( cd "$SAI"
-  mips64r5900el-ps2-elf-g++ -T"$PS2SDK/ee/startup/linkfile" -G0 -Wl,--gc-sections,-zmax-page-size=128 \
+  mips64r5900el-ps2-elf-g++ -Tlinkfile_rnrr.ld -G0 -Wl,--gc-sections,-zmax-page-size=128 \
     -L"$PS2SDK/ee/lib" -L"$PS2SDK/ports/lib" -L"$GSKIT/lib" "${OBJS[@]#"$SAI/"}" "${IRX_OBJS[@]#"$SAI/"}" \
     -lgskit -ldmakit -ldma -lpatches -lpad -lmc -laudsrv -ldebug -lunzip -lz -lm -o game.elf )
 mips64r5900el-ps2-elf-size "$SAI/game.elf"

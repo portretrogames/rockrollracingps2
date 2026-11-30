@@ -21,6 +21,11 @@ extern uint64_t g_perfil_vezes[PERFIL_PARTES];
 extern uint32_t g_perfil_modelo[65536];   /* execucoes por modelo de corpo do 65816 (modo quadro) */
 #endif
 
+#if defined(RNRR_PERFIL_INSTR) && defined(RNRR_PERFIL_DCACHE)
+#error "RNRR_PERFIL_INSTR e RNRR_PERFIL_DCACHE medem coisas diferentes: escolha um"
+#endif
+/* RNRR_PERFIL_DCACHE (v3z): no bench (que liga o PCR1 com -DRNRR_CONTADORES -DEVENTO1=6). No port
+ * so com PS2_OPT=-DRNRR_CONTADORES_PORT, que e quem liga o PCR1 la. */
 #ifdef RNRR_PERFIL
 static inline uint32_t perfil_agora(void) {
 #if defined(_EE) && defined(RNRR_PERFIL_INSTR)

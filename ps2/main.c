@@ -119,8 +119,11 @@ static void contadores_le(uint32_t *c0, uint32_t *c1) {
 #define SPR_BASE 0x70000000u   /* scratchpad do EE */
 #define SPR_TAM 0x4000u
 #endif
-#if defined(RNRR_PILHA_SPR) && defined(RNRR_PERF_LOG)
+#ifdef RNRR_PILHA_SPR
+static void spr_confere(void);
+#ifdef RNRR_PERF_LOG
 static unsigned spr_usado(void);
+#endif
 #endif
 
 /* Erros fatais usam a tela de texto do PS2SDK, que nao precisa de outro video. */
@@ -519,6 +522,9 @@ static void perf_step(bool draw, uint32_t ticks) {
   if (draw) ++perf.drawn, perf.draw_ticks += ticks;
   else perf.logic_ticks += ticks;
   if (perf.steps < 60) return;
+#ifdef RNRR_PILHA_SPR
+  spr_confere();   /* uma vez por segundo */
+#endif
   unsigned skipped = perf.steps - perf.drawn;
   unsigned d = perf.drawn ? perf.draw_ticks / perf.drawn / 29491 : 0;
   unsigned a = perf.presents ? perf.present_ticks / perf.presents / 29491 : 0;
@@ -597,40 +603,61 @@ static int envia_som(const int16_t *s, int amostras) {
    no console: logica da corrida ~1 ms menor e ~20% menos faltas de cache de dados; o nucleo usa
    ~2,2 KB da pilha (o log da bancada mostra o maximo). Ninguem mais usa a scratchpad (nem o
    gsKit neste port); o passo nao faz DMA de dados da pilha (o g_pac do GS e global). A troca e
-   feita em assembly: guarda o $sp em $s0 (preservado pela funcao chamada), poe o topo da
-   scratchpad e chama; tudo o que a funcao pode mudar esta na lista de registradores alterados. */
+   feita numa funcao em assembly (rnrr_na_spr, abaixo), que para o C e uma chamada comum.
+   Cuidado ao mexer no que roda dentro do passo: nada de DMA, SIF ou RPC com buffers na pilha
+   (a DMA nao enxerga a scratchpad como RAM) e nada que espere outra thread que use a
+   scratchpad. A pilha tem 16 KB fixos: o fim de baixo tem uma marca conferida a cada segundo
+   (spr_confere) que para o jogo com aviso se a pilha chegar perto do fim. */
 struct passo_args {
   uint16_t p1, p2; uint32_t *pixels; int16_t *stereo; int *amostras; const char **erro; int ok;
 };
-static void passo_na_spr(struct passo_args *a) {
+__attribute__((noinline, used)) static void passo_na_spr(void *p) {
+  struct passo_args *a = p;
   a->ok = rnrr_jogo_quadro(a->p1, a->p2, a->pixels, RNRR_LARGURA, a->stereo, RNRR_MAX_AMOSTRAS,
                            a->amostras, a->erro);
 }
-static void chama_na_spr(struct passo_args *a) {
-  register struct passo_args *a0 __asm__("$4") = a;
-  register void (*t9)(struct passo_args *) __asm__("$25") = passo_na_spr;
-  const uint32_t topo = SPR_BASE + SPR_TAM - 64u;
-  __asm__ __volatile__(".set push\n\t.set noreorder\n\t"
-                       "move $16, $29\n\t"
-                       "move $29, %2\n\t"
-                       "jalr $25\n\t"
-                       "nop\n\t"
-                       "move $29, $16\n\t"
-                       ".set pop"
-                       : "+r"(a0), "+r"(t9)
-                       : "r"(topo)
-                       : "$1", "$2", "$3", "$5", "$6", "$7", "$8", "$9", "$10", "$11", "$12", "$13",
-                         "$14", "$15", "$16", "$24", "$31", "hi", "lo", "memory",
-                         "$f0", "$f1", "$f2", "$f3", "$f4", "$f5", "$f6", "$f7", "$f8", "$f9",
-                         "$f10", "$f11", "$f12", "$f13", "$f14", "$f15", "$f16", "$f17", "$f18", "$f19");
+/* rnrr_na_spr(arg, topo, f): chama f(arg) com $sp = topo. Guarda $ra e $s0 (64 bits) na pilha
+   normal, guarda o $sp antigo em $s0 (a funcao chamada o preserva) e volta com ele. ABI n32 do
+   ee-gcc: argumentos em $a0-$a2, $t9 com o endereco chamado, pilha alinhada em 16. */
+void rnrr_na_spr(void *arg, uint32_t topo, void (*f)(void *));
+__asm__(".text\n\t.align 3\n\t.globl rnrr_na_spr\n\t.type rnrr_na_spr, @function\n\t"
+        ".set push\n\t.set noreorder\n"
+        "rnrr_na_spr:\n\t"
+        "addiu $sp, $sp, -32\n\t"
+        "sd $ra, 0($sp)\n\t"
+        "sd $s0, 8($sp)\n\t"
+        "move $s0, $sp\n\t"
+        "move $sp, $a1\n\t"
+        "move $t9, $a2\n\t"
+        "jalr $t9\n\t"
+        "nop\n\t"
+        "move $sp, $s0\n\t"
+        "ld $s0, 8($sp)\n\t"
+        "ld $ra, 0($sp)\n\t"
+        "jr $ra\n\t"
+        "addiu $sp, $sp, 32\n\t"
+        ".set pop\n\t.size rnrr_na_spr, .-rnrr_na_spr");
+static void chama_na_spr(struct passo_args *a) { rnrr_na_spr(a, SPR_BASE + SPR_TAM - 64u, passo_na_spr); }
+#define SPR_MARCA 0xA55AA55Au
+#define SPR_GUARDA 256u   /* bytes do fim de baixo que a pilha nunca deve tocar */
+static void spr_marca(void) {
+  volatile uint32_t *p = (volatile uint32_t *)SPR_BASE;
+  const unsigned n = (SPR_TAM - 64u) / 4u;
+  for (unsigned i = 0; i < n; i++) p[i] = SPR_MARCA;
+}
+static void spr_confere(void) {
+  volatile const uint32_t *p = (volatile const uint32_t *)SPR_BASE;
+  for (unsigned i = 0; i < SPR_GUARDA / 4u; i++)
+    if (p[i] != SPR_MARCA) stop_with("A pilha do jogo passou do limite da scratchpad.");
 }
 #ifdef RNRR_PERF_LOG
-/* quanto da scratchpad a pilha ja usou (o resto continua com o padrao) */
-static void spr_marca(void) { for (uint32_t *p = (uint32_t *)SPR_BASE; p < (uint32_t *)(SPR_BASE + SPR_TAM - 256u); p++) *p = 0xA55AA55Au; }
+/* quanto da scratchpad a pilha ja usou, medido do topo usado (o resto ainda tem a marca) */
 static unsigned spr_usado(void) {
-  const uint32_t *p = (const uint32_t *)SPR_BASE;
-  while (p < (const uint32_t *)(SPR_BASE + SPR_TAM) && *p == 0xA55AA55Au) p++;
-  return (unsigned)(SPR_BASE + SPR_TAM - (uint32_t)(uintptr_t)p);
+  volatile const uint32_t *p = (volatile const uint32_t *)SPR_BASE;
+  const unsigned n = (SPR_TAM - 64u) / 4u;
+  unsigned i = 0;
+  while (i < n && p[i] == SPR_MARCA) i++;
+  return (n - i) * 4u;
 }
 #endif
 #endif
@@ -937,7 +964,7 @@ int main(int argc, char **argv) {
 #ifdef RNRR_CONTADORES_PORT
   contadores_liga();
 #endif
-#if defined(RNRR_PILHA_SPR) && defined(RNRR_PERF_LOG)
+#ifdef RNRR_PILHA_SPR
   spr_marca();
 #endif
   /* v3z: a pilha do laco do jogo fica sempre na mesma posicao em relacao aos dados globais
@@ -949,7 +976,9 @@ int main(int argc, char **argv) {
      console (posicao do $sp aqui): 224, 736, 1760 e 3808 bons; ~350 e 2784 ruins. 736 e a de
      todos os testes ate a v3y. A ancora e o _fbss, nao os dados quentes em si: uma mudanca
      grande nos dados globais ainda pode pedir outra medida. O alloca vale ate o fim do main
-     (nao trocar por vetor de tamanho variavel: esse devolve a pilha no fim do bloco). */
+     (nao trocar por vetor de tamanho variavel: esse devolve a pilha no fim do bloco). Com a
+     pilha do passo na scratchpad (RNRR_PILHA_SPR, padrao) isto vale para o resto do laco (som,
+     apresentacao) e para a versao com -DRNRR_PILHA_NORMAL. */
 #ifndef RNRR_PILHA_REL
 #define RNRR_PILHA_REL 736u
 #endif

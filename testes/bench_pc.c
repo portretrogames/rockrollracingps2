@@ -421,8 +421,14 @@ int main(int argc, char **argv) {
         double d = g_perfil[PERFIL_DESENHO] / por_ms / nq;
         double s = g_perfil[PERFIL_SOM] / por_ms / nq;
         double dsp = g_perfil[PERFIL_SOM_DSP] / por_ms / nq;
+        double total = ms;   /* o "resto" na mesma unidade das partes */
+#if defined(_EE) && defined(RNRR_PERFIL_DCACHE)
+        total = (double)g_pc1_soma / nq / 1000.0;
+#elif defined(_EE) && defined(RNRR_PERFIL_INSTR)
+        total = (double)g_pc0_soma / nq / 1000.0;
+#endif
         printf("perfil por quadro: desenho %.2f ms, som %.2f ms (SPC700 %.2f + DSP %.2f), "
-               "resto (65816, relogio, DMA) %.2f ms\n", d, s, s - dsp, dsp, ms - d - s);
+               "resto (65816, relogio, DMA) %.2f ms\n", d, s, s - dsp, dsp, total - d - s);
         printf("perfil chamadas por quadro: linhas %.0f, sincronizacoes %.0f, passos do DSP %.0f\n",
                g_perfil_vezes[PERFIL_DESENHO] / nq, g_perfil_vezes[PERFIL_SOM] / nq,
                g_perfil_vezes[PERFIL_SOM_DSP] / nq);
