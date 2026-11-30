@@ -154,7 +154,7 @@ enum{LOCUTOR_FILA=128u};
 /* sessao: aberta por locutor_pronto, fechada no reset, na carga do retrato e em toda escrita do
  * 65816 nas portas 0 e 1 (o fim do envio ou qualquer outra conversa com o driver); sem sessao o
  * byte nao entra na fila. A fila ja posta e aplicada mesmo assim (os bytes ja foram enviados). */
-static struct{uint64_t quando[LOCUTOR_FILA];uint8_t valor[LOCUTOR_FILA];unsigned ini,n;uint16_t proximo;uint8_t sessao;}g_loc_fila;
+static struct{uint64_t quando[LOCUTOR_FILA];uint8_t valor[LOCUTOR_FILA];unsigned ini,n;uint64_t minimo;uint16_t proximo;uint8_t sessao;}g_loc_fila;
 static uint16_t locutor_ponteiro(void){
   const uint8 *r=SC_STATIC_SNES::smp.apuram;
   return (uint16_t)(r[0xDBu]|((uint16_t)r[0xDCu]<<8));
@@ -438,12 +438,16 @@ extern "C" int sc_static_apu_locutor_pronto(uint8_t x){
   g_loc_fila.sessao=0;
   if(!g_acquired||!sc_programa_iniciado||sc_rastreio_instrucao||!x||g_loc_fila.n)return 0;
   const uint16_t pc=sc_pc_atual;
-  const unsigned falta_gravar=(pc==0x05D6u||pc==0x05D8u)?1u:0u;   /* o byte x ainda vai ser gravado */
-  if(!falta_gravar&&pc!=0x05DAu&&pc!=0x05DCu)return 0;
+  /* o INCW do byte x ainda vai rodar: em 05D6 (gravacao feita ou nao) ou no meio do 05D8;
+   * com opcode_cycle 0 a instrucao sc_pc_atual ja terminou */
+  const unsigned falta_gravar=(pc==0x05D6u||(pc==0x05D8u&&SC_STATIC_SNES::smp.opcode_cycle!=0u))?1u:0u;
+  if(pc!=0x05D6u&&pc!=0x05D8u&&pc!=0x05DAu&&pc!=0x05DCu)return 0;
   if(SC_STATIC_SNES::smp.regs.x!=x||SC_STATIC_SNES::smp.regs.B.y!=0u)return 0;
   if(SC_STATIC_SNES::cpu.port_read(0)!=x||SC_STATIC_SNES::smp.apuram[0xF4u]!=x)return 0;
-  const uint16_t a=(uint16_t)(locutor_ponteiro()+falta_gravar);
-  if(a<0x3900u||a>=0x3C17u||is_code_byte(a))return 0;
+  const uint16_t p=locutor_ponteiro(),a=(uint16_t)(p+falta_gravar);
+  if(p<0x3900u||a<0x3900u||a>=0x3C17u||is_code_byte(a))return 0;
+  /* o primeiro byte da fila so depois de 05D6/05D8 (13 ciclos do SPC700, ~273 do relogio mestre) */
+  g_loc_fila.minimo=g_master+(falta_gravar?320u:0u);
   g_loc_fila.proximo=a;g_loc_fila.sessao=1;
   return 1;
 }
@@ -452,13 +456,14 @@ extern "C" int sc_static_apu_locutor_pronto(uint8_t x){
  * INCW $DB; o driver esta parado esperando o contador e nao o le ate o ultimo byte. */
 extern "C" int sc_static_apu_locutor_byte(uint64_t master,uint8_t v){
   const uint16_t a=g_loc_fila.proximo;
-  if(!g_loc_fila.sessao||g_loc_fila.n>=LOCUTOR_FILA||master<g_master||a<0x3900u||a>=0x3C17u||is_code_byte(a))return 0;   /* o ultimo byte do anel fica com o driver */
+  if(!g_loc_fila.sessao||g_loc_fila.n>=LOCUTOR_FILA||master<g_master||master<g_loc_fila.minimo||a<0x3900u||a>=0x3C17u||is_code_byte(a))return 0;   /* o ultimo byte do anel fica com o driver */
   if(g_loc_fila.n&&master<g_loc_fila.quando[(g_loc_fila.ini+g_loc_fila.n-1u)%LOCUTOR_FILA])return 0;
   const unsigned k=(g_loc_fila.ini+g_loc_fila.n)%LOCUTOR_FILA;
   g_loc_fila.quando[k]=master;g_loc_fila.valor[k]=v;g_loc_fila.n++;
   g_loc_fila.proximo=(uint16_t)(a+1u);
   return 1;
 }
+extern "C" int sc_static_apu_locutor_sessao(void){return g_loc_fila.sessao&&g_loc_fila.proximo<0x3C17u;}
 
 extern "C" int sc_static_apu_read_aram(uint32_t offset,void *output,size_t bytes){
   if(!g_acquired||!output||offset>65536u||bytes>65536u-offset)return 0;

@@ -53,6 +53,8 @@ JSV10_2ApuResult js_v10_2_apu_cpu_write(JSV10_2Apu *a, uint8_t port, uint8_t val
  * (fila aplicada pela sincronizacao: o SPC700 e o DSP andam ate la antes da escrita). */
 int js_v10_2_apu_locutor_pronto(JSV10_2Apu *a, uint64_t master_clock, uint8_t x);
 int js_v10_2_apu_locutor_byte(JSV10_2Apu *a, uint64_t master_clock, uint8_t value);
+/* a sessao aberta pela ultima conferencia continua valendo (nada mexeu nas portas 0/1 nem reiniciou o som) */
+int js_v10_2_apu_locutor_sessao(JSV10_2Apu *a);
 void js_v10_2_apu_set_sink(JSV10_2AudioSink sink, void *context);
 int js_v10_2_apu_read_aram(uint32_t offset, void *output, size_t bytes);
 int js_v10_2_apu_read_dsp_register(uint8_t address, uint8_t *value);

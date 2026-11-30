@@ -136,6 +136,11 @@ extern "C" int js_v10_2_apu_locutor_byte(JSV10_2Apu *apu, uint64_t master_clock,
     return sc_static_apu_locutor_byte(master_clock, value);
 }
 
+extern "C" int js_v10_2_apu_locutor_sessao(JSV10_2Apu *apu) {
+    if (!apu || g_owner != apu || !apu->acquired || apu->failed) return 0;
+    return sc_static_apu_locutor_sessao();
+}
+
 extern "C" JSV10_2ApuResult js_v10_2_apu_cpu_write(JSV10_2Apu *apu, uint8_t port, uint8_t value) {
     if (!apu || g_owner != apu || !apu->acquired) return JSV10_2_APU_PROTOCOL_ERROR;
     const int ok = sc_static_apu_cpu_write_port(apu->last_master_clock, port & 3u, value,

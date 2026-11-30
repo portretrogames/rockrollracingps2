@@ -199,7 +199,8 @@ static int q_locutor(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento, unsigned ze
     /* o laco do jogo: X = 1..88 e Y = 88..1 (X + Y = 89) */
     if (y <= 1u || y > 0x58u || (unsigned)x + y != 0x59u || (cpu->x & 0xFF00u) || (cpu->y & 0xFF00u)) return 0;
     if (!zeros && dp + 2u > 0x1FFFu) return 0;              /* [$D9] na WRAM baixa */
-    if (x < 2u) { g_loc.falhou = 0; return 0; }              /* o primeiro byte e do protocolo */
+    if (x < 2u) { memset(&g_loc, 0, sizeof(g_loc)); return 0; }   /* o primeiro byte e do protocolo (envio novo) */
+    if (g_loc.ativo && !js_v10_2_apu_locutor_sessao(&m->apu)) g_loc.ativo = 0;   /* reset, retrato ou porta 0/1 */
     if (!g_loc.ativo || g_loc.zeros != zeros || g_loc.x != x) {
         /* O driver tem de ter recebido o contador do ultimo byte pelo protocolo (x - 1) e estar
          * na espera do proximo (o som anda ate agora, sem adiantar o 65816). Uma conferencia que

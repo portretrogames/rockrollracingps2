@@ -104,6 +104,7 @@ extern int sc_rastreio_instrucao;       /* ha callback de rastreio de instrucao 
 /* PS2 v4b: voz do locutor gravada direto no anel do driver (veja sc_static_apu.cpp) */
 int sc_static_apu_locutor_pronto(uint8_t x);
 int sc_static_apu_locutor_byte(uint64_t master, uint8_t v);
+int sc_static_apu_locutor_sessao(void);
 #ifdef __cplusplus
 }
 #endif
