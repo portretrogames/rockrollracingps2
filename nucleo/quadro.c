@@ -178,6 +178,9 @@ static inline void q_med_volta(void) { if (g_medida_rotina >= 0) q_med_t0 = med_
 #endif
 
 static void q_som_em_dia(void) {
+#ifdef RNRR_TESTE_SEM_SPC
+    return;   /* v4c (teste): o processador de som nao roda */
+#endif
     JSV10_2Machine *m = Q.m;
     uint64_t agora = Q.base + Q.vclock;
     MED_INI(tm);
@@ -496,6 +499,9 @@ static int q_espera(JSV10_2Machine *m) {
 }
 
 #include "quadro_rotinas.inc"   /* v3l: rotinas quentes do 65816 em C */
+#ifdef RNRR_TESTE_SEM_SPC
+#include "teste_sem_spc.inc"    /* v4c (teste): rotinas de som do 65816 voltam na hora, sem SPC700 */
+#endif
 
 /* toda saida de js_quadro_roda: desliga a conferencia do sucessor e a memoria rapida */
 static inline void q_sai_execucao(void) { js_v05c_sem_guarda = 0; js_mem_rapida.wram = 0; }
@@ -548,6 +554,9 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
 #endif
 #ifdef RNRR_MEDE_PARTES
             if (cpu->pbr == 0x80u) q_med_pc(cpu->pc);
+#endif
+#ifdef RNRR_TESTE_SEM_SPC
+            if (cpu->pbr == 0x80u && cpu->pc >= 0xF9F6u && q_sem_spc(m, cpu)) continue;
 #endif
 #ifdef Q_ROTINAS_C
 #ifdef RNRR_CONFERE_ROTINAS
