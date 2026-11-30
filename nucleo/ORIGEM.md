@@ -314,3 +314,11 @@ O HUD da corrida (BG3, 2 bpp: "LAPS", contadores, moldura do minimapa) saía lil
 Conferido no console (fotos da corrida contra o desenhador de software no PC, mesmo momento): HUD branco/cinza com as bolinhas verdes, como no original.
 
 Tamanho: a imagem esticada na captura (e numa TV 16:9) é o ajuste TELA em 4:3 (a imagem ocupa a largura inteira do sinal e a TV 16:9 estica). Com TELA 16:9 (tela de ajustes, ou L2+R2 segurados + X no jogo) a imagem 4:3 fica no meio com faixas pretas: conferido no console (853 de 1280 pontos de largura na captura, 3/4 da largura de 4:3).
+
+## Ritmo do jogo pelo som (v3y, 29/11/2026) — `ps2/main.c`
+
+Medido no console (log da bancada com o relógio real entre as linhas, `REAL ... PASSOS/S`, e o envio do som, `SOM`): o laço principal arredondava cada volta para quadros inteiros da TV e perdia a fração, e não esperava quando estava adiantado (a troca de tela não para o EE desde a v3i). Na corrida chegava a **71 passos por segundo** (jogo 18% mais rápido que o SNES) e, com o buffer do audsrv cheio, o som do passo era jogado fora; nos trechos pesados faltava som. O envio do som custava só ~0,4 ms por passo.
+
+- O ritmo agora vem do som: o nível (som entregue e ainda não tocado) é estimado no EE (cada amostra soma 1/32000 s, o relógio desconta o que passou) e acertado pelo `audsrv_queued()` uma vez por segundo. Acima de ~3 passos de som o jogo espera (`DelayThread`, sem RPC); abaixo, pula até 2 desenhos por imagem. O som nunca é descartado (sem lugar, `audsrv_wait_audio`). Sem som, o mesmo com 1/60,0988 s por passo.
+- Tentativa descartada: consultar o `audsrv_queued()` a cada espera (0,5 ms) deixava o próprio audsrv sem tempo no IOP; o buffer ficava cheio e o jogo, esperando, caía a ~39 passos por segundo. A estimativa no EE vem do driver de som do snes9x-ps2 (MrSlopster), que faz o mesmo.
+- Resultado no console (demonstração): nada acima de 60 (trechos leves 59,7-60,3); corrida em geral 50-58 passos por segundo; picos 33-43 (custo do núcleo, assunto à parte). O log da bancada (`RNRR_PERF_LOG`) ganhou `SOM`, `REAL`, `FILA`, `ESPERA` e `PULOS`.

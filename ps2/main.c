@@ -9,6 +9,7 @@
 #include "gs_ps2.h"
 #endif
 #include <audsrv.h>
+#include <delaythread.h>
 #include <debug.h>
 #include <dmaKit.h>
 #include <gsKit.h>
@@ -81,6 +82,8 @@ static struct {
   bool on;
   unsigned steps, drawn, presents;
   uint32_t draw_ticks, logic_ticks, present_ticks, vsync_ticks;
+  uint32_t som_ticks, inicio;   /* so no log da bancada: envio do som e relogio das 60 passadas */
+  uint32_t espera_ticks; int fila_min, fila_max, pulos;   /* ritmo (v3y), so no log */
   char text[64];
 } perf;
 
@@ -493,14 +496,25 @@ static void perf_step(bool draw, uint32_t ticks) {
   }
 #ifdef RNRR_PERF_LOG
   {
+    /* SOM: envio ao audsrv por passo (fora do LOGICA/DESENHO). REAL: passos por segundo pelo
+     * relogio entre duas linhas (tudo junto: jogo, som, controles, apresentacao, TV). */
+    const uint32_t agora = cpu_ticks(), dt = agora - perf.inicio;
     unsigned v = perf.presents ? perf.vsync_ticks / perf.presents / 29491 : 0;
-    printf("RNRR perf: %s - TV %u.%u MS\n", perf.text, v / 10, v % 10);   /* so na bancada */
+    unsigned s = perf.som_ticks / 60u / 2949u;   /* centesimos de ms */
+    unsigned r = perf.inicio && dt ? (unsigned)(60ull * 294912000ull * 10ull / dt) : 0;
+    printf("RNRR perf: %s - TV %u.%u MS - SOM %u.%02u MS - REAL %u.%u PASSOS/S - FILA %d-%d ESPERA %u MS PULOS %d\n",
+           perf.text, v / 10, v % 10, s / 100, s % 100, r / 10, r % 10, perf.fila_min, perf.fila_max,
+           (unsigned)(perf.espera_ticks / 294912u), perf.pulos);   /* so na bancada */
+    perf.inicio = agora;
+    perf.som_ticks = 0;
+    perf.espera_ticks = 0; perf.fila_min = 1 << 30; perf.fila_max = -1; perf.pulos = 0;
   }
 #endif
   perf.steps = perf.drawn = perf.presents = 0;
   perf.draw_ticks = perf.logic_ticks = perf.present_ticks = perf.vsync_ticks = 0;
 }
 
+static void ritmo_entregue(int amostras);   /* v3y: ritmo pelo som (mais abaixo) */
 static void step_game(bool draw) {
   static uint16_t previous[2];
   unsigned connected = 0;
@@ -514,6 +528,7 @@ static void step_game(bool draw) {
   bool ok = rnrr_jogo_quadro(p1, p2, draw ? pixels : NULL, RNRR_LARGURA, stereo, RNRR_MAX_AMOSTRAS,
                              &amostras, &erro);
   perf_step(draw, cpu_ticks() - start);
+  ritmo_entregue(amostras);
   if (!ok) {
     char msg[128];
     snprintf(msg, sizeof(msg), "O jogo parou: %s", erro ? erro : "erro desconhecido");
@@ -524,19 +539,71 @@ static void step_game(bool draw) {
      causava travadas periodicas. */
   if (sound && amostras > 0) {
     int bytes = amostras * 4;
-    if (audsrv_available() >= bytes) audsrv_play_audio((const char *)stereo, bytes);
+#ifdef RNRR_PERF_LOG
+    const uint32_t s0 = cpu_ticks();
+#endif
+    /* v3y: o som nunca e jogado fora (o ritmo do laco mantem o buffer perto do alvo; se
+       mesmo assim faltar lugar, espera abrir). Antes, sem lugar, o passo inteiro sumia. */
+    if (audsrv_available() < bytes) audsrv_wait_audio(bytes);
+    audsrv_play_audio((const char *)stereo, bytes);
+#ifdef RNRR_PERF_LOG
+    perf.som_ticks += cpu_ticks() - s0;
+#endif
   }
 }
 
-/* Ticks do Count do EE entre dois vblanks, medidos neste console. */
-static uint32_t measure_field(void) {
-  gsKit_vsync_wait();
-  uint32_t start = cpu_ticks();
-  for (int i = 0; i < 16; ++i) gsKit_vsync_wait();
-  uint32_t field = (cpu_ticks() - start) / 16;
-  /* 294,912 MHz / 59,83 Hz (NTSC 240p); usado se a medida parecer errada. */
-  if (field < 4000000 || field > 6500000) field = 4929000;
-  return field;
+/* v3y: ritmo do jogo pelo som. O "nivel" e quanto som ja foi entregue e ainda nao tocou, em
+   ticks do EE: cada amostra entregue soma 1/32000 s e o relogio do EE desconta o que passou.
+   Com mais que o alvo o jogo esta adiantado e espera (fica na velocidade do SNES, pelo
+   relogio do audio); com menos, esta atrasado e pula desenhos para alcancar. A estimativa e
+   do EE (consultar o IOP a cada espera tirava o tempo do proprio audsrv e o som parava); uma
+   vez por segundo ela e acertada pelo audsrv_queued(). Sem som, cada passo soma 1/60,0988 s.
+   Antes o laco arredondava cada volta para quadros inteiros da TV e perdia a fracao: na
+   corrida chegava a 71 passos por segundo, e o som que nao cabia era jogado fora. */
+#define RITMO_TICKS_AMOSTRA 9216u                   /* 294,912 MHz / 32 kHz */
+#define RITMO_PASSO_TICKS 4907130u                  /* 294,912 MHz / 60,0988 */
+#define RITMO_ALVO_TICKS (3u * RITMO_PASSO_TICKS)   /* ~50 ms no buffer (o anel tem ~100 ms) */
+#define RITMO_MAX_TICKS (6u * RITMO_PASSO_TICKS)
+static uint32_t ritmo_nivel_ticks, ritmo_ultimo;
+static unsigned ritmo_acerto;   /* passos ate o proximo acerto pelo audsrv */
+/* Desconta o tempo que passou desde a ultima vez. */
+static uint32_t ritmo_nivel(void) {
+  const uint32_t agora = cpu_ticks(), dt = agora - ritmo_ultimo;
+  ritmo_ultimo = agora;
+  ritmo_nivel_ticks = ritmo_nivel_ticks > dt ? ritmo_nivel_ticks - dt : 0;
+  return ritmo_nivel_ticks;
+}
+/* Espera enquanto adiantado; devolve quantos passos pular antes do proximo desenhado (0-2). */
+static int ritmo_passos_a_pular(void) {
+  uint32_t q = ritmo_nivel();
+  if (sound && ++ritmo_acerto >= 60u) {   /* uma vez por segundo: o nivel de verdade */
+    const int b = audsrv_queued();
+    ritmo_acerto = 0;
+    if (b >= 0) ritmo_nivel_ticks = q = (uint32_t)(b / 4) * RITMO_TICKS_AMOSTRA;
+  }
+#ifdef RNRR_PERF_LOG
+  const uint32_t e0 = cpu_ticks();
+  { const int qb = (int)(q / RITMO_TICKS_AMOSTRA) * 4;
+    if (qb < perf.fila_min) perf.fila_min = qb;
+    if (qb > perf.fila_max) perf.fila_max = qb; }
+#endif
+  while (q > RITMO_ALVO_TICKS) {
+    DelayThread(500);
+    q = ritmo_nivel();
+  }
+  const uint32_t falta = (RITMO_ALVO_TICKS - q) / RITMO_PASSO_TICKS;   /* passos inteiros abaixo do alvo */
+  const int pular = falta >= 3u ? 2 : falta >= 2u ? 1 : 0;
+#ifdef RNRR_PERF_LOG
+  perf.espera_ticks += cpu_ticks() - e0;
+  perf.pulos += pular;
+#endif
+  return pular;
+}
+/* O que cada passo entregou: as amostras de som (com som) ou o tempo de um passo (sem). */
+static void ritmo_entregue(int amostras) {
+  const uint32_t t = sound ? (uint32_t)amostras * RITMO_TICKS_AMOSTRA : RITMO_PASSO_TICKS;
+  ritmo_nivel();
+  ritmo_nivel_ticks = ritmo_nivel_ticks + t > RITMO_MAX_TICKS ? RITMO_MAX_TICKS : ritmo_nivel_ticks + t;
 }
 
 /* Botoes do PS2 apertados em qualquer controle (1 = apertado). */
@@ -728,15 +795,14 @@ int main(int argc, char **argv) {
 
   rnrr_intro(gs, video.p480, sound, RNRR_VERSAO, video.suave);
   video.wide = opcoes.tela == 1;
-  const uint32_t field = measure_field();
   flip_assincrono(true);
-  uint32_t last = cpu_ticks();
-  int pending = 0, debt = 0;
+  ritmo_ultimo = cpu_ticks();
+  ritmo_nivel_ticks = 0;
   unsigned desde_flush = 300;
   for (;;) {
-    /* Se a imagem anterior levou mais de um refresh da TV, o jogo e
-       alcancado sem desenhar (no maximo 2 quadros), para a velocidade e a
-       musica ficarem certas. */
+    /* v3y: o ritmo vem do som (ritmo_passos_a_pular): espera se adiantado, pula ate 2
+       desenhos se atrasado. */
+    const int pending = ritmo_passos_a_pular();
     for (int i = 0; i < pending; ++i) step_game(false);
     step_game(true);
     present();
@@ -746,12 +812,5 @@ int main(int argc, char **argv) {
       if (rnrr_options_flush()) opcoes_trocadas = false;
       desde_flush = 0;
     }
-    uint32_t now = cpu_ticks();
-    int fields = (int)((now - last + field / 2) / field);
-    last = now;
-    debt += fields - (1 + pending);
-    if (debt < 0) debt = 0;
-    if (debt > 6) debt = 0;  /* pausa longa (gravando): retoma, nao acelera */
-    pending = debt > 2 ? 2 : debt;
   }
 }
