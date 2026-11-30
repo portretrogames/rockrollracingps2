@@ -574,7 +574,7 @@ static void perf_step(bool draw, uint32_t ticks) {
     printf("RNRR spr: pilha usada %u de %u bytes\n", spr_usado(), SPR_TAM);
 #endif
 #ifdef RNRR_SOM_SPU2
-    { extern unsigned som_spu2_faltas; static unsigned antes;
+    { static unsigned antes;
       printf("RNRR faltas de som: %u blocos neste segundo (%u desde a partida)\n", som_spu2_faltas - antes, som_spu2_faltas);
       antes = som_spu2_faltas; }
 #endif
@@ -615,6 +615,7 @@ static void perf_step(bool draw, uint32_t ticks) {
 }
 
 static void ritmo_entregue(int amostras);   /* v3y: ritmo pelo som (mais abaixo) */
+static void ritmo_acerta(unsigned fila);    /* v4e */
 
 /* v3y: entrega o som do passo ao audsrv sem jogar nada fora: em pedacos de ate 4 KB, esperando
    lugar no anel (o ritmo do laco o mantem perto do alvo, entao quase nunca espera). A espera tem
@@ -758,6 +759,7 @@ static void step_game(bool draw) {
   ritmo_entregue(aceitas);
 #ifdef RNRR_SOM_SPU2
   som_spu2_passo(sound && amostras > aceitas ? (unsigned)(amostras - aceitas) : 0u);   /* v4a */
+  if (sound && som_spu2_fila_nova) { ritmo_acerta(som_spu2_fila); som_spu2_fila_nova = 0; }   /* v4e */
 #endif
 }
 
@@ -809,10 +811,12 @@ static int ritmo_passos_a_pular(void) {
      em silencio por segundo, medido). Com menos de 1 passo de som (o audsrv so toca blocos inteiros
      de 341 amostras: abaixo disso ja ha bloco em silencio), cada desenho seguido nessa situacao pula
      um a mais (ate 6): o som e o jogo ficam a 60, a imagem dessas telas com menos quadros. */
+  /* (revisao) comeca em 2 (o maximo de antes) e cresce 1 por desenho seguido com pouco som, ate 6;
+     com som de novo, desce 1 por desenho (sem o dente de serra 6 -> 0 nas telas lentas) */
   static int seguidos;
   const int pouco = q < RITMO_PASSO_TICKS;
-  seguidos = pouco ? (seguidos < 4 ? seguidos + 1 : 4) : 0;
-  const int pular = pouco ? 2 + seguidos : falta >= 1u ? 1 : 0;
+  seguidos = pouco ? (seguidos < 5 ? seguidos + 1 : 5) : (seguidos > 0 ? seguidos - 1 : 0);
+  const int pular = pouco ? 1 + seguidos : seguidos > 0 ? seguidos : falta >= 1u ? 1 : 0;
 #ifdef RNRR_PERF_LOG
   perf.espera_ticks += cpu_ticks() - e0;
   perf.pulos += pular;
@@ -820,6 +824,12 @@ static int ritmo_passos_a_pular(void) {
   return pular;
 }
 /* O que cada passo entregou: as amostras de som (com som) ou o tempo de um passo (sem). */
+/* v4e: o nivel real do anel do audsrv (amostras; confiavel agora que o leitor para quando falta
+   som) acerta a estimativa, que descia enquanto o IOP segurava som num bloco em silencio. */
+static void ritmo_acerta(unsigned fila) {
+  ritmo_nivel();
+  ritmo_nivel_ticks = fila >= RITMO_MAX_TICKS / RITMO_TICKS_AMOSTRA ? RITMO_MAX_TICKS : fila * RITMO_TICKS_AMOSTRA;
+}
 static void ritmo_entregue(int amostras) {
   static unsigned sem_som_aceito;   /* passos seguidos sem o audsrv aceitar nada */
   if (sound) {

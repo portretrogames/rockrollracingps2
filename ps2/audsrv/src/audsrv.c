@@ -313,9 +313,8 @@ int audsrv_snes_faltas(void)
 /* RNRR v4a: amostras (no formato do fluxo) escritas no anel e ainda nao lidas */
 int audsrv_snes_queued(void)
 {
-	/* com writepos == readpos: vazio (v4e) ou cheio; o EE nunca enche o anel (o ritmo do jogo
-	 * mira ~2 passos), entao conta 0 */
-	int q = writepos == readpos ? 0 : ringbuf_size - audsrv_available();
+	/* v4e: o mesmo calculo do espaco livre (vazio e cheio distinguidos) */
+	int q = ringbuf_size - audsrv_available();   /* v4e: vazio e cheio distinguidos por "vazio" */
 	if (q < 0) q = 0;
 	return q >> core1_sample_shift;
 }
@@ -414,10 +413,7 @@ int audsrv_play_audio(const char *buf, int buflen)
 			/* rewind */
 			writepos = 0;
 		}
-	}
-	if (sent > 0)
-	{
-		vazio = 0;   /* RNRR v4e: depois do writepos (a thread de tocar tem prioridade maior) */
+		vazio = 0;   /* RNRR v4e: a cada pedaco, depois do writepos (a thread de tocar tem prioridade maior) */
 	}
 
 	return sent;
@@ -493,10 +489,10 @@ static void play_thread(void *arg)
 			 * reamostrador); sem ele o bloco sai em silencio e o leitor espera o escritor */
 			int dados = vazio ? 0 : (writepos - readpos + ringbuf_size) % ringbuf_size;
 			if (!vazio && dados == 0) dados = ringbuf_size;   /* writepos == readpos sem vazio: cheio */
-			pronto_para_ler = dados >= bloco_bytes + 16;
+			/* o reamostrador de 32 kHz estereo le exatamente bloco_bytes (1.364) por bloco */
+			pronto_para_ler = dados >= bloco_bytes;
 			if (!pronto_para_ler && playing)
 			{
-				if (dados == 0) vazio = 1;
 				if ((++faltas & 255) == 1) DPRINTF("RNRR audsrv: falta de som (%d blocos)\n", faltas);
 			}
 		}
@@ -514,6 +510,10 @@ static void play_thread(void *arg)
 			}
 			/* RNRR v4a: depois do readpos (o RPC le os dois; ele tem prioridade menor e nao entra no meio) */
 			snes_bloco_gerado(step >> core1_sample_shift);
+			if (readpos == writepos)
+			{
+				vazio = 1;   /* RNRR v4e: o leitor leu tudo */
+			}
 		}
 		else
 		{
@@ -524,7 +524,7 @@ static void play_thread(void *arg)
 
 		/* wait until it's safe to transmit another block */
 		WaitSema(transfer_sema);
-		snes_bloco_comecou(inicio_render);   /* RNRR v4a: o bloco gerado antes comecou a tocar */
+		snes_bloco_comecou(inicio_render, pronto_para_ler && playing);   /* RNRR v4a: o bloco gerado antes comecou a tocar (v4e: com ou sem PCM) */
 
 		/* suspend all interrupts */
 		CpuSuspendIntr(&intr_state);

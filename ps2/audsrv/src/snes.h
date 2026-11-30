@@ -23,7 +23,8 @@ int snes_para(void);
 int snes_envio(u32 endereco, const void *dados, u32 bytes);
 int snes_eventos(u32 fim, const snes_evento_ee *ev, int n);
 void snes_bloco_gerado(u32 lidas);
-void snes_bloco_comecou(u32 inicio_do_proximo);
+void snes_bloco_comecou(u32 inicio_do_proximo, int tem_pcm);   /* v4e: tem_pcm = 0 num bloco em silencio por falta de som */
+int audsrv_snes_faltas(void);   /* v4e: blocos em silencio por falta de som desde a partida */
 u32 snes_pos_lida(void);
 int audsrv_snes_queued(void);   /* audsrv.c: amostras de 32 kHz no anel ainda nao lidas */
 #endif

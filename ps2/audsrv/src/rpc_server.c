@@ -184,6 +184,8 @@ static void *rpc_command(int func, unsigned *data, int size)
 		ret = (size >= 16 && data[1] <= (sizeof(rpc_buffer) - 16) / sizeof(snes_evento_ee) &&
 		       (u32)size >= 16 + data[1] * sizeof(snes_evento_ee))
 		      ? snes_eventos(data[0], (const snes_evento_ee *)(data + 4), (int)data[1]) : -1;
+		data[1] = audsrv_snes_faltas();       /* RNRR v4e: faltas de som (log da bancada) */
+		data[2] = audsrv_snes_queued();       /* RNRR v4e: nivel real do anel (amostras), para o ritmo do EE */
 		break;
 
 		default:
@@ -192,10 +194,6 @@ static void *rpc_command(int func, unsigned *data, int size)
 	}
 
 	data[0] = ret;
-	{
-		extern int audsrv_snes_faltas(void);
-		data[1] = audsrv_snes_faltas();   /* RNRR v4e: faltas de som (o EE mostra no log da bancada) */
-	}
 	return data;
 }
 

@@ -42,6 +42,8 @@ static volatile u32 pos_lida;          /* total lido do anel */
 static volatile u32 tocando_inicio;    /* primeira amostra do bloco que comecou a tocar */
 static volatile u32 tocando_t0;        /* quando ele comecou (us) */
 static u32 render_inicio_anterior;
+static int render_pcm_anterior;        /* v4e: o bloco gerado tinha PCM (sem: falta de som, silencio) */
+static volatile int tocando_pcm = 1;   /* v4e: o bloco que toca tem PCM; sem, a posicao fica parada */
 static volatile int ligado;
 static int ticker_tid;
 
@@ -60,15 +62,17 @@ void snes_bloco_gerado(u32 lidas)
 	pos_lida += lidas;
 }
 /* chamado pelo play_thread quando um bloco acabou e o gerado antes comecou a tocar */
-void snes_bloco_comecou(u32 inicio_do_proximo)
+void snes_bloco_comecou(u32 inicio_do_proximo, int tem_pcm)
 {
 	int estado;
 	const u32 t = agora_us();
-	CpuSuspendIntr(&estado);   /* o ticker le o par */
+	CpuSuspendIntr(&estado);   /* o ticker le os tres */
 	tocando_inicio = render_inicio_anterior;
 	tocando_t0 = t;
+	tocando_pcm = render_pcm_anterior;
 	CpuResumeIntr(estado);
 	render_inicio_anterior = inicio_do_proximo;
+	render_pcm_anterior = tem_pcm;
 }
 u32 snes_pos_lida(void) { return pos_lida; }
 
@@ -76,6 +80,7 @@ static u32 pos_tocando(void)
 {
 	const u32 t = agora_us();
 	int dt = (int)(t - tocando_t0);
+	if (!tocando_pcm) return tocando_inicio;   /* v4e: bloco em silencio por falta de som: o fluxo nao anda */
 	if (dt < 0) dt = 0;
 	if (dt > 20000) dt = 20000;   /* no maximo ~2 blocos */
 	return tocando_inicio + ((u32)dt * 32u) / 1000u;   /* 32 amostras por ms */
