@@ -192,6 +192,10 @@ static void *rpc_command(int func, unsigned *data, int size)
 	}
 
 	data[0] = ret;
+	{
+		extern int audsrv_snes_faltas(void);
+		data[1] = audsrv_snes_faltas();   /* RNRR v4e: faltas de som (o EE mostra no log da bancada) */
+	}
 	return data;
 }
 

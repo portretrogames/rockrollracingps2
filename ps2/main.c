@@ -573,6 +573,11 @@ static void perf_step(bool draw, uint32_t ticks) {
 #ifdef RNRR_PILHA_SPR
     printf("RNRR spr: pilha usada %u de %u bytes\n", spr_usado(), SPR_TAM);
 #endif
+#ifdef RNRR_SOM_SPU2
+    { extern unsigned som_spu2_faltas; static unsigned antes;
+      printf("RNRR faltas de som: %u blocos neste segundo (%u desde a partida)\n", som_spu2_faltas - antes, som_spu2_faltas);
+      antes = som_spu2_faltas; }
+#endif
 #ifdef RNRR_MEDE_PARTES
     {
       /* v4b (nucleo/medida.h): centesimos de ms. Som e rotinas: por passo (60 passos por
@@ -771,7 +776,9 @@ static void step_game(bool draw) {
    125 bytes por segundo abaixo e o anel enchia em um ou dois minutos */
 #define RITMO_TICKS_AMOSTRA 9225u                   /* 294,912 MHz / 31.968,75 */
 #define RITMO_PASSO_TICKS 4907130u                  /* 294,912 MHz / 60,0988 */
-#define RITMO_ALVO_TICKS (3u * RITMO_PASSO_TICKS)   /* ~50 ms no buffer (o anel tem ~100 ms) */
+/* v4e: 2 passos (~33 ms); com o anel do audsrv comecando vazio e o leitor parando quando falta
+   som, o nivel estimado e o nivel real (antes havia ~53 ms escondidos e o anel ficava cheio) */
+#define RITMO_ALVO_TICKS (2u * RITMO_PASSO_TICKS)
 #define RITMO_MAX_TICKS (6u * RITMO_PASSO_TICKS)
 static uint32_t ritmo_nivel_ticks, ritmo_ultimo;
 /* Desconta o tempo que passou desde a ultima vez. */
@@ -794,9 +801,18 @@ static int ritmo_passos_a_pular(void) {
     DelayThread(500);
     q = ritmo_nivel();
   }
-  /* passos abaixo do alvo, arredondado: pula 2 com menos de meio passo de som, 1 com menos de 1,5 */
+  /* passos abaixo do alvo, arredondado: pula 2 com menos de meio passo de som, 1 com menos de 1,5
+     (v4e: com o alvo de 2 passos, falta 2 e 1; os mesmos limites de antes) */
   const uint32_t falta = (RITMO_ALVO_TICKS - q + RITMO_PASSO_TICKS / 2u) / RITMO_PASSO_TICKS;
-  const int pular = falta >= 3u ? 2 : falta >= 2u ? 1 : 0;
+  /* v4e: nas telas que desenham devagar (abertura e titulo: ate 45 ms por imagem, desenhador de
+     software) pular 2 nao bastava: o jogo ficava a 33-40 passos/s e o som faltava (46-73 blocos
+     em silencio por segundo, medido). Com menos de 1 passo de som (o audsrv so toca blocos inteiros
+     de 341 amostras: abaixo disso ja ha bloco em silencio), cada desenho seguido nessa situacao pula
+     um a mais (ate 6): o som e o jogo ficam a 60, a imagem dessas telas com menos quadros. */
+  static int seguidos;
+  const int pouco = q < RITMO_PASSO_TICKS;
+  seguidos = pouco ? (seguidos < 4 ? seguidos + 1 : 4) : 0;
+  const int pular = pouco ? 2 + seguidos : falta >= 1u ? 1 : 0;
 #ifdef RNRR_PERF_LOG
   perf.espera_ticks += cpu_ticks() - e0;
   perf.pulos += pular;

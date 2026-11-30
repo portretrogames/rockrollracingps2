@@ -21,6 +21,7 @@ static SifRpcClientData_t g_cliente __attribute__((aligned(64)));
 static uint8_t g_buf[BUF_BYTES] __attribute__((aligned(64)));
 static uint32_t g_ret[16] __attribute__((aligned(64)));
 static int g_ok;
+unsigned som_spu2_faltas;   /* v4e: blocos em silencio por falta de som no audsrv (log da bancada) */
 static Spu2Evento g_ev[SPU2_MAX_EVENTOS];
 static Spu2Envio g_env[64];
 
@@ -89,6 +90,7 @@ void som_spu2_passo(unsigned nao_aceitas) {
             ((uint32_t *)g_buf)[1] = n;
             memcpy(g_buf + 16, g_ev + feitos, n * sizeof(Spu2Evento));
             if (chama(SNES_EVENTOS, 16u + n * (unsigned)sizeof(Spu2Evento)) != (int)n) { desliga_por_erro("o envio de eventos"); return; }
+            som_spu2_faltas = g_ret[1];
         }
     }
 }

@@ -61,6 +61,12 @@ static int playing = 0;
 static char ringbuf[20480];
 /** size of ring buffer in bytes */
 static int ringbuf_size = sizeof(ringbuf);
+/* RNRR v4e: o leitor para quando falta som (toca silencio) em vez de passar o escritor e tocar o
+ * que sobrou no anel; com writepos == readpos e "vazio", o anel esta vazio (o original so conhecia
+ * cheio nesse caso e por isso comecava com o leitor meio anel a frente: ~53 ms de atraso). */
+static volatile int vazio = 1;
+static int faltas;   /* blocos tocados em silencio por falta de som (so diagnostico) */
+static int bloco_bytes = 1364;   /* RNRR v4e: bytes do fluxo por bloco (feed_size do formato atual) */
 /** reading head pointer */
 static int readpos;
 /** writing head pointer */
@@ -208,9 +214,11 @@ int audsrv_set_format(int freq, int bits, int channels)
 	/* set ring buffer size to 10 iterations worth of data (~50 ms) */
 	feed_size = ((512 * core1_freq) / 48000) << core1_sample_shift;
 	ringbuf_size = feed_size * 10;
+	bloco_bytes = feed_size;   /* RNRR v4e */
 
 	writepos = 0;
-	readpos = (feed_size * 5) & ~3;
+	readpos = 0;   /* RNRR v4e: comeca vazio (o original deixava ~53 ms de silencio na fila) */
+	vazio = 1;
 
 	DPRINTF("freq %d bits %d channels %d ringbuf_sz %d feed_size %d shift %d\n", freq, bits, channels, ringbuf_size, feed_size, core1_sample_shift);
 
@@ -282,6 +290,10 @@ int audsrv_init()
  */
 int audsrv_available()
 {
+	if (writepos == readpos && vazio)
+	{
+		return ringbuf_size;   /* RNRR v4e */
+	}
 	if (writepos <= readpos)
 	{
 		return readpos - writepos;
@@ -292,11 +304,17 @@ int audsrv_available()
 	}
 }
 
+/* RNRR v4e: blocos tocados em silencio por falta de som desde a partida (so diagnostico) */
+int audsrv_snes_faltas(void)
+{
+	return faltas;
+}
+
 /* RNRR v4a: amostras (no formato do fluxo) escritas no anel e ainda nao lidas */
 int audsrv_snes_queued(void)
 {
-	/* com writepos == readpos o audsrv diz 0 livres (anel cheio); o EE nunca enche o anel
-	 * (o ritmo do jogo mira ~3 passos), entao isso so acontece vazio: conta 0 */
+	/* com writepos == readpos: vazio (v4e) ou cheio; o EE nunca enche o anel (o ritmo do jogo
+	 * mira ~2 passos), entao conta 0 */
 	int q = writepos == readpos ? 0 : ringbuf_size - audsrv_available();
 	if (q < 0) q = 0;
 	return q >> core1_sample_shift;
@@ -397,6 +415,10 @@ int audsrv_play_audio(const char *buf, int buflen)
 			writepos = 0;
 		}
 	}
+	if (sent > 0)
+	{
+		vazio = 0;   /* RNRR v4e: depois do writepos (a thread de tocar tem prioridade maior) */
+	}
 
 	return sent;
 }
@@ -445,6 +467,7 @@ static void play_thread(void *arg)
 {
 	int intr_state;
 	int step;
+	int pronto_para_ler;
 	u32 inicio_render;
 	struct upsample_t up;
 	upsampler_t upsampler = NULL;
@@ -465,7 +488,19 @@ static void play_thread(void *arg)
 		}
 
 		inicio_render = snes_pos_lida();   /* RNRR v4a: primeira amostra deste bloco */
-		if (playing && upsampler != NULL)
+		{
+			/* RNRR v4e: som no anel para este bloco (feed_size bytes, mais folga do
+			 * reamostrador); sem ele o bloco sai em silencio e o leitor espera o escritor */
+			int dados = vazio ? 0 : (writepos - readpos + ringbuf_size) % ringbuf_size;
+			if (!vazio && dados == 0) dados = ringbuf_size;   /* writepos == readpos sem vazio: cheio */
+			pronto_para_ler = dados >= bloco_bytes + 16;
+			if (!pronto_para_ler && playing)
+			{
+				if (dados == 0) vazio = 1;
+				if ((++faltas & 255) == 1) DPRINTF("RNRR audsrv: falta de som (%d blocos)\n", faltas);
+			}
+		}
+		if (playing && upsampler != NULL && pronto_para_ler)
 		{
 			up.src = (const unsigned char *)ringbuf + readpos;
 			up.left = rendered_left;
