@@ -84,15 +84,26 @@ static struct {
   uint32_t draw_ticks, logic_ticks, present_ticks, vsync_ticks;
   uint32_t som_ticks, inicio;   /* so no log da bancada: envio do som e relogio das 60 passadas */
   uint32_t espera_ticks; int fila_min, fila_max, pulos;   /* ritmo (v3y), so no log */
-  uint32_t falhas_i, falhas_d;  /* RNRR_CONTADORES_PORT: faltas de cache no nucleo */
+#ifdef RNRR_CONTADORES_PORT
+  uint32_t falhas_i, falhas_d;  /* faltas de cache no nucleo, so no log */
+#endif
   char text[64];
 } perf;
 #ifdef RNRR_CONTADORES_PORT
+#ifndef RNRR_PERF_LOG
+#error "RNRR_CONTADORES_PORT so mostra alguma coisa com -DRNRR_PERF_LOG"
+#endif
 /* teste (v3z): faltas de cache de instrucoes (PCR0, evento 6) e de dados (PCR1, evento 6) do EE
-   so dentro do rnrr_jogo_quadro (como o bench). */
+   so dentro do rnrr_jogo_quadro (como o bench). Liga com a contagem parada e os contadores
+   zerados; o step_game zera de novo a cada passo, longe do bit 31 (o estouro gera excecao). */
 static void contadores_liga(void) {
   uint32_t pccr = (1u << 31) | (6u << 15) | (0xFu << 11) | (6u << 5) | (0xFu << 1), zero = 0;
-  __asm__ __volatile__("mtps %0, 0\n\tsync.p\n\tmtpc %1, 0\n\tmtpc %1, 1\n\tsync.p" : : "r"(pccr), "r"(zero));
+  __asm__ __volatile__("mtps %1, 0\n\tsync.p\n\tmtpc %1, 0\n\tmtpc %1, 1\n\tsync.p\n\t"
+                       "mtps %0, 0\n\tsync.p" : : "r"(pccr), "r"(zero));
+}
+static void contadores_zera(void) {
+  uint32_t zero = 0;
+  __asm__ __volatile__("mtpc %0, 0\n\tmtpc %0, 1\n\tsync.p" : : "r"(zero));
 }
 static void contadores_le(uint32_t *c0, uint32_t *c1) {
   uint32_t a, b;
@@ -527,7 +538,9 @@ static void perf_step(bool draw, uint32_t ticks) {
            , (unsigned)(perf.falhas_i / 60u), (unsigned)(perf.falhas_d / 60u)
 #endif
            );
+#ifdef RNRR_CONTADORES_PORT
     perf.falhas_i = perf.falhas_d = 0;
+#endif
     perf.inicio = agora;
     perf.som_ticks = 0;
     perf.espera_ticks = 0; perf.fila_min = 1 << 30; perf.fila_max = -1; perf.pulos = 0;
@@ -583,6 +596,7 @@ static void step_game(bool draw) {
 #ifdef RNRR_CONTADORES_PORT
   contadores_le(&ci1, &cd1);
   perf.falhas_i += (ci1 - ci0) & 0x7FFFFFFFu; perf.falhas_d += (cd1 - cd0) & 0x7FFFFFFFu;
+  contadores_zera();
 #endif
   perf_step(draw, gasto);
   if (!ok) {
@@ -866,7 +880,9 @@ int main(int argc, char **argv) {
      linhas do cache que a pilha e o nucleo ia de ~11 mil para 60 a 100 mil faltas de cache de
      dados por passo (logica de 13 para ate 21 ms, medido com -DRNRR_CONTADORES_PORT). Medido no
      console (posicao do $sp aqui): 224, 736, 1760 e 3808 bons; ~350 e 2784 ruins. 736 e a de
-     todos os testes ate a v3y. */
+     todos os testes ate a v3y. A ancora e o _fbss, nao os dados quentes em si: uma mudanca
+     grande nos dados globais ainda pode pedir outra medida. O alloca vale ate o fim do main
+     (nao trocar por vetor de tamanho variavel: esse devolve a pilha no fim do bloco). */
 #ifndef RNRR_PILHA_REL
 #define RNRR_PILHA_REL 736u
 #endif
