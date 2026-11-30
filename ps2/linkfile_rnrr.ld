@@ -105,9 +105,11 @@ SECTIONS {
 	_end = . ;
 	PROVIDE(end = .);
 
+	/* v3z: a scratchpad e a pilha do passo do jogo (ps2/main.c): nada pode ir para ca */
 	.spad 0x70000000: {
 		*(.spad)
 	}
+	ASSERT(SIZEOF(.spad) == 0, "a scratchpad e a pilha do jogo (ps2/main.c): nada pode ir para a secao .spad")
 
 	/* Symbols needed by crt0.s.  */
 	PROVIDE(_heap_size = -1);

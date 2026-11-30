@@ -427,8 +427,13 @@ int main(int argc, char **argv) {
 #elif defined(_EE) && defined(RNRR_PERFIL_INSTR)
         total = (double)g_pc0_soma / nq / 1000.0;
 #endif
-        printf("perfil por quadro: desenho %.2f ms, som %.2f ms (SPC700 %.2f + DSP %.2f), "
-               "resto (65816, relogio, DMA) %.2f ms\n", d, s, s - dsp, dsp, total - d - s);
+#if defined(_EE) && (defined(RNRR_PERFIL_DCACHE) || defined(RNRR_PERFIL_INSTR))
+        const char *un = "mil";   /* milhares de faltas ou de instrucoes (veja o cabecalho acima) */
+#else
+        const char *un = "ms";
+#endif
+        printf("perfil por quadro: desenho %.2f %s, som %.2f %s (SPC700 %.2f + DSP %.2f), "
+               "resto (65816, relogio, DMA) %.2f %s\n", d, un, s, un, s - dsp, dsp, total - d - s, un);
         printf("perfil chamadas por quadro: linhas %.0f, sincronizacoes %.0f, passos do DSP %.0f\n",
                g_perfil_vezes[PERFIL_DESENHO] / nq, g_perfil_vezes[PERFIL_SOM] / nq,
                g_perfil_vezes[PERFIL_SOM_DSP] / nq);
@@ -441,8 +446,8 @@ int main(int argc, char **argv) {
                                                   "DSP: amostras (com o eco)", "DSP: eco e mistura"};
         _Static_assert(sizeof nome / sizeof nome[0] == PERFIL_PARTES, "um nome para cada parte do perfil");
         for (int k = 0; k < PERFIL_PARTES; k++)
-            printf("perfil %-20s %8.2f ms por quadro, %8.0f chamadas por quadro\n", nome[k],
-                   g_perfil[k] / por_ms / nq, g_perfil_vezes[k] / nq);
+            printf("perfil %-20s %8.2f %s por quadro, %8.0f chamadas por quadro\n", nome[k],
+                   g_perfil[k] / por_ms / nq, un, g_perfil_vezes[k] / nq);
     }
 #endif
 #ifdef RNRR_CONFERE_ROTINAS

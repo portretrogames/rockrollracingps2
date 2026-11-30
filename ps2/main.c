@@ -522,9 +522,6 @@ static void perf_step(bool draw, uint32_t ticks) {
   if (draw) ++perf.drawn, perf.draw_ticks += ticks;
   else perf.logic_ticks += ticks;
   if (perf.steps < 60) return;
-#ifdef RNRR_PILHA_SPR
-  spr_confere();   /* uma vez por segundo */
-#endif
   unsigned skipped = perf.steps - perf.drawn;
   unsigned d = perf.drawn ? perf.draw_ticks / perf.drawn / 29491 : 0;
   unsigned a = perf.presents ? perf.present_ticks / perf.presents / 29491 : 0;
@@ -606,8 +603,9 @@ static int envia_som(const int16_t *s, int amostras) {
    feita numa funcao em assembly (rnrr_na_spr, abaixo), que para o C e uma chamada comum.
    Cuidado ao mexer no que roda dentro do passo: nada de DMA, SIF ou RPC com buffers na pilha
    (a DMA nao enxerga a scratchpad como RAM) e nada que espere outra thread que use a
-   scratchpad. A pilha tem 16 KB fixos: o fim de baixo tem uma marca conferida a cada segundo
-   (spr_confere) que para o jogo com aviso se a pilha chegar perto do fim. */
+   scratchpad. A pilha tem 16 KB fixos: o fim de baixo tem uma marca conferida depois de cada
+   passo (spr_confere) que para o jogo com aviso se a pilha chegar perto do fim. O linkfile do
+   port recusa qualquer variavel na secao .spad (a scratchpad e toda da pilha). */
 struct passo_args {
   uint16_t p1, p2; uint32_t *pixels; int16_t *stereo; int *amostras; const char **erro; int ok;
 };
@@ -620,7 +618,7 @@ __attribute__((noinline, used)) static void passo_na_spr(void *p) {
    normal, guarda o $sp antigo em $s0 (a funcao chamada o preserva) e volta com ele. ABI n32 do
    ee-gcc: argumentos em $a0-$a2, $t9 com o endereco chamado, pilha alinhada em 16. */
 void rnrr_na_spr(void *arg, uint32_t topo, void (*f)(void *));
-__asm__(".text\n\t.align 3\n\t.globl rnrr_na_spr\n\t.type rnrr_na_spr, @function\n\t"
+__asm__(".pushsection .text\n\t.align 3\n\t.globl rnrr_na_spr\n\t.type rnrr_na_spr, @function\n\t"
         ".set push\n\t.set noreorder\n"
         "rnrr_na_spr:\n\t"
         "addiu $sp, $sp, -32\n\t"
@@ -636,7 +634,7 @@ __asm__(".text\n\t.align 3\n\t.globl rnrr_na_spr\n\t.type rnrr_na_spr, @function
         "ld $ra, 0($sp)\n\t"
         "jr $ra\n\t"
         "addiu $sp, $sp, 32\n\t"
-        ".set pop\n\t.size rnrr_na_spr, .-rnrr_na_spr");
+        ".set pop\n\t.size rnrr_na_spr, .-rnrr_na_spr\n\t.popsection");
 static void chama_na_spr(struct passo_args *a) { rnrr_na_spr(a, SPR_BASE + SPR_TAM - 64u, passo_na_spr); }
 #define SPR_MARCA 0xA55AA55Au
 #define SPR_GUARDA 256u   /* bytes do fim de baixo que a pilha nunca deve tocar */
@@ -678,6 +676,7 @@ static void step_game(bool draw) {
 #ifdef RNRR_PILHA_SPR
   struct passo_args pa = {p1, p2, draw ? pixels : NULL, stereo, &amostras, &erro, 0};
   chama_na_spr(&pa);
+  spr_confere();   /* a marca do fim da scratchpad, logo depois de cada passo */
   bool ok = pa.ok != 0;
 #else
   bool ok = rnrr_jogo_quadro(p1, p2, draw ? pixels : NULL, RNRR_LARGURA, stereo, RNRR_MAX_AMOSTRAS,
