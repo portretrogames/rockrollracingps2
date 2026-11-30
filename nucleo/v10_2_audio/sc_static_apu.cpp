@@ -223,11 +223,12 @@ static int sync_base(uint64_t master,char *error,size_t cap){
 #ifdef RNRR_MEDE_PARTES
     { const uint32_t d0=g_medida[MED_DSP],t0=med_agora();
       SC_STATIC_SNES::smp.enter();
+      SC_STATIC_SNES::smp.timers_em_dia();
       g_medida[MED_SPC]+=(med_agora()-t0)-(g_medida[MED_DSP]-d0); g_medida_vezes[MED_SPC]++; }
 #else
     SC_STATIC_SNES::smp.enter();
-#endif
     SC_STATIC_SNES::smp.timers_em_dia();
+#endif
     dsp_em_dia();
     if(SC_STATIC_SNES::smp.sc_aot_failed_value)return fail_message(error,cap);
     if(g_sdsp_static_failed)return fail_dsp_message(error,cap);
