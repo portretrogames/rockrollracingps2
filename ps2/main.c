@@ -525,17 +525,17 @@ static int envia_som(const int16_t *s, int amostras) {
   const uint32_t t0 = cpu_ticks();
   int feitos = 0;
   while (feitos < bytes) {
+    if (cpu_ticks() - t0 > 29491200u) break;   /* 100 ms sem conseguir: o audsrv parou */
     const int disp = audsrv_available();
     int n = bytes - feitos;
     if (disp < 0) break;
     if (n > 4096) n = 4096;
     if (disp < n) {
-      if (cpu_ticks() - t0 > 29491200u) break;   /* 100 ms sem lugar: o audsrv parou */
-      DelayThread(500);
+      DelayThread(2000);   /* 2 ms: consultar mais vezes tira o tempo do audsrv no IOP */
       continue;
     }
     const int r = audsrv_play_audio((const char *)s + feitos, n);
-    if (r <= 0) break;
+    if (r < 4) break;      /* erro, ou menos que uma amostra estereo: nao insiste */
     feitos += r & ~3;
   }
   return feitos / 4;
@@ -558,9 +558,8 @@ static void step_game(bool draw) {
     snprintf(msg, sizeof(msg), "O jogo parou: %s", erro ? erro : "erro desconhecido");
     stop_with(msg);
   }
-  /* A TV leva o jogo; o som segue o que o nucleo entrega (ele decide quantas
-     amostras saem) e nunca espera o audio: esperar por dois relogios e o que
-     causava travadas periodicas. */
+  /* v3y: o som do passo vai ao audsrv (envia_som) e o que foi aceito marca o ritmo do laco
+     (ritmo_entregue / ritmo_passos_a_pular). */
   int aceitas = 0;
   if (sound && amostras > 0) {
 #ifdef RNRR_PERF_LOG
@@ -584,7 +583,10 @@ static void step_game(bool draw) {
    1/60,0988 s.
    Antes o laco arredondava cada volta para quadros inteiros da TV e perdia a fracao: na
    corrida chegava a 71 passos por segundo, e o som que nao cabia era jogado fora. */
-#define RITMO_TICKS_AMOSTRA 9216u                   /* 294,912 MHz / 32 kHz */
+/* o audsrv deste port consome 1.364 bytes por bloco de 512 pontos a 48 kHz: 31.968,75 amostras
+   estereo por segundo (ps2/audsrv/src/upsamplers.c), nao 32.000; com 32.000 a estimativa ficava
+   125 bytes por segundo abaixo e o anel enchia em um ou dois minutos */
+#define RITMO_TICKS_AMOSTRA 9225u                   /* 294,912 MHz / 31.968,75 */
 #define RITMO_PASSO_TICKS 4907130u                  /* 294,912 MHz / 60,0988 */
 #define RITMO_ALVO_TICKS (3u * RITMO_PASSO_TICKS)   /* ~50 ms no buffer (o anel tem ~100 ms) */
 #define RITMO_MAX_TICKS (6u * RITMO_PASSO_TICKS)
@@ -620,6 +622,14 @@ static int ritmo_passos_a_pular(void) {
 }
 /* O que cada passo entregou: as amostras de som (com som) ou o tempo de um passo (sem). */
 static void ritmo_entregue(int amostras) {
+  static unsigned sem_som_aceito;   /* passos seguidos sem o audsrv aceitar nada */
+  if (sound) {
+    sem_som_aceito = amostras > 0 ? 0u : sem_som_aceito + 1u;
+    if (sem_som_aceito >= 10u) {   /* o audsrv parou: o ritmo passa ao relogio do EE */
+      printf("RNRR: o audsrv parou de aceitar som; o jogo segue sem som\n");
+      sound = false;
+    }
+  }
   const uint32_t t = !sound ? RITMO_PASSO_TICKS : amostras > 0 ? (uint32_t)amostras * RITMO_TICKS_AMOSTRA : 0u;
   ritmo_nivel();
   ritmo_nivel_ticks = t >= RITMO_MAX_TICKS - ritmo_nivel_ticks ? RITMO_MAX_TICKS : ritmo_nivel_ticks + t;
