@@ -47,6 +47,12 @@ JSV10_2ApuResult js_v10_2_apu_cpu_read(JSV10_2Apu *a, uint8_t port, uint8_t *val
 /* PS2 v3t: js_v10_2_apu_sync(master) seguido de js_v10_2_apu_cpu_read, numa chamada so. */
 JSV10_2ApuResult js_v10_2_apu_sync_le(JSV10_2Apu *a, uint64_t master_clock, uint8_t port, uint8_t *value);
 JSV10_2ApuResult js_v10_2_apu_cpu_write(JSV10_2Apu *a, uint8_t port, uint8_t value);
+/* PS2 v4b: voz do locutor sem a troca byte a byte (quadro_rotinas.inc, 80:FC4F/80:FC94).
+ * pronto: sincroniza o som ate master_clock e diz se o driver esta na recepcao esperando o
+ * contador depois de x; byte: o proximo byte do anel da voz, gravado no instante master_clock
+ * (fila aplicada pela sincronizacao: o SPC700 e o DSP andam ate la antes da escrita). */
+int js_v10_2_apu_locutor_pronto(JSV10_2Apu *a, uint64_t master_clock, uint8_t x);
+int js_v10_2_apu_locutor_byte(JSV10_2Apu *a, uint64_t master_clock, uint8_t value);
 void js_v10_2_apu_set_sink(JSV10_2AudioSink sink, void *context);
 int js_v10_2_apu_read_aram(uint32_t offset, void *output, size_t bytes);
 int js_v10_2_apu_read_dsp_register(uint8_t address, uint8_t *value);

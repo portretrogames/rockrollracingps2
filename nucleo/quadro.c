@@ -18,6 +18,7 @@
 #include "indice_corpos.h"
 #include "js_v10_2_scpu_dispatch.h"
 #include "perfil.h"
+#include "medida.h"
 #include "quadro_dma.h"
 #include "v10_2_apu.h"
 #include "v10_2_ppu.h"
@@ -140,11 +141,45 @@ static void q_acesso_ppu(JSV10_2PpuAccess *a) {
     a->external_open_bus = m->open_bus;
 }
 
+#ifdef RNRR_MEDE_PARTES
+/* v4b: medida por parte (nucleo/medida.h); o som que roda dentro das rotinas medidas tambem
+ * vai para MED_SOM_NAS_ROTINAS */
+uint32_t g_medida[MED_N];
+uint32_t g_medida_vezes[MED_N];
+int g_medida_rotina = -1;
+static uint32_t q_med_t0;
+#define Q_MED_SOM_FIM(v) do { const uint32_t d_ = med_agora() - (v); g_medida[MED_SOM] += d_; \
+    g_medida_vezes[MED_SOM]++; if (g_medida_rotina >= 0) g_medida[MED_SOM_NAS_ROTINAS] += d_; } while (0)
+/* entrada e saida (o RTS, antes de rodar) das rotinas que falam com o processador de som */
+static inline void q_med_pc(uint16_t pc) {
+    if (g_medida_rotina < 0) {
+        int r = pc == 0xFC4Fu ? MED_FC4F : pc == 0xFC94u ? MED_FC94 : pc == 0xF9F6u ? MED_F9F6
+              : pc == 0xFA38u ? MED_FA38 : -1;
+        if (r >= 0) { g_medida_rotina = r; q_med_t0 = med_agora(); }
+        return;
+    }
+    if ((g_medida_rotina == MED_FC4F && pc == 0xFC93u) || (g_medida_rotina == MED_FC94 && pc == 0xFCADu) ||
+        (g_medida_rotina == MED_F9F6 && (pc == 0xFA30u || pc == 0xFA37u)) ||
+        (g_medida_rotina == MED_FA38 && pc == 0xFAE9u)) {
+        g_medida[g_medida_rotina] += med_agora() - q_med_t0;
+        g_medida_vezes[g_medida_rotina]++;
+        g_medida_rotina = -1;
+    }
+}
+/* os eventos do quadro (linhas, VBlank) nao contam no tempo da rotina */
+static inline void q_med_pausa(void) { if (g_medida_rotina >= 0) g_medida[g_medida_rotina] += med_agora() - q_med_t0; }
+static inline void q_med_volta(void) { if (g_medida_rotina >= 0) q_med_t0 = med_agora(); }
+#else
+#define Q_MED_SOM_FIM(v) do { } while (0)
+#endif
+
 static void q_som_em_dia(void) {
     JSV10_2Machine *m = Q.m;
     uint64_t agora = Q.base + Q.vclock;
+    MED_INI(tm);
     if (agora > m->scheduler.master_clock) m->scheduler.master_clock = agora;
     js_v10_2_apu_sync(&m->apu, m->scheduler.master_clock);
+    Q_MED_SOM_FIM(tm);
     Q.info.sincronizacoes_som++;
 }
 
@@ -153,8 +188,10 @@ static uint8_t q_le_porta_som(uint8_t porta) {
     JSV10_2Machine *m = Q.m;
     uint64_t agora = Q.base + Q.vclock;
     uint8_t v;
+    MED_INI(tm);
     if (agora > m->scheduler.master_clock) m->scheduler.master_clock = agora;
     if (js_v10_2_apu_sync_le(&m->apu, m->scheduler.master_clock, porta, &v) != JSV10_2_APU_OK) v = 0;
+    Q_MED_SOM_FIM(tm);
     Q.info.sincronizacoes_som++;
     return v;
 }
@@ -502,6 +539,9 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
 #ifdef RNRR_CONFERIR
             if (q_chave(cpu) != js_cpu_context_key(cpu)) goto parou;
 #endif
+#ifdef RNRR_MEDE_PARTES
+            if (cpu->pbr == 0x80u) q_med_pc(cpu->pc);
+#endif
 #ifdef Q_ROTINAS_C
 #ifdef RNRR_CONFERE_ROTINAS
             q_confere_sai(m, cpu);
@@ -555,7 +595,13 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
 #ifdef RNRR_PERFIL
           const uint64_t som0 = g_perfil[PERFIL_SOM], somv0 = g_perfil_vezes[PERFIL_SOM];
 #endif
+#ifdef RNRR_MEDE_PARTES
+          q_med_pausa();
+#endif
           pr = q_eventos(); PERFIL_FIM(PERFIL_RELOGIO, tev);
+#ifdef RNRR_MEDE_PARTES
+          q_med_volta();
+#endif
 #ifdef RNRR_PERFIL
           g_perfil[PERFIL_SOM_EVENTOS] += g_perfil[PERFIL_SOM] - som0;
           g_perfil_vezes[PERFIL_SOM_EVENTOS] += g_perfil_vezes[PERFIL_SOM] - somv0;

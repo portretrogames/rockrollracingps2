@@ -10,6 +10,12 @@
 #endif
 #ifdef RNRR_QUADRO
 #include "gs_ps2.h"
+#ifdef RNRR_MEDE_PARTES
+#include "medida.h"
+#ifndef RNRR_PERF_LOG
+#error "RNRR_MEDE_PARTES so mostra alguma coisa com -DRNRR_PERF_LOG"
+#endif
+#endif
 #endif
 #include <audsrv.h>
 #include <delaythread.h>
@@ -566,6 +572,31 @@ static void perf_step(bool draw, uint32_t ticks) {
 #endif
 #ifdef RNRR_PILHA_SPR
     printf("RNRR spr: pilha usada %u de %u bytes\n", spr_usado(), SPR_TAM);
+#endif
+#ifdef RNRR_MEDE_PARTES
+    {
+      /* v4b (nucleo/medida.h): centesimos de ms. Som e rotinas: por passo (60 passos por
+       * linha); desenho: por passo desenhado. */
+#define MED_CPP(i) ((unsigned)(g_medida[i] / 60u / 2949u))
+#define MED_CPD(i) (perf.drawn ? (unsigned)(g_medida[i] / perf.drawn / 2949u) : 0u)
+#define MED_MS(c) (c) / 100u, (c) % 100u
+      printf("RNRR medida: SOM %u.%02u (nas rotinas %u.%02u) - FC4F %u.%02u x%u - FC94 %u.%02u x%u"
+             " - F9F6 %u.%02u x%u - FA38 %u.%02u x%u MS/PASSO\n",
+             MED_MS(MED_CPP(MED_SOM)), MED_MS(MED_CPP(MED_SOM_NAS_ROTINAS)),
+             MED_MS(MED_CPP(MED_FC4F)), (unsigned)g_medida_vezes[MED_FC4F],
+             MED_MS(MED_CPP(MED_FC94)), (unsigned)g_medida_vezes[MED_FC94],
+             MED_MS(MED_CPP(MED_F9F6)), (unsigned)g_medida_vezes[MED_F9F6],
+             MED_MS(MED_CPP(MED_FA38)), (unsigned)g_medida_vezes[MED_FA38]);
+      printf("RNRR medida desenho: LINHAS %u.%02u (OBJ DA LINHA %u.%02u, COPIA OBJ %u.%02u)"
+             " - TILES %u.%02u - FIM %u.%02u MS/IMAGEM\n",
+             MED_MS(MED_CPD(MED_LINHA)), MED_MS(MED_CPD(MED_OBJ_LINHA)), MED_MS(MED_CPD(MED_OBJ_COPIA)),
+             MED_MS(MED_CPD(MED_PENDENTES)), MED_MS(MED_CPD(MED_FIM)));
+#undef MED_CPP
+#undef MED_CPD
+#undef MED_MS
+      memset(g_medida, 0, sizeof(g_medida));
+      memset(g_medida_vezes, 0, sizeof(g_medida_vezes));
+    }
 #endif
     perf.inicio = agora;
     perf.som_ticks = 0;

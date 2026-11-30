@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "desenho_gs.h"
+#include "medida.h"   /* v4b: -DRNRR_MEDE_PARTES */
 
 typedef struct Faixa {
     unsigned y0, y1;
@@ -98,13 +99,15 @@ static void emite_faixa(const JSV10_2Ppu *p, const Faixa *f) {
 static void desenha_pendentes(const JSV10_2Ppu *p) {
     unsigned i;
     if (!G.n) return;
+    MED_INI(tm);
     G.alvo->lote(G.alvo->ctx, p);
     G.info.lotes++;
     for (i = 0; i < G.n; i++) emite_faixa(p, &G.f[i]);
     G.n = 0;
+    MED_FIM(MED_PENDENTES, tm);
 }
 
-static void g_linha(void *ctx, JSV10_2Ppu *p, unsigned raster_y, unsigned y, int ja) {
+static void g_linha_d(void *ctx, JSV10_2Ppu *p, unsigned raster_y, unsigned y, int ja) {
     uint8_t pals[256], pris[256];
     const uint8_t *r = p->registers;
     unsigned mode, main, l, x, existem;
@@ -121,7 +124,9 @@ static void g_linha(void *ctx, JSV10_2Ppu *p, unsigned raster_y, unsigned y, int
         return;
     }
     G.info.linhas_gs++;
-    js_v10_2_ppu_obj_linha_x(p, y, pals, pris, &ox0, &ox1);   /* as flags de sobra, como o desenhador */
+    { MED_INI(tm);
+      js_v10_2_ppu_obj_linha_x(p, y, pals, pris, &ox0, &ox1);   /* as flags de sobra, como o desenhador */
+      MED_FIM(MED_OBJ_LINHA, tm); }
     mode = r[0x05] & 7u;
     existem = 0x10u;
     for (l = 0; l < 4u; l++) if (js_v10_2_ppu_bpp(mode, l)) existem |= 1u << l;
@@ -154,6 +159,7 @@ obj:
          * no formato que o GS recebe, so dentro da faixa com OBJ */
         uint32_t zsh[4], *o = G.obj[y];
         unsigned vistos = 0;
+        MED_INI(tm);
         if (G.pal_suja) {
             for (x = 128u; x < 256u; x++) G.pal32[x] = cor32((uint16_t)(p->cgram[x] & 0x7fffu), 0u);
             G.pal_suja = 0;
@@ -167,7 +173,14 @@ obj:
         for (l = 0; l < 4u; l++) if (vistos & (1u << l)) G.z_usados |= 1u << ((zsh[l] >> 24) & 31u);
         G.ox0[y] = (uint16_t)ox0; G.ox1[y] = (uint16_t)ox1;
         G.tem_obj[y] = 1;
+        MED_FIM(MED_OBJ_COPIA, tm);
     }
+}
+
+static void g_linha(void *ctx, JSV10_2Ppu *p, unsigned raster_y, unsigned y, int ja) {
+    MED_INI(tm);
+    g_linha_d(ctx, p, raster_y, y, ja);
+    MED_FIM(MED_LINHA, tm);
 }
 
 static void g_antes_vram(void *ctx, JSV10_2Ppu *p, uint16_t byte) {
@@ -179,7 +192,9 @@ static void g_antes_cgram(void *ctx, JSV10_2Ppu *p) { (void)ctx; desenha_pendent
 static void g_fim(void *ctx, JSV10_2Ppu *p) {
     (void)ctx;
     desenha_pendentes(p);
-    G.alvo->fim(G.alvo->ctx, (const uint32_t (*)[256])G.obj, G.tem_obj, G.z_usados, G.brilho);
+    { MED_INI(tm);
+      G.alvo->fim(G.alvo->ctx, (const uint32_t (*)[256])G.obj, G.tem_obj, G.z_usados, G.brilho);
+      MED_FIM(MED_FIM, tm); }
     memset(G.tem_obj, 0, sizeof(G.tem_obj));   /* linha que nao vier no proximo quadro fica sem OBJ */
     G.z_usados = 0;
     G.pal_suja = 1;   /* a cada quadro as cores sao relidas da CGRAM (barato: 128 cores) */

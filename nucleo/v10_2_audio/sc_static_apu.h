@@ -101,6 +101,9 @@ int sc_static_apu_snapshot_load(const void *data,size_t size,
 extern uint16_t sc_pc_atual;            /* instrucao atual do SPC700 */
 extern uint8_t sc_programa_iniciado;    /* o driver ja comecou (barreira de escrita no codigo) */
 extern int sc_rastreio_instrucao;       /* ha callback de rastreio de instrucao */
+/* PS2 v4b: voz do locutor gravada direto no anel do driver (veja sc_static_apu.cpp) */
+int sc_static_apu_locutor_pronto(uint8_t x);
+int sc_static_apu_locutor_byte(uint64_t master, uint8_t v);
 #ifdef __cplusplus
 }
 #endif

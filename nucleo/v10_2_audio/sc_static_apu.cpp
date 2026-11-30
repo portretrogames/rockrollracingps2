@@ -14,6 +14,9 @@
 #ifdef RNRR_DSP_AMOSTRA
 extern "C" {
 #include "dsp/dsp_rapido.h"
+#ifdef RNRR_SOM_SPU2
+#include "spu2/spu2_som.h"   /* v4b: spu2_som_aram_escrita */
+#endif
 }
 static DspRapido g_dspr;
 #endif
@@ -143,7 +146,39 @@ int fail_dsp_message(char *error,size_t cap){
  * This component supplies only S-SMP/S-DSP hardware execution and PCM
  * transport. Its generated exact-PC authority is replaced atomically with the
  * code bitmap and finite opcode dispatcher. */
+static int sync_base(uint64_t master,char *error,size_t cap);
+/* PS2 v4b: fila da voz do locutor (veja locutor_byte): cada byte entra na ARAM no instante em
+ * que entraria pelo protocolo; o SPC700 e o DSP andam ate esse instante antes da escrita (o DSP
+ * le a amostra BRR do anel enquanto ela e escrita: sem isso ele leria bytes antes da hora). */
+enum{LOCUTOR_FILA=128u};
+static struct{uint64_t quando[LOCUTOR_FILA];uint8_t valor[LOCUTOR_FILA];unsigned ini,n;uint16_t proximo;}g_loc_fila;
+static uint16_t locutor_ponteiro(void){
+  const uint8 *r=SC_STATIC_SNES::smp.apuram;
+  return (uint16_t)(r[0xDBu]|((uint16_t)r[0xDCu]<<8));
+}
+static void locutor_aplica(uint8_t v){
+  uint8 *r=SC_STATIC_SNES::smp.apuram;
+  const uint16_t a=locutor_ponteiro();
+  if(a<0x3900u||a>=0x3C17u||is_code_byte(a))return;   /* nao acontece: conferido na fila */
+  r[a]=v;
+#ifdef RNRR_SOM_SPU2
+  spu2_som_aram_escrita(a);   /* v4a: a amostra escrita enquanto toca fica no EE */
+#endif
+#ifndef RNRR_SMP_RAPIDO
+  SC_STATIC_SNES::smp.mark_aram_known(a);
+#endif
+  r[0xDBu]=(uint8)(a+1u);r[0xDCu]=(uint8)((a+1u)>>8);
+}
 int sync_impl(uint64_t master,char *error,size_t cap){
+  while(g_loc_fila.n&&g_loc_fila.quando[g_loc_fila.ini]<=master){
+    const unsigned i=g_loc_fila.ini;
+    if(!sync_base(g_loc_fila.quando[i],error,cap))return 0;
+    locutor_aplica(g_loc_fila.valor[i]);
+    g_loc_fila.ini=(i+1u)%LOCUTOR_FILA;g_loc_fila.n--;
+  }
+  return sync_base(master,error,cap);
+}
+static int sync_base(uint64_t master,char *error,size_t cap){
   if(!g_acquired){copy_error(error,cap,"Static S-SMP AOT is not acquired.");return 0;}
   if(master<g_master){copy_error(error,cap,"Static S-SMP AOT master clock moved backwards.");return 0;}
   if(SC_STATIC_SNES::smp.sc_aot_failed_value)return fail_message(error,cap);
@@ -189,6 +224,7 @@ extern "C" int sc_static_apu_acquire(char *error,size_t cap){
 }
 extern "C" void sc_static_apu_release(void){g_acquired=0;g_sink=nullptr;g_sink_context=nullptr;std::memset(&g_trace,0,sizeof(g_trace));sc_rastreio_instrucao=0;}
 extern "C" void sc_static_apu_reset(void){
+  g_loc_fila.n=0;g_loc_fila.ini=0;   /* v4b */
   SC_STATIC_SNES::cpu.reset();SC_STATIC_SNES::smp.power();
   js_dsp_v10_33_power_on(&g_dsp,SC_STATIC_SNES::smp.apuram,SC_STATIC_SNES::smp.aram_known);
 #ifdef RNRR_DSP_AMOSTRA
@@ -382,6 +418,40 @@ extern "C" int sc_static_apu_status(SCStaticApuStatus *s){
   s->cpu_port_event_count=g_cpu_port_event_count;s->cpu_port_event_hash=g_cpu_port_event_hash;s->initialized=1u;return 1;
 }
 
+/* PS2 v4b: voz do locutor sem a troca byte a byte (80:FC4F e 80:FC94 do 65816).
+ * No driver, S_05C8 recebe cada byte pela porta 1 com um contador na porta 0 e grava em [$DB]
+ * (anel 3900-3C17, a amostra BRR que a voz 0 toca); quando o contador volta a 0 ele confere a
+ * volta do anel, marca o bloco final (3C0F) e, no primeiro pedaco, toca a voz (S_04D6).
+ * O driver fica dentro da recepcao o envio inteiro: no SNES ele nao le o temporizador 2 nesse
+ * tempo (contador de 4 bits, estoura) e o tempo da musica depende disso; tem de continuar igual.
+ * Entao o primeiro byte vai pelo protocolo, e
+ * locutor_pronto(x) confere que o driver esta parado na espera do proximo contador (05DA/05DC,
+ * CMP X,$F4 / BEQ), com o eco e a porta 0 iguais a x; os bytes do meio sao gravados por
+ * locutor_byte onde a recepcao gravaria (MOV [$DB]+Y,A / INCW $DB, com Y = 0) sem o driver
+ * rodar, e o ultimo volta pelo protocolo (o driver recebe e faz o fim). */
+extern "C" int sc_static_apu_locutor_pronto(uint8_t x){
+  if(!g_acquired||!sc_programa_iniciado||sc_rastreio_instrucao||!x||g_loc_fila.n)return 0;
+  if(sc_pc_atual!=0x05DAu&&sc_pc_atual!=0x05DCu)return 0;
+  if(SC_STATIC_SNES::smp.regs.x!=x)return 0;
+  if(SC_STATIC_SNES::cpu.port_read(0)!=x||SC_STATIC_SNES::smp.apuram[0xF4u]!=x)return 0;
+  const uint16_t a=locutor_ponteiro();
+  if(a<0x3900u||a>=0x3C18u)return 0;
+  g_loc_fila.proximo=a;
+  return 1;
+}
+/* Poe o byte na fila para o instante master (crescente; a fila e aplicada pelo sync_impl).
+ * O ponteiro do driver ($DB/$DC) anda quando o byte e aplicado, como no MOV [$DB]+Y,A /
+ * INCW $DB; o driver esta parado esperando o contador e nao o le ate o ultimo byte. */
+extern "C" int sc_static_apu_locutor_byte(uint64_t master,uint8_t v){
+  const uint16_t a=g_loc_fila.proximo;
+  if(g_loc_fila.n>=LOCUTOR_FILA||master<g_master||a<0x3900u||a>=0x3C17u||is_code_byte(a))return 0;   /* o ultimo byte do anel fica com o driver */
+  if(g_loc_fila.n&&master<g_loc_fila.quando[(g_loc_fila.ini+g_loc_fila.n-1u)%LOCUTOR_FILA])return 0;
+  const unsigned k=(g_loc_fila.ini+g_loc_fila.n)%LOCUTOR_FILA;
+  g_loc_fila.quando[k]=master;g_loc_fila.valor[k]=v;g_loc_fila.n++;
+  g_loc_fila.proximo=(uint16_t)(a+1u);
+  return 1;
+}
+
 extern "C" int sc_static_apu_read_aram(uint32_t offset,void *output,size_t bytes){
   if(!g_acquired||!output||offset>65536u||bytes>65536u-offset)return 0;
   std::memcpy(output,SC_STATIC_SNES::smp.apuram+offset,bytes);
@@ -418,6 +488,7 @@ extern "C" int sc_static_apu_snapshot_load(const void *data,size_t size,char *er
   ApuSnapshotHeader h;const unsigned char *in=(const unsigned char*)data;uint8 *apuram,*known;
   if(!g_acquired||!data||size!=sc_static_apu_snapshot_size()){copy_error(error,error_capacity,"Static audio snapshot size is invalid.");return 0;}
   std::memcpy(&h,in,sizeof(h));in+=sizeof(h);
+  g_loc_fila.n=0;g_loc_fila.ini=0;   /* v4b: a fila do locutor nao vai no retrato */
   if(std::memcmp(h.magic,"RNRAPU04",8u)!=0||h.version!=4u||h.smp_size!=sizeof(SC_STATIC_SNES::SMP)||h.aram_size!=65536u||h.known_size!=8192u||h.dsp_size!=sizeof(g_dsp)){copy_error(error,error_capacity,"Static audio snapshot is from another build.");return 0;}
   apuram=SC_STATIC_SNES::smp.apuram;known=SC_STATIC_SNES::smp.aram_known;std::memcpy(&SC_STATIC_SNES::smp,in,sizeof(SC_STATIC_SNES::smp));SC_STATIC_SNES::smp.apuram=apuram;SC_STATIC_SNES::smp.aram_known=known;in+=sizeof(SC_STATIC_SNES::smp);
   std::memcpy(apuram,in,65536u);in+=65536u;std::memcpy(known,in,8192u);in+=8192u;std::memcpy(&g_dsp,in,sizeof(g_dsp));g_dsp.aram=apuram;g_dsp.aram_known=known;std::memcpy(SC_STATIC_SNES::cpu.registers,h.cpu_registers,4u);

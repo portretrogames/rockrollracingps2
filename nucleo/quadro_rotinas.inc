@@ -164,6 +164,96 @@ static int q_laco_espera(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento, unsigne
     return 1;
 }
 
+/* ---- v4b: 80:FC4F e 80:FC94: voz do locutor para o processador de som ----
+ * A troca byte a byte (porta 1 = dado, porta 0 = contador, o 65816 esperando o eco de cada
+ * byte) custava ~63 mil ciclos do relogio mestre por envio de 88 bytes, quase 1/5 do quadro, e
+ * no console ~6 ms por passo nos picos da corrida (SPC700 e 65816 alternando a cada byte).
+ * Como a Capcom fez nas coletaneas do Mega Man (gancho na rotina de som do jogo, nao nas
+ * portas), na cabeca do laco os bytes vao direto para o anel da voz no driver
+ * (js_v10_2_apu_locutor_byte), sem o driver rodar. O laco do 65816:
+ *   FC4F: FC59: LDA [$D9] / STA $2141 / STX $2140 / INC $D9 (e $DA, $DB: LoROM) / FC6F: espera
+ *         o eco / INX / DEY / BNE FC59        (X comeca em 1, Y em $58 = 88 bytes)
+ *   FC94: FC9B: STX $2140 / espera o eco / INX / DEY / BNE FC9B   ($2141 = 0: 88 zeros)
+ * O primeiro byte vai pelas instrucoes originais: o driver entra na recepcao e fica esperando o
+ * proximo contador (como no SNES, sem ler o temporizador da musica: o atraso da musica durante a
+ * fala continua o mesmo). Do segundo em diante, com o driver conferido nessa espera
+ * (js_v10_2_apu_locutor_pronto), o C faz as voltas com Y > 1 sem mexer nas portas; a ultima
+ * volta (Y = 1) e das instrucoes originais: o driver recebe esse byte pelo protocolo e faz o fim
+ * (volta do anel, bloco final, primeira nota) ele mesmo.
+ * Cada volta soma Q_LOCUTOR_VOLTA ciclos (medido no PC: 58.868 a 63.283 por envio de 88 bytes,
+ * ~669 a ~719 por byte; fica 670): o jogo anda no tempo como antes. Uma volta que cruzaria um
+ * evento do quadro espera por ele (vclock = evento) e continua depois.
+ * -DRNRR_LOCUTOR_PROTOCOLO desliga (volta a troca byte a byte). */
+#ifndef RNRR_LOCUTOR_PROTOCOLO
+#define Q_LOCUTOR 1
+enum { Q_LOCUTOR_VOLTA = 670, Q_LOCUTOR_AVANCO = 400 };   /* 400 > 13 ciclos do SPC700 (~273) */
+static struct { uint8_t ativo, zeros, x, falhou; uint32_t credito; } g_loc;   /* envio em andamento pelo C */
+
+static int q_locutor(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento, unsigned zeros) {
+    uint8_t *w = m->wram;
+    uint8_t x = (uint8_t)cpu->x, y = (uint8_t)cpu->y, v = 0;
+    uint32_t n = 0, primeira = 0;
+    const uint32_t dp = (uint32_t)cpu->d + 0xD9u;
+    if (y <= 1u || (cpu->x & 0xFF00u) || (cpu->y & 0xFF00u)) return 0;
+    if (!zeros && dp + 2u > 0x1FFFu) return 0;              /* [$D9] na WRAM baixa */
+    if (x < 2u) { g_loc.falhou = 0; return 0; }              /* o primeiro byte e do protocolo */
+    if (!g_loc.ativo || g_loc.zeros != zeros || g_loc.x != x) {
+        /* O driver tem de estar esperando o contador depois do ultimo byte pelo protocolo (x - 1).
+         * Quando o 65816 ve o eco, o driver ainda vai gravar esse byte (05D6 MOV [$DB]+Y,A e
+         * 05D8 INCW $DB, 13 ciclos do SPC700): o som anda Q_LOCUTOR_AVANCO a mais (pago na
+         * primeira volta) e so entao e conferido. Uma conferencia que falha nao e repetida para
+         * o mesmo x (o tempo ja andou). */
+        uint64_t agora;
+        if (g_loc.falhou == x || Q.vclock + Q_LOCUTOR_VOLTA >= evento) return 0;
+        Q.vclock += Q_LOCUTOR_AVANCO;
+        agora = Q.base + Q.vclock;
+        if (agora > m->scheduler.master_clock) m->scheduler.master_clock = agora;
+        g_loc.ativo = (uint8_t)js_v10_2_apu_locutor_pronto(&m->apu, m->scheduler.master_clock, (uint8_t)(x - 1u));
+        g_loc.zeros = (uint8_t)zeros; g_loc.x = x;
+        if (!g_loc.ativo) { g_loc.falhou = x; return 0; }
+        primeira = Q_LOCUTOR_AVANCO;                         /* a primeira volta inclui o avanco */
+        g_loc.credito = 0;
+    } else if (Q.vclock + Q_LOCUTOR_VOLTA - g_loc.credito >= evento) {
+        /* a volta cruzaria o evento: espera por ele e o tempo esperado vale para a volta (no SNES
+         * a volta ja estaria andando); o total do envio fica o mesmo */
+        uint32_t falta = evento - Q.vclock;
+        g_loc.credito += falta;
+        if (g_loc.credito > Q_LOCUTOR_VOLTA - 1u) g_loc.credito = Q_LOCUTOR_VOLTA - 1u;
+        Q.vclock = evento;
+        return 1;
+    }
+    primeira += g_loc.credito;
+    g_loc.credito = 0;
+    while (y > 1u && Q.vclock + Q_LOCUTOR_VOLTA - primeira < evento) {
+        if (!zeros) {
+            const uint32_t a = (uint32_t)w[dp] | ((uint32_t)w[dp + 1u] << 8) | ((uint32_t)w[dp + 2u] << 16);
+            v = q_le(m, a);                                  /* LDA [$D9] */
+        }
+        /* o byte chega ao driver no fim da volta (o eco do contador) */
+        if (!js_v10_2_apu_locutor_byte(&m->apu, Q.base + Q.vclock + Q_LOCUTOR_VOLTA - primeira, v)) {
+            g_loc.ativo = 0; g_loc.falhou = x; break;
+        }
+        if (!zeros) {                                        /* INC $D9 / INC $DA / INC $DB + LDA #$80 / STA $DA */
+            if (++w[dp] == 0u && ++w[dp + 1u] == 0u) { w[dp + 2u]++; w[dp + 1u] = 0x80u; }
+        }
+        x++; y--; n++;
+        Q.vclock += Q_LOCUTOR_VOLTA - primeira;
+        primeira = 0;
+    }
+    if (!n) return 0;
+    g_loc.x = x;
+    if (y <= 1u) g_loc.ativo = 0;                            /* a ultima volta e das instrucoes */
+    if (!zeros) { cpu->a = (uint16_t)((cpu->a & 0xFF00u) | v); m->open_bus = v; }
+    cpu->x = x;
+    cpu->y = y;
+    cpu->p = (uint8_t)(cpu->p & (uint8_t)~(JS_P_N | JS_P_Z));   /* do ultimo DEY (y >= 1) e do CPX igual */
+    cpu->p |= JS_P_C;
+    cpu->pc = zeros ? 0xFC9Bu : 0xFC59u;
+    Q.info.instrucoes += (zeros ? 6u : 11u) * n;
+    return 1;
+}
+#endif
+
 /* Mede um laco em C (RNRR_PERFIL): tempo e chamadas so quando rodou, e o som que andou dentro. */
 #ifdef RNRR_PERFIL
 static int q_mede_laco(int feito, uint32_t t0, uint64_t som0, uint64_t somv0) {
@@ -185,7 +275,7 @@ static int q_mede_laco(int feito, uint32_t t0, uint64_t som0, uint64_t somv0) {
 static inline int q_rotina_c(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento) {
     const unsigned mx = cpu->p & (JS_P_M | JS_P_X);
     unsigned k;
-    enum { ESPERA, MULT, COPIA };
+    enum { ESPERA, MULT, COPIA, LOCUTOR };
     unsigned tipo;
     switch (cpu->pc) {   /* quase nunca e um destes */
     case 0xFC6Fu: tipo = ESPERA; k = 0; break;
@@ -195,16 +285,23 @@ static inline int q_rotina_c(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento) {
     case 0xC76Cu: tipo = COPIA; k = 1; break;
     case 0xC781u: tipo = COPIA; k = 2; break;
     case 0xC794u: tipo = COPIA; k = 3; break;
+#ifdef Q_LOCUTOR
+    case 0xFC59u: tipo = LOCUTOR; k = 0; break;
+    case 0xFC9Bu: tipo = LOCUTOR; k = 1; break;
+#endif
     default: return 0;
     }
     if (cpu->pbr != 0x80u || cpu->e) return 0;
-    if (tipo == ESPERA ? mx != (JS_P_M | JS_P_X) : mx != 0u) return 0;   /* espera: 8 bits; o resto: 16 */
+    if (tipo == ESPERA || tipo == LOCUTOR ? mx != (JS_P_M | JS_P_X) : mx != 0u) return 0;   /* espera e locutor: 8 bits; o resto: 16 */
     {
 #ifdef RNRR_PERFIL
         const uint32_t t0 = perfil_agora();
         const uint64_t som0 = g_perfil[PERFIL_SOM], somv0 = g_perfil_vezes[PERFIL_SOM];
 #endif
         if (tipo == ESPERA) return Q_LACO(q_laco_espera(m, cpu, evento, k));
+#ifdef Q_LOCUTOR
+        if (tipo == LOCUTOR) return Q_LACO(q_locutor(m, cpu, evento, k));
+#endif
         if (tipo == MULT) return Q_LACO(q_laco_mult(m, cpu, evento));
         return Q_LACO(q_laco_copia(m, cpu, evento, k));
     }
@@ -230,7 +327,7 @@ static void q_confere_entra(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento) {
     uint32_t vc = Q.vclock, ni = Q.info.instrucoes;
     if (g_cr.ativo) return;
     /* a espera do som mexe no SPC700 (nao da para desfazer): conferida pelo CRC do som */
-    if (cpu->pc == 0xFC6Fu || cpu->pc == 0xFC9Eu) return;
+    if (cpu->pc == 0xFC6Fu || cpu->pc == 0xFC9Eu || cpu->pc == 0xFC59u || cpu->pc == 0xFC9Bu) return;   /* e a voz do locutor (v4b) */
     memcpy(g_cr_antes, m->wram, sizeof(g_cr_antes));
     if (!q_rotina_c(m, cpu, evento)) return;
     g_cr.cpu = *cpu; g_cr.ob = m->open_bus; g_cr.vclock = Q.vclock; g_cr.instr = Q.info.instrucoes;
