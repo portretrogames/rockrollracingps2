@@ -137,6 +137,9 @@ static void stop_with(const char *reason) {
   scr_printf("RETROGAMES  |  ROCK N' ROLL RACING  |  PS2 v" RNRR_VERSAO "\n\n%s\n", reason);
   printf("RNRR: %s\n", reason);
   /* O IOP repete o que ficou no buffer do audsrv se nada novo chega. */
+#ifdef RNRR_SOM_SPU2
+  som_spu2_para();   /* v4a: as vozes do SPU2 nao param sozinhas */
+#endif
   if (sound) audsrv_stop_audio();
   for (;;) SleepThread();
 }
@@ -716,7 +719,7 @@ static void step_game(bool draw) {
   }
   ritmo_entregue(aceitas);
 #ifdef RNRR_SOM_SPU2
-  som_spu2_passo();   /* v4a: amostras e eventos das vozes no SPU2, depois do som do passo */
+  som_spu2_passo(sound && amostras > aceitas ? (unsigned)(amostras - aceitas) : 0u);   /* v4a */
 #endif
 }
 

@@ -21,11 +21,9 @@ typedef struct { u32 tempo; u8 tipo, voz; u16 valor; u32 extra; } snes_evento_ee
 int snes_liga(void);
 int snes_para(void);
 int snes_envio(u32 endereco, const void *dados, u32 bytes);
-int snes_eventos(u32 fim, u32 queued, const snes_evento_ee *ev, int n);
+int snes_eventos(u32 fim, const snes_evento_ee *ev, int n);
 void snes_bloco_gerado(u32 lidas);
 void snes_bloco_comecou(u32 inicio_do_proximo);
 u32 snes_pos_lida(void);
 int audsrv_snes_queued(void);   /* audsrv.c: amostras de 32 kHz no anel ainda nao lidas */
-void audsrv_snes_volume(void);  /* audsrv.c: refaz o volume do PCM */
-int snes_ligado(void);
 #endif

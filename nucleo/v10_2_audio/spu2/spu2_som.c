@@ -44,7 +44,7 @@ static unsigned g_n_envios;
 static uint8_t g_envios_lidos;   /* a camada ja leu: o staging pode ser reusado */
 
 /* ---- fila de eventos ---- */
-#define MAX_EVENTOS 4096u
+#define MAX_EVENTOS SPU2_MAX_EVENTOS
 static Spu2Evento g_eventos[MAX_EVENTOS];
 static unsigned g_ev_le, g_ev_n;
 
@@ -52,6 +52,8 @@ static unsigned g_ev_le, g_ev_n;
 static int32_t g_vol_l[8], g_vol_r[8];
 static int32_t g_pitch[8];
 static uint8_t g_tocando;   /* vozes que tocam no SPU2 */
+static int g_ativo;         /* o IOP ligou as vozes (sem ele, todas ficam no EE) */
+void spu2_som_ativa(int ligado) { g_ativo = ligado; }
 
 void spu2_som_liga(void) {
     memset(&spu2_stats, 0, sizeof(spu2_stats));
@@ -61,7 +63,7 @@ void spu2_som_liga(void) {
     g_n_amostras = 0; g_ram_livre = SPU2_RAM_INICIO;
     g_staging_usado = 0; g_n_envios = 0; g_envios_lidos = 0;
     g_ev_le = g_ev_n = 0;
-    g_tocando = 0;
+    g_tocando = 0;   /* g_ativo fica: e do IOP, nao do SNES */
     for (unsigned i = 0; i < 8u; i++) g_vol_l[i] = g_vol_r[i] = g_pitch[i] = -0x10000;
     g_agora = 0;
 }
@@ -87,9 +89,10 @@ static int mede_brr(const uint8_t *aram, uint16_t inicio, uint16_t laco, uint32_
 }
 
 static int amostra_escrita_agora(uint16_t inicio, uint32_t bytes) {
-    const uint32_t fim = (uint32_t)inicio + bytes;
-    for (uint32_t a = inicio & ~0xffu; a < fim && a < 0x10000u; a += 0x100u)
-        if (pagina_recente(a >> 8)) return 1;
+    /* paginas de inicio ate o fim, dando a volta em 0xFFFF como o leitor BRR */
+    const uint32_t paginas = ((uint32_t)(inicio & 0xffu) + bytes + 0xffu) >> 8;
+    for (uint32_t k = 0; k < paginas && k < 256u; k++)
+        if (pagina_recente(((inicio >> 8) + k) & 0xffu)) return 1;
     return 0;
 }
 
@@ -116,9 +119,10 @@ static uint32_t prepara_amostra(const uint8_t *aram, uint16_t inicio, uint16_t l
     if (tam > livre_staging || g_n_envios >= MAX_ENVIOS) { spu2_stats.erros++; return 0; }
     if (tam != info.bytes) memset(destino + info.bytes, 0, tam - info.bytes);
     if (g_ram_livre + tam > SPU2_RAM_FIM || g_n_amostras >= MAX_AMOSTRAS) {
-        /* RAM do SPU2 cheia: esquece tudo (as vozes que tocam com amostras antigas seguem ate o
-         * proximo key-on; caso raro, contado em ram_cheia) */
+        /* RAM do SPU2 cheia: esquece tudo e para as vozes que tocam (a RAM vai ser reescrita;
+         * caso raro, contado em ram_cheia) */
         spu2_stats.ram_cheia++;
+        for (unsigned v = 0; v < 8u; v++) if (g_tocando & (1u << v)) spu2_som_key_off(g_agora, v);
         g_n_amostras = 0;
         g_ram_livre = SPU2_RAM_INICIO;
     }
@@ -139,7 +143,7 @@ static uint32_t prepara_amostra(const uint8_t *aram, uint16_t inicio, uint16_t l
 int spu2_som_key_on(uint32_t tempo, unsigned voz, const uint8_t *aram, uint16_t inicio, uint16_t laco) {
     uint32_t bytes = 0, hash = 0, endereco = 0;
     voz &= 7u;
-    if (mede_brr(aram, inicio, laco, &bytes, &hash) == 0 && !amostra_escrita_agora(inicio, bytes))
+    if (g_ativo && mede_brr(aram, inicio, laco, &bytes, &hash) == 0 && !amostra_escrita_agora(inicio, bytes))
         endereco = prepara_amostra(aram, inicio, laco, bytes, hash);
     if (!endereco) {
         /* fica no DSP do EE: se a voz tocava no SPU2, para la */
@@ -194,6 +198,7 @@ unsigned spu2_som_envios(Spu2Envio *saida, unsigned max) {
 
 unsigned spu2_som_eventos(Spu2Evento *saida, unsigned max) {
     unsigned n = 0;
+    /* tudo de uma vez (max >= MAX_EVENTOS): a ordem por tempo vale para o lote inteiro */
     while (n < max && g_ev_n) {
         saida[n++] = g_eventos[g_ev_le];
         g_ev_le = (g_ev_le + 1u) & (MAX_EVENTOS - 1u);

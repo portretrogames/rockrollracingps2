@@ -21,7 +21,7 @@ static SifRpcClientData_t g_cliente __attribute__((aligned(64)));
 static uint8_t g_buf[BUF_BYTES] __attribute__((aligned(64)));
 static uint32_t g_ret[16] __attribute__((aligned(64)));
 static int g_ok;
-static Spu2Evento g_ev[EVENTOS_MAX];
+static Spu2Evento g_ev[SPU2_MAX_EVENTOS];
 static Spu2Envio g_env[64];
 
 static int chama(int funcao, unsigned bytes) {
@@ -38,6 +38,7 @@ int som_spu2_liga(void) {
         nopdelay();
     }
     g_ok = chama(SNES_LIGA, 16) == 0;
+    spu2_som_ativa(g_ok);   /* sem o IOP as vozes ficam no DSP do EE */
     printf("RNRR spu2: %s\n", g_ok ? "vozes do SNES no SPU2" : "o audsrv nao ligou as vozes do SNES");
     return g_ok ? 0 : -1;
 }
@@ -46,12 +47,20 @@ void som_spu2_para(void) {
     if (g_ok) chama(SNES_PARA, 16);
 }
 
-void som_spu2_passo(void) {
+/* uma chamada falhou: daqui em diante as vozes ficam no EE (as que tocam no SPU2 param) */
+static void desliga_por_erro(const char *o_que) {
+    printf("RNRR spu2: %s falhou; as vozes voltam ao DSP do EE\n", o_que);
+    spu2_som_ativa(0);
+    som_spu2_para();
+    g_ok = 0;
+}
+
+void som_spu2_passo(unsigned nao_aceitas) {
     unsigned n, i;
     /* sem o IOP (sem som): so esvazia as filas */
     if (!g_ok) {
         while (spu2_som_envios(g_env, 64)) {}
-        while (spu2_som_eventos(g_ev, EVENTOS_MAX)) {}
+        while (spu2_som_eventos(g_ev, SPU2_MAX_EVENTOS)) {}
         return;
     }
     while ((n = spu2_som_envios(g_env, 64)) != 0) {
@@ -63,18 +72,23 @@ void som_spu2_passo(void) {
                 ((uint32_t *)g_buf)[0] = g_env[i].endereco + feito;
                 ((uint32_t *)g_buf)[1] = k;
                 memcpy(g_buf + 64, g_env[i].dados + feito, k);
-                if (chama(SNES_ENVIO, 64u + k) < 0) printf("RNRR spu2: envio falhou (%08lx)\n", (unsigned long)(g_env[i].endereco + feito));
+                const int r = chama(SNES_ENVIO, 64u + k);
+                if (r != 0) { printf("RNRR spu2: envio %08lx (%lu bytes) devolveu %d\n", (unsigned long)(g_env[i].endereco + feito), (unsigned long)k, r); desliga_por_erro("o envio de amostra"); return; }
                 feito += k;
             }
         }
     }
     {
-        const uint32_t fim = spu2_som_agora();
-        while ((n = spu2_som_eventos(g_ev, EVENTOS_MAX)) != 0) {
+        /* o fim do passo e a ultima amostra que o audsrv aceitou (as nao aceitas nao vao tocar) */
+        const uint32_t fim = spu2_som_agora() - nao_aceitas;
+        const unsigned total = spu2_som_eventos(g_ev, SPU2_MAX_EVENTOS);   /* tudo, em ordem de tempo */
+        for (unsigned feitos = 0; feitos < total; feitos += n) {
+            n = total - feitos;
+            if (n > EVENTOS_MAX) n = (unsigned)EVENTOS_MAX;
             ((uint32_t *)g_buf)[0] = fim;
             ((uint32_t *)g_buf)[1] = n;
-            memcpy(g_buf + 16, g_ev, n * sizeof(Spu2Evento));
-            chama(SNES_EVENTOS, 16u + n * (unsigned)sizeof(Spu2Evento));
+            memcpy(g_buf + 16, g_ev + feitos, n * sizeof(Spu2Evento));
+            if (chama(SNES_EVENTOS, 16u + n * (unsigned)sizeof(Spu2Evento)) != (int)n) { desliga_por_erro("o envio de eventos"); return; }
         }
     }
 }

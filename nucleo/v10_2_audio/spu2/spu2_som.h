@@ -43,6 +43,9 @@ typedef struct {
 #define SPU2_RAM_FIM    0x1C0000u
 
 void spu2_som_liga(void);
+/* o IOP confirmou as vozes (1) ou falhou (0): sem ele todas as vozes ficam no DSP do EE */
+void spu2_som_ativa(int ligado);
+#define SPU2_MAX_EVENTOS 4096u   /* a fila; spu2_som_eventos com max >= isto tira tudo ordenado */
 /* tempo atual do DSP (para saber se uma pagina da ARAM foi escrita ha pouco) */
 void spu2_som_tempo(uint32_t agora);
 uint32_t spu2_som_agora(void);   /* o ultimo tempo passado (o fim do que o DSP ja fez) */

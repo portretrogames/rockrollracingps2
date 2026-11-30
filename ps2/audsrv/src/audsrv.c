@@ -292,17 +292,12 @@ int audsrv_available()
 	}
 }
 
-/* RNRR v4a: o volume do PCM muda quando as vozes do SNES ligam ou desligam */
-void audsrv_snes_volume(void)
-{
-	update_volume();
-}
-
 /* RNRR v4a: amostras (no formato do fluxo) escritas no anel e ainda nao lidas */
 int audsrv_snes_queued(void)
 {
-	int livres = audsrv_available();
-	int q = ringbuf_size - livres;
+	/* com writepos == readpos o audsrv diz 0 livres (anel cheio); o EE nunca enche o anel
+	 * (o ritmo do jogo mira ~3 passos), entao isso so acontece vazio: conta 0 */
+	int q = writepos == readpos ? 0 : ringbuf_size - audsrv_available();
 	if (q < 0) q = 0;
 	return q >> core1_sample_shift;
 }
@@ -476,14 +471,14 @@ static void play_thread(void *arg)
 			up.left = rendered_left;
 			up.right = rendered_right;
 			step = upsampler(&up);
-			snes_bloco_gerado(step >> core1_sample_shift);
-
 			readpos = readpos + step;
 			if (readpos >= ringbuf_size)
 			{
 				/* wrap around */
 				readpos = 0;
 			}
+			/* RNRR v4a: depois do readpos (o RPC le os dois; ele tem prioridade menor e nao entra no meio) */
+			snes_bloco_gerado(step >> core1_sample_shift);
 		}
 		else
 		{

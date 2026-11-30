@@ -49,7 +49,6 @@ static void *rpc_command(int func, unsigned *data, int size)
 {
 	int ret;
 
-	(void)size;
 
 	/* DPRINTF("rpc command %d\n", func); */
 	switch(func)
@@ -176,12 +175,15 @@ static void *rpc_command(int func, unsigned *data, int size)
 		break;
 
 		case AUDSRV_SNES_ENVIO:
-		ret = (data[1] <= sizeof(rpc_buffer) - 64) ? snes_envio(data[0], (const u8 *)data + 64, data[1]) : -1;
+		/* o pacote tem de trazer os bytes que diz ter */
+		ret = (size >= 64 && data[1] <= sizeof(rpc_buffer) - 64 && (u32)size >= 64 + data[1])
+		      ? snes_envio(data[0], (const u8 *)data + 64, data[1]) : -1;
 		break;
 
 		case AUDSRV_SNES_EVENTOS:
-		ret = ((int)data[1] >= 0 && data[1] <= (sizeof(rpc_buffer) - 16) / sizeof(snes_evento_ee))
-		      ? snes_eventos(data[0], (u32)audsrv_snes_queued(), (const snes_evento_ee *)(data + 4), (int)data[1]) : -1;
+		ret = (size >= 16 && data[1] <= (sizeof(rpc_buffer) - 16) / sizeof(snes_evento_ee) &&
+		       (u32)size >= 16 + data[1] * sizeof(snes_evento_ee))
+		      ? snes_eventos(data[0], (const snes_evento_ee *)(data + 4), (int)data[1]) : -1;
 		break;
 
 		default:

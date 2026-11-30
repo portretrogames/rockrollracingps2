@@ -73,7 +73,7 @@ static FILE *g_pcm48;
 static uint64_t g_gerado48;
 static void spu2_passo_pc(void) {
     static Spu2Envio env[64];
-    static Spu2Evento ev[4096];
+    static Spu2Evento ev[SPU2_MAX_EVENTOS];
     static int16_t buf[2 * 4096];
     static int aberto;
     unsigned n, i;
@@ -81,11 +81,12 @@ static void spu2_passo_pc(void) {
         const char *nome = getenv("RNRR_PCM48");
         aberto = 1;
         spu2sim_liga();
+        spu2_som_ativa(1);
         if (nome && *nome && !(g_pcm48 = fopen(nome, "wb"))) fprintf(stderr, "RNRR_PCM48: nao abriu %s\n", nome);
     }
     while ((n = spu2_som_envios(env, 64)) != 0)
         for (i = 0; i < n; i++) spu2sim_envio(env[i].endereco, env[i].dados, env[i].bytes);
-    while ((n = spu2_som_eventos(ev, 4096)) != 0)
+    while ((n = spu2_som_eventos(ev, SPU2_MAX_EVENTOS)) != 0)
         for (i = 0; i < n; i++) spu2sim_evento(&ev[i]);
     {
         static uint64_t ultimo32, total32;

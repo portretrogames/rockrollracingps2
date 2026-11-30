@@ -203,10 +203,17 @@ static inline __attribute__((always_inline)) void calcula_voz(DspRapido *d, unsi
             /* v4a: a amostra nova toca no SPU2 (ou fica aqui, se o SPC700 a escreve agora) */
             {
                 const uint16_t laco = (uint16_t)((uint16_t)aram[(uint16_t)(a + 2u)] | ((uint16_t)aram[(uint16_t)(a + 3u)] << 8u));
-                if (spu2_som_key_on(t, i, aram, prox_end, laco)) {
+                /* ruido, modulacao de pitch (desta voz ou da seguinte, que usa a saida desta) e eco
+                 * ligado ficam no EE: o SPU2 nao faz igual (o jogo nunca usa, medido) */
+                const int so_ee = (d->regs[0x3d] & bit) || (d->regs[0x2d] & (uint8_t)((bit | (bit << 1)) & 0xfeu)) ||
+                                  ((d->regs[0x4d] & bit) && !(d->regs[0x6c] & 0x20u));
+                if (!so_ee && spu2_som_key_on(t, i, aram, prox_end, laco)) {
                     d->spu2_vozes |= bit;
                     spu2_som_pitch(t, i, (uint16_t)(r[2] | ((r[3] & 0x3fu) << 8u)));   /* junto do KON */
-                } else d->spu2_vozes &= (uint8_t)~bit;
+                } else {
+                    if (d->spu2_vozes & bit) spu2_som_key_off(t, i);
+                    d->spu2_vozes &= (uint8_t)~bit;
+                }
             }
 #endif
             v->brr_offset = 1u;
@@ -238,7 +245,12 @@ static inline __attribute__((always_inline)) void calcula_voz(DspRapido *d, unsi
     r[8] = (uint8_t)(v->envelope >> 4u);               /* ENVX */
     r[9] = (uint8_t)((uint32_t)sv >> 8u);              /* OUTX */
     /* FLG bit 7 (reset) ou fim de bloco sem loop: release com envelope 0 */
+#ifdef RNRR_SOM_SPU2
+    /* a voz no SPU2 acaba sozinha no bloco final do ADPCM (o EE nao corta antes) */
+    if ((d->regs[0x6c] & 0x80u) || ((header & 3u) == 1u && !(d->spu2_vozes & bit))) {
+#else
     if ((d->regs[0x6c] & 0x80u) || (header & 3u) == 1u) {
+#endif
         v->modo = 0u;
         v->envelope = 0;
     }
@@ -493,6 +505,7 @@ static void dspr_lote(DspRapido *d, unsigned m) {
                         ((d->spu2_vozes & bit) || (v->envelope == 0 && v->modo == 0u));
             for (s = 0; curta && s <= m; s++)
                 if ((ctx[s].key_on | ctx[s].key_off) & bit) curta = 0;
+            if (!i && ((pos0.key_on | pos0.key_off) & bit)) curta = 0;   /* a voz 0 ve pos0 na amostra 0 */
             if (curta) {
                 uint8_t *r = d->regs + (i << 4u);
                 const int no_spu2 = (d->spu2_vozes & bit) != 0;
