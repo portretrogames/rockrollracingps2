@@ -25,10 +25,11 @@
 #include "common.h"
 #include "rpc_client.h"
 #include "debug_printf.h"
+#include "snes.h"   /* mudanca do port RNRR (v4a) */
 
 /* rpc server variables */
 /** buffer for RPC DMA */
-static int rpc_buffer[18000/4] __attribute__((__aligned__(4)));
+static int rpc_buffer[18000/4] __attribute__((__aligned__(64)));   /* RNRR v4a: 64 para o DMA das amostras */
 /** RPC thread variables */
 static SifRpcDataQueue_t qd;
 /** RPC thread variables */
@@ -163,6 +164,24 @@ static void *rpc_command(int func, unsigned *data, int size)
 
 		case AUDSRV_QUEUED:
 		ret = audsrv_queued();
+		break;
+
+		/* RNRR v4a: vozes do SNES no SPU2 (snes.c) */
+		case AUDSRV_SNES_LIGA:
+		ret = snes_liga();
+		break;
+
+		case AUDSRV_SNES_PARA:
+		ret = snes_para();
+		break;
+
+		case AUDSRV_SNES_ENVIO:
+		ret = (data[1] <= sizeof(rpc_buffer) - 64) ? snes_envio(data[0], (const u8 *)data + 64, data[1]) : -1;
+		break;
+
+		case AUDSRV_SNES_EVENTOS:
+		ret = ((int)data[1] >= 0 && data[1] <= (sizeof(rpc_buffer) - 16) / sizeof(snes_evento_ee))
+		      ? snes_eventos(data[0], (u32)audsrv_snes_queued(), (const snes_evento_ee *)(data + 4), (int)data[1]) : -1;
 		break;
 
 		default:

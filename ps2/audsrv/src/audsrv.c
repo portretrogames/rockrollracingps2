@@ -31,6 +31,7 @@
 #include "hw.h"
 #include "spu.h"
 #include "debug_printf.h"
+#include "snes.h"   /* mudanca do port RNRR (v4a) */
 
 #define MODNAME "audsrv"
 #define VERSION "0.93"
@@ -291,6 +292,21 @@ int audsrv_available()
 	}
 }
 
+/* RNRR v4a: o volume do PCM muda quando as vozes do SNES ligam ou desligam */
+void audsrv_snes_volume(void)
+{
+	update_volume();
+}
+
+/* RNRR v4a: amostras (no formato do fluxo) escritas no anel e ainda nao lidas */
+int audsrv_snes_queued(void)
+{
+	int livres = audsrv_available();
+	int q = ringbuf_size - livres;
+	if (q < 0) q = 0;
+	return q >> core1_sample_shift;
+}
+
 /** Returns the number of bytes already in queue
  * @returns byte count
 
@@ -434,6 +450,7 @@ static void play_thread(void *arg)
 {
 	int intr_state;
 	int step;
+	u32 inicio_render;
 	struct upsample_t up;
 	upsampler_t upsampler = NULL;
 
@@ -452,12 +469,14 @@ static void play_thread(void *arg)
 			format_changed = 0;
 		}
 
+		inicio_render = snes_pos_lida();   /* RNRR v4a: primeira amostra deste bloco */
 		if (playing && upsampler != NULL)
 		{
 			up.src = (const unsigned char *)ringbuf + readpos;
 			up.left = rendered_left;
 			up.right = rendered_right;
 			step = upsampler(&up);
+			snes_bloco_gerado(step >> core1_sample_shift);
 
 			readpos = readpos + step;
 			if (readpos >= ringbuf_size)
@@ -475,6 +494,7 @@ static void play_thread(void *arg)
 
 		/* wait until it's safe to transmit another block */
 		WaitSema(transfer_sema);
+		snes_bloco_comecou(inicio_render);   /* RNRR v4a: o bloco gerado antes comecou a tocar */
 
 		/* suspend all interrupts */
 		CpuSuspendIntr(&intr_state);

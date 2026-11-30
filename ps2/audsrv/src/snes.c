@@ -1,0 +1,185 @@
+/*
+ * snes.c - mudanca do port Rock n' Roll Racing (Retrogames, v4a): as 8 vozes do SNES tocando nas
+ * vozes de hardware do SPU2 (core 1, vozes 16 a 23), dentro do audsrv, que e o unico dono do
+ * libsd. Codigo proprio do port (licenca do audsrv: LGPL-2, como o resto desta pasta).
+ *
+ * O EE manda (rpc_server.c):
+ *  - SNES_LIGA: prepara as vozes (envelope de hardware fixo no maximo: o volume vem do EE);
+ *  - SNES_ENVIO: amostras ADPCM para a RAM do SPU2 (DMA pelo canal das vozes);
+ *  - SNES_EVENTOS: eventos com tempo (amostras de 32 kHz do DSP emulado) e o tempo do fim do passo.
+ *
+ * Sincronia: o tempo de um evento vira uma posicao no fluxo PCM que o audsrv ja toca (o mesmo
+ * relogio que marca o ritmo do jogo no EE). Quando o lote chega, o fim do passo corresponde a
+ * ultima amostra PCM que o EE acabou de escrever no anel; o evento com tempo t toca (fim - t)
+ * amostras antes dela. O play_thread conta as amostras lidas do anel; uma thread de 1 ms aplica
+ * os eventos cuja posicao ja comecou a tocar.
+ */
+#include <stdio.h>
+#include <thbase.h>
+#include <thsemap.h>
+#include <intrman.h>
+#include <libsd.h>
+#include <sysclib.h>
+
+#include "common.h"
+#include "snes.h"
+#include "spu.h"
+
+#define VOZ0 16              /* vozes 16..23 do core 1 (as primeiras ficam para o ADPCM do audsrv) */
+#define FILA 4096            /* eventos (potencia de 2) */
+
+typedef struct { u32 pos; u8 tipo, voz; u16 valor; u32 extra; } evento_t;
+static evento_t fila[FILA];
+static volatile u32 fila_le, fila_escreve;
+
+/* posicao do fluxo PCM (amostras de 32 kHz lidas do anel), mantida pelo play_thread */
+static volatile u32 pos_lida;          /* total lido do anel */
+static volatile u32 tocando_inicio;    /* primeira amostra do bloco que comecou a tocar */
+static volatile u32 tocando_t0;        /* quando ele comecou (us) */
+static u32 render_inicio_anterior;
+static volatile int ligado;
+static int ticker_tid;
+
+static u32 agora_us(void)
+{
+	iop_sys_clock_t c;
+	u32 s, us;
+	GetSystemTime(&c);
+	SysClock2USec(&c, &s, &us);
+	return s * 1000000u + us;
+}
+
+/* chamado pelo play_thread: antes de gerar um bloco (inicio = pos_lida) e depois de ler n amostras */
+void snes_bloco_gerado(u32 lidas)
+{
+	pos_lida += lidas;
+}
+/* chamado pelo play_thread quando um bloco acabou e o gerado antes comecou a tocar */
+void snes_bloco_comecou(u32 inicio_do_proximo)
+{
+	tocando_inicio = render_inicio_anterior;
+	tocando_t0 = agora_us();
+	render_inicio_anterior = inicio_do_proximo;
+}
+u32 snes_pos_lida(void) { return pos_lida; }
+int snes_ligado(void) { return ligado; }
+
+static u32 pos_tocando(void)
+{
+	u32 dt = agora_us() - tocando_t0;
+	if (dt > 20000u) dt = 20000u;   /* no maximo ~2 blocos */
+	return tocando_inicio + (dt * 32u) / 1000u;   /* 32 amostras por ms */
+}
+
+static void aplica(const evento_t *e)
+{
+	const int v = VOZ0 + (e->voz & 7);
+	switch (e->tipo) {
+	case SNES_EV_KON:
+		sceSdSetParam(SD_CORE_1 | (v << 1) | SD_VPARAM_VOLL, 0);
+		sceSdSetParam(SD_CORE_1 | (v << 1) | SD_VPARAM_VOLR, 0);
+		sceSdSetAddr(SD_CORE_1 | (v << 1) | SD_VOICE_START, e->extra);
+		sceSdSetSwitch(SD_CORE_1 | SD_SWITCH_KON, 1 << v);
+		break;
+	case SNES_EV_KOFF:
+		sceSdSetParam(SD_CORE_1 | (v << 1) | SD_VPARAM_VOLL, 0);
+		sceSdSetParam(SD_CORE_1 | (v << 1) | SD_VPARAM_VOLR, 0);
+		sceSdSetSwitch(SD_CORE_1 | SD_SWITCH_KOFF, 1 << v);
+		break;
+	case SNES_EV_VOL:
+		/* volume fixo do SPU2: 15 bits com sinal, bit 15 em 0 */
+		sceSdSetParam(SD_CORE_1 | (v << 1) | SD_VPARAM_VOLL, e->valor & 0x7fff);
+		sceSdSetParam(SD_CORE_1 | (v << 1) | SD_VPARAM_VOLR, e->extra & 0x7fff);
+		break;
+	case SNES_EV_PITCH:
+		sceSdSetParam(SD_CORE_1 | (v << 1) | SD_VPARAM_PITCH, e->valor & 0x3fff);
+		break;
+	}
+}
+
+static void ticker(void *arg)
+{
+	(void)arg;
+	while (1) {
+		DelayThread(1000);
+		if (!ligado) continue;
+		{
+			const u32 agora = pos_tocando();
+			while (fila_le != fila_escreve) {
+				const evento_t *e = &fila[fila_le & (FILA - 1)];
+				if ((int)(e->pos - agora) > 0) break;
+				aplica(e);
+				fila_le++;
+			}
+		}
+	}
+}
+
+int snes_liga(void)
+{
+	int v;
+	u32 mask = 0;
+	fila_le = fila_escreve = 0;
+	for (v = VOZ0; v < VOZ0 + 8; v++) {
+		mask |= 1u << v;
+		sceSdSetParam(SD_CORE_1 | (v << 1) | SD_VPARAM_VOLL, 0);
+		sceSdSetParam(SD_CORE_1 | (v << 1) | SD_VPARAM_VOLR, 0);
+		/* envelope de hardware: ataque instantaneo, sustenta no maximo, release rapido */
+		sceSdSetParam(SD_CORE_1 | (v << 1) | SD_VPARAM_ADSR1, 0x000f);
+		sceSdSetParam(SD_CORE_1 | (v << 1) | SD_VPARAM_ADSR2, 0x1fc0);
+	}
+	sceSdSetSwitch(SD_CORE_1 | SD_SWITCH_KOFF, mask);
+	/* as vozes vao para a saida seca (sem o efeito) */
+	sceSdSetSwitch(SD_CORE_1 | SD_SWITCH_VMIXL, sceSdGetSwitch(SD_CORE_1 | SD_SWITCH_VMIXL) | mask);
+	sceSdSetSwitch(SD_CORE_1 | SD_SWITCH_VMIXR, sceSdGetSwitch(SD_CORE_1 | SD_SWITCH_VMIXR) | mask);
+	sceSdSetSwitch(SD_CORE_1 | SD_SWITCH_VMIXEL, sceSdGetSwitch(SD_CORE_1 | SD_SWITCH_VMIXEL) & ~mask);
+	sceSdSetSwitch(SD_CORE_1 | SD_SWITCH_VMIXER, sceSdGetSwitch(SD_CORE_1 | SD_SWITCH_VMIXER) & ~mask);
+	if (!ticker_tid) ticker_tid = create_thread(ticker, 38, 0);
+	ligado = 1;
+	audsrv_snes_volume();
+	return ticker_tid > 0 ? 0 : -1;
+}
+
+int snes_para(void)
+{
+	int v;
+	u32 mask = 0;
+	ligado = 0;
+	for (v = VOZ0; v < VOZ0 + 8; v++) {
+		mask |= 1u << v;
+		sceSdSetParam(SD_CORE_1 | (v << 1) | SD_VPARAM_VOLL, 0);
+		sceSdSetParam(SD_CORE_1 | (v << 1) | SD_VPARAM_VOLR, 0);
+	}
+	sceSdSetSwitch(SD_CORE_1 | SD_SWITCH_KOFF, mask);
+	fila_le = fila_escreve;
+	audsrv_snes_volume();
+	return 0;
+}
+
+int snes_envio(u32 endereco, const void *dados, u32 bytes)
+{
+	if (endereco < 0x5010 || endereco + bytes > 0x200000 || (bytes & 63) || ((u32)dados & 3))
+		return -1;
+	if (sceSdVoiceTrans(0, SD_TRANS_WRITE | SD_TRANS_MODE_DMA, (u8 *)dados, (u32 *)endereco, bytes) < 0)
+		return -2;
+	sceSdVoiceTransStatus(0, 1);   /* espera o DMA acabar (o buffer do RPC e reusado) */
+	return 0;
+}
+
+/* queued: amostras de 32 kHz no anel ainda nao lidas (o EE acabou de escrever o passo) */
+int snes_eventos(u32 fim, u32 queued, const snes_evento_ee *ev, int n)
+{
+	int i, postos = 0;
+	const u32 lida = pos_lida;
+	for (i = 0; i < n; i++) {
+		u32 atraso = fim - ev[i].tempo;            /* amostras antes do fim do passo */
+		u32 pos = (atraso < queued) ? lida + queued - atraso : lida;
+		evento_t *e;
+		if (fila_escreve - fila_le >= FILA) break;   /* cheia: o resto fica de fora */
+		e = &fila[fila_escreve & (FILA - 1)];
+		e->pos = pos; e->tipo = ev[i].tipo; e->voz = ev[i].voz; e->valor = ev[i].valor; e->extra = ev[i].extra;
+		fila_escreve++;
+		postos++;
+	}
+	return postos;
+}

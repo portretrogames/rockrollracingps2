@@ -53,6 +53,10 @@ typedef struct DspRapido {
     uint16_t eco_tamanho;
     uint8_t eco_hist_pos;
     uint8_t esa_latch;
+#ifdef RNRR_SOM_SPU2
+    uint8_t spu2_vozes;             /* v4a: vozes que tocam no SPU2 (sem BRR, gaussiana nem mistura aqui) */
+    uint32_t amostra;               /* v4a: amostras feitas (o tempo dos eventos do SPU2) */
+#endif
 
     /* v3r: espaco de trabalho do lote por voz (dspr_amostras), fora da pilha */
     struct {

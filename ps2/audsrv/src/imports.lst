@@ -16,6 +16,8 @@ I_StartThread
 I_ExitDeleteThread
 I_TerminateThread
 I_GetThreadId
+I_GetSystemTime
+I_SysClock2USec
 thbase_IMPORTS_end
 
 sysmem_IMPORTS_start

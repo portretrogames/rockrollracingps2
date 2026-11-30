@@ -19,6 +19,9 @@
 #include <stdint.h>
 #include <time.h>
 #include "v10_2_machine.h"
+#ifdef RNRR_SOM_SPU2
+#include "../nucleo/v10_2_audio/spu2/spu2_som.h"
+#endif
 #ifdef RNRR_QUADRO
 #include "quadro.h"
 #endif
@@ -62,6 +65,43 @@ static uint32_t crc32_add(uint32_t c, const void *d, size_t n) {
     return c;
 }
 
+#if defined(RNRR_SOM_SPU2) && !defined(_EE)
+/* v4a: as vozes no SPU2 tocadas pelo simulador (testes/spu2_sim.c); RNRR_PCM48=arquivo grava o
+ * som delas a 48 kHz (s16 estereo). O RNRR_PCM continua com o que sai do DSP do EE (o locutor). */
+#include "spu2_sim.h"
+static FILE *g_pcm48;
+static uint64_t g_gerado48;
+static void spu2_passo_pc(void) {
+    static Spu2Envio env[64];
+    static Spu2Evento ev[4096];
+    static int16_t buf[2 * 4096];
+    static int aberto;
+    unsigned n, i;
+    if (!aberto) {
+        const char *nome = getenv("RNRR_PCM48");
+        aberto = 1;
+        spu2sim_liga();
+        if (nome && *nome && !(g_pcm48 = fopen(nome, "wb"))) fprintf(stderr, "RNRR_PCM48: nao abriu %s\n", nome);
+    }
+    while ((n = spu2_som_envios(env, 64)) != 0)
+        for (i = 0; i < n; i++) spu2sim_envio(env[i].endereco, env[i].dados, env[i].bytes);
+    while ((n = spu2_som_eventos(ev, 4096)) != 0)
+        for (i = 0; i < n; i++) spu2sim_evento(&ev[i]);
+    {
+        static uint64_t ultimo32, total32;
+        const uint32_t agora = spu2_som_agora();
+        total32 += (uint32_t)(agora - (uint32_t)ultimo32);
+        ultimo32 = agora;
+        uint64_t alvo = total32 * 3u / 2u;
+        while (g_gerado48 < alvo) {
+            unsigned k = (unsigned)((alvo - g_gerado48) > 4096u ? 4096u : (alvo - g_gerado48));
+            spu2sim_gera(buf, k);
+            if (g_pcm48) fwrite(buf, 4, k, g_pcm48);
+            g_gerado48 += k;
+        }
+    }
+}
+#endif
 #ifndef _EE
 static FILE *g_pcm;   /* RNRR_PCM=arquivo: grava o som (s16 estereo) para comparar (testes/compara_pcm.py) */
 #endif
@@ -331,6 +371,9 @@ int main(int argc, char **argv) {
             crc_img = crc32_add(crc_img, m.published_framebuffer, sizeof(m.published_framebuffer));
             if (pasta && (q % 300u == 0u || q + 1u == quadros) && !grava_ppm(&m, pasta, q)) erro = 1;
             js_v10_2_frame_acknowledge(&m);
+#if defined(RNRR_SOM_SPU2) && !defined(_EE)
+            spu2_passo_pc();
+#endif
             q++;
 #ifdef _EE
             if (q % 10u == 0u)
@@ -455,6 +498,15 @@ int main(int argc, char **argv) {
 #endif
 #ifdef RNRR_CONTA_DSP
     { extern void dspr_conta_imprime(void); dspr_conta_imprime(); }
+#endif
+#ifdef RNRR_SOM_SPU2
+    printf("spu2: amostras %u (%u bytes ADPCM), key-on no SPU2 %u, no EE %u, eventos %u, descartados %u, ram cheia %u, erros %u\n",
+           (unsigned)spu2_stats.amostras, (unsigned)spu2_stats.bytes_adpcm, (unsigned)spu2_stats.key_ons_spu2,
+           (unsigned)spu2_stats.key_ons_ee, (unsigned)spu2_stats.eventos, (unsigned)spu2_stats.descartados,
+           (unsigned)spu2_stats.ram_cheia, (unsigned)spu2_stats.erros);
+    printf("spu2: volume maximo %04X, eventos por faixa de 0x800:", (unsigned)spu2_stats.vol_max);
+    for (int k = 0; k < 8; k++) printf(" %u", (unsigned)spu2_stats.vol_hist[k]);
+    printf("\n");
 #endif
     js_v10_2_shutdown(&m);
     free(rom);

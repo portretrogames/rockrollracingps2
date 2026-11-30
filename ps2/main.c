@@ -5,6 +5,9 @@
 #include "ajustes/formato.h"
 #include "arquivos/files.h"
 #include "jogo.h"
+#ifdef RNRR_SOM_SPU2
+#include "som_spu2.h"
+#endif
 #ifdef RNRR_QUADRO
 #include "gs_ps2.h"
 #endif
@@ -220,6 +223,9 @@ static void start_drivers(bool from_disc, bool from_host) {
   rnrr_enable_memory_card(cards);
 
   sound = start_audio();
+#ifdef RNRR_SOM_SPU2
+  if (sound) som_spu2_liga();   /* v4a: as vozes do SNES no SPU2 (sem ele, o passo so esvazia a fila) */
+#endif
 }
 
 /* A palavra de entrada usa a ordem serial do SNES: bit 0 = B ... bit 11 = R
@@ -709,6 +715,9 @@ static void step_game(bool draw) {
 #endif
   }
   ritmo_entregue(aceitas);
+#ifdef RNRR_SOM_SPU2
+  som_spu2_passo();   /* v4a: amostras e eventos das vozes no SPU2, depois do som do passo */
+#endif
 }
 
 /* v3y: ritmo do jogo pelo som. O "nivel" e quanto som ja foi entregue e ainda nao tocou, em

@@ -1,3 +1,6 @@
+#ifdef RNRR_SOM_SPU2
+#include "../spu2/spu2_som.h"
+#endif
 #include "../sc_static_apu.h"
 #ifdef RNRR_SMP_RAPIDO
 void SMP::tick() { clock++; ciclos++; }
@@ -64,6 +67,9 @@ void SMP::op_write(uint16 addr, uint8 data) {
   }
   if((addr & 0xfff0) == 0x00f0) mmio_write(addr, data);
   apuram[addr] = data;
+#ifdef RNRR_SOM_SPU2
+  spu2_som_aram_escrita(addr);   /* v4a: a amostra que o SPC700 escreve enquanto toca fica no EE */
+#endif
 #ifndef RNRR_SMP_RAPIDO
   mark_aram_known(addr);
 #endif

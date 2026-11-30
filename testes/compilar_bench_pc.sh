@@ -22,7 +22,8 @@ compila() {
   else gcc -std=gnu11 "${avisos[@]}" "${FL[@]}" -c "$f" -o "$o"; fi
 }
 OBJS=(); PIDS=(); FALHOU=0
-for f in "${FONTES_NUCLEO[@]}" "$AQUI/testes/bench_pc.c"; do
+EXTRA_SRC=(); [[ "$OPT" == *RNRR_SOM_SPU2* ]] && EXTRA_SRC=("$AQUI/testes/spu2_sim.c")   # v4a
+for f in "${FONTES_NUCLEO[@]}" "$AQUI/testes/bench_pc.c" "${EXTRA_SRC[@]}"; do
   OBJS+=("$(objeto "$f")"); compila "$f" & PIDS+=($!)
   if (( ${#PIDS[@]} >= JOBS )); then for p in "${PIDS[@]}"; do wait "$p" || FALHOU=1; done; PIDS=(); fi
 done
