@@ -23,8 +23,11 @@ PS2INC=(-I"$PS2SDK/ee/include" -I"$PS2SDK/common/include" -I"$PS2SDK/ports/inclu
 # Som: desde a v4k (decisao do Guilherme, 01/12/2026) o padrao e o DSP do SNES inteiro no EE (som
 # igual ao do SNES). SOM_SPU2=1 usa as vozes de hardware do SPU2 (v4a: nucleo/v10_2_audio/spu2,
 # ps2/som_spu2.c, ps2/audsrv/src/snes.c), mais leve e com o som diferente.
+# O nome antigo SOM_EXATO=0/1 so vale quando SOM_SPU2 nao foi dado (SOM_SPU2 tem prioridade).
+if [ -z "${SOM_SPU2:-}" ] && [ -n "${SOM_EXATO:-}" ]; then
+  if [ "$SOM_EXATO" = 1 ]; then SOM_SPU2=0; else SOM_SPU2=1; fi
+fi
 SOM_SPU2="${SOM_SPU2:-0}"
-[ -n "${SOM_EXATO:-}" ] && { [ "$SOM_EXATO" = 1 ] && SOM_SPU2=0 || SOM_SPU2=1; }   # nome antigo
 [ "$SOM_SPU2" = 1 ] && OPT="$OPT -DRNRR_SOM_SPU2"
 FL_NUCLEO=(-D_EE -G0 $OPT -DSC_SMP_AOT=1 "${PS2INC[@]}" "${INC[@]}")
 FL_PS2=(-D_EE -G0 -O2 $([ "${EXATO:-0}" = 1 ] || echo -DRNRR_QUADRO) $([ "$SOM_SPU2" = 1 ] && echo -DRNRR_SOM_SPU2 || true) ${PS2_OPT:-} -fno-strict-aliasing -fwrapv -Wall -Wextra -Wno-unknown-pragmas
