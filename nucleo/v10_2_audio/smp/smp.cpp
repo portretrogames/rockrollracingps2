@@ -8,6 +8,7 @@ SMP smp;
 #include "algorithms.cpp"
 #include "core.cpp"
 #include "ocioso.cpp"
+#include "laco.cpp"
 #include "iplrom.cpp"
 #include "memory.cpp"
 #include "timing.cpp"
@@ -31,6 +32,9 @@ void SMP::enter(){
     if(sc_aot_failed_value){clock=0;break;}
 #ifdef RNRR_SMP_OCIOSO
     if(regs.pc==0x0457u && rnrr_ocioso()) continue;
+#endif
+#ifdef RNRR_SMP_LACO
+    if(rnrr_laco()) continue;
 #endif
     op_step();
   }

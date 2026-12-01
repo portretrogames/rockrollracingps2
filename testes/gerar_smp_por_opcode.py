@@ -46,7 +46,62 @@ def main():
         f.write("default: sc_aot_fail(3u,current_static_pc,0xffu,guard_byte); break;\n")
     os.replace(temp, saida)  # so troca o arquivo quando ele esta inteiro
     print(f"SPC700: {len(corpos)} enderecos -> {len(por_op)} opcodes em {saida}")
+    escreve_laco({op: next(iter(cs)) for op, cs in por_op.items()},
+                 os.path.join(os.path.dirname(os.path.abspath(saida)), "smp_laco.inc"))
     return 0
+
+
+def passos(corpo):
+    """Os passos de um opcode de varios passos (switch(++opcode_cycle)), sem o break de cada
+    passo e sem o opcode_cycle = 0 do ultimo. None se o corpo nao tiver esse formato."""
+    linhas = corpo.split("\n")
+    if linhas[0].strip() != "switch(++opcode_cycle) {" or [l.strip() for l in linhas[-2:]] != ["}", "break;"]:
+        return None
+    res, atual = [], None
+    for l in linhas[1:-2]:
+        m = re.fullmatch(r"  case (\d+):", l)
+        if m:
+            if int(m.group(1)) != len(res) + 1:
+                return None
+            atual = []
+            res.append(atual)
+        elif atual is None or not l.startswith("    "):
+            return None
+        else:
+            atual.append(l[2:])
+    for i, p in enumerate(res):
+        ultimo = i == len(res) - 1
+        fim = ["  opcode_cycle = 0;", "  break;"] if ultimo else ["  break;"]
+        if p[-len(fim):] != fim or any("break" in l or "opcode_cycle" in l for l in p[:-len(fim)]):
+            return None
+        del p[-len(fim):]
+    return res if len(res) >= 2 else None
+
+
+def escreve_laco(corpos, saida):
+    """v4i: smp_laco.inc para o laco do SPC700 (nucleo/v10_2_audio/smp/laco.cpp): os mesmos
+    corpos, com os passos dos opcodes de varios passos em seguida. Entre um passo e o outro,
+    RL_PASSO(n) faz a parada do enter (fim da sincronizacao ou laco ocioso em 0457) com o
+    opcode_cycle do passo feito, e o op_step faz o resto como antes."""
+    temp = saida + ".tmp"
+    with open(temp, "w", encoding="utf-8") as f:
+        f.write("/* gerado por testes/gerar_smp_por_opcode.py dos corpos da base - nao editar */\n")
+        for op in sorted(corpos):
+            corpo = corpos[op]
+            if "opcode_cycle" in corpo:
+                ps = passos(corpo)
+                if ps is None:
+                    raise SystemExit(f"opcode {op:#04x}: passos num formato inesperado")
+                linhas = []
+                for i, p in enumerate(ps):
+                    if i:
+                        linhas.append(f"RL_PASSO({i});")
+                    linhas += p
+                linhas.append("break;")
+                corpo = "\n  ".join(linhas)
+            f.write(f"case 0x{op:02x}u: {{\n  {corpo}\n}}\n")
+        f.write("default: sc_aot_fail(3u,current_static_pc,0xffu,guard_byte); break;\n")
+    os.replace(temp, saida)
 
 
 if __name__ == "__main__":

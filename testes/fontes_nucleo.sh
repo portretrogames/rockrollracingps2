@@ -29,7 +29,7 @@ if [ "${BASE:-0}" != 1 ]; then
       || { echo "ERRO ao gerar $IDX"; exit 1; }
   fi
   SMPOP="$AQUI/build/gerado/smp_por_opcode.inc"
-  if [ ! -f "$SMPOP" ] || [ -n "$(find "$R/generated/current/v10_2/smp" -newer "$SMPOP" -name '*.cpp' | head -1)" ] \
+  if [ ! -f "$SMPOP" ] || [ ! -f "$AQUI/build/gerado/smp_laco.inc" ] || [ -n "$(find "$R/generated/current/v10_2/smp" -newer "$SMPOP" -name '*.cpp' | head -1)" ] \
      || [ "$AQUI/testes/gerar_smp_por_opcode.py" -nt "$SMPOP" ] \
      || [ "$RT/v10_2_audio/smp/sc_smp_aot_lookup.inc" -nt "$SMPOP" ]; then
     python3 "$AQUI/testes/gerar_smp_por_opcode.py" "$R/generated/current/v10_2/smp" \

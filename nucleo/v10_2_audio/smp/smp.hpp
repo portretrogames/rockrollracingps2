@@ -125,6 +125,7 @@ public:
   void op_write(uint16 addr, uint8 data);
   void op_step();
   bool rnrr_ocioso();        /* PS2 v3m: laco ocioso do driver em C (ocioso.cpp) */
+  bool rnrr_laco();          /* PS2 v4i: instrucoes em laco com o estado local (laco.cpp) */
   void op_writestack(uint8 data);
   uint8 op_readstack();
   static const unsigned cycle_count_table[256];
