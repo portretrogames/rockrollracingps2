@@ -15,6 +15,7 @@ static struct {
     const GsAlvo *alvo;
     Faixa f[GS_LINHAS];
     unsigned n;
+    unsigned n_imagem;   /* v4f: faixas pendentes que nao sao de tela apagada (as que leem VRAM/CGRAM) */
     /* v3u: OBJ ja no formato do GS (CT32, Z no alfa). Cada linha so tem pontos dentro de
      * ox0..ox1 (o que sobra fora e zero); a faixa da linha anterior e limpa antes. */
     uint32_t obj[GS_LINHAS][256] __attribute__((aligned(16)));
@@ -41,20 +42,27 @@ static uint16_t vr16(const JSV10_2Ppu *p, uint32_t a) {
 }
 
 /* Linha que o GS desenha igual ao desenhador (o resto vai pelo software). */
+#ifdef RNRR_MOTIVO_SOFT
+unsigned gs_motivo_soft[12];   /* diagnostico (PC): por que a linha foi pelo software */
+#define NAO(m) do { gs_motivo_soft[m]++; return 0; } while (0)
+#else
+#define NAO(m) return 0
+#endif
 static int suportada(const JSV10_2Ppu *p) {
     const uint8_t *r = p->registers;
     unsigned mode = r[0x05] & 7u, main = r[0x2c] & 0x1fu, cgw = r[0x30], cga = r[0x31];
     if (r[0x00] & 0x80u) return 1;                          /* tela apagada: preto */
-    if (mode != 0u && mode != 1u && mode != 3u) return 0;
-    if (r[0x05] & 0xf0u) return 0;                          /* tiles 16x16 */
-    if ((r[0x06] & 0xf0u) && (r[0x06] & main & 0x0fu)) return 0;   /* mosaico */
-    if (r[0x2e] & main) return 0;                           /* janelas na tela principal */
-    if ((cgw >> 6) & 3u) return 0;                          /* recorte para preto */
-    if ((cga & 0x3fu) && ((cgw >> 4) & 3u) != 3u) return 0; /* mistura de cor possivel */
-    if (mode == 3u && (cgw & 1u)) return 0;                 /* cor direta */
-    if (r[0x33] & 0x0fu) return 0;                          /* hires, entrelacado, overscan */
+    if (mode != 0u && mode != 1u && mode != 3u) NAO(0);
+    if (r[0x05] & 0xf0u) NAO(1);                            /* tiles 16x16 */
+    if ((r[0x06] & 0xf0u) && (r[0x06] & main & 0x0fu)) NAO(2);   /* mosaico */
+    if (r[0x2e] & main) NAO(3);                             /* janelas na tela principal */
+    if ((cgw >> 6) & 3u) NAO(4);                            /* recorte para preto */
+    if ((cga & 0x3fu) && ((cgw >> 4) & 3u) != 3u) NAO(5);   /* mistura de cor possivel */
+    if (mode == 3u && (cgw & 1u)) NAO(6);                   /* cor direta */
+    if (r[0x33] & 0x0fu) NAO(7);                            /* hires, entrelacado, overscan */
     return 1;
 }
+#undef NAO
 
 static void emite_faixa(const JSV10_2Ppu *p, const Faixa *f) {
     const GsAlvo *a = G.alvo;
@@ -104,6 +112,7 @@ static void desenha_pendentes(const JSV10_2Ppu *p) {
     G.info.lotes++;
     for (i = 0; i < G.n; i++) emite_faixa(p, &G.f[i]);
     G.n = 0;
+    G.n_imagem = 0;
     MED_FIM(MED_PENDENTES, tm);
 }
 
@@ -149,6 +158,7 @@ static void g_linha_d(void *ctx, JSV10_2Ppu *p, unsigned raster_y, unsigned y, i
     k.y0 = k.y1 = y;
     if (G.n >= GS_LINHAS) desenha_pendentes(p);
     G.f[G.n++] = k;
+    if (!(k.inid & 0x80u)) G.n_imagem++;
 obj:
     G.brilho[y] = (k.inid & 0x80u) ? 15u : (uint8_t)(k.inid & 15u);
     G.tem_obj[y] = 0;
@@ -183,12 +193,27 @@ static void g_linha(void *ctx, JSV10_2Ppu *p, unsigned raster_y, unsigned y, int
     MED_FIM(MED_LINHA, tm);
 }
 
+/* v4f: faixas de tela apagada (preto) nao leem a VRAM nem a CGRAM: com so elas pendentes, a
+ * escrita nao precisa fechar o lote. Na abertura, no titulo e nas trocas de tela o jogo escreve a
+ * VRAM com a tela apagada entre as linhas: cada byte fechava um lote (ate ~180 por quadro), e cada
+ * lote convertia e subia de novo as linhas de tiles sujas (TILES 10-13 ms por imagem no console). */
 static void g_antes_vram(void *ctx, JSV10_2Ppu *p, uint16_t byte) {
     (void)ctx;
-    desenha_pendentes(p);
+#ifdef RNRR_MOTIVO_SOFT
+    gs_motivo_soft[8]++;
+    if (G.n) gs_motivo_soft[G.n_imagem ? 11 : 10]++;
+#endif
+    if (G.n_imagem) desenha_pendentes(p);
     if (G.alvo->vram) G.alvo->vram(G.alvo->ctx, byte);
 }
-static void g_antes_cgram(void *ctx, JSV10_2Ppu *p) { (void)ctx; desenha_pendentes(p); G.pal_suja = 1; }
+static void g_antes_cgram(void *ctx, JSV10_2Ppu *p) {
+    (void)ctx;
+#ifdef RNRR_MOTIVO_SOFT
+    gs_motivo_soft[9]++;
+#endif
+    if (G.n_imagem) desenha_pendentes(p);   /* v4f: o mesmo que na VRAM */
+    G.pal_suja = 1;
+}
 static void g_fim(void *ctx, JSV10_2Ppu *p) {
     (void)ctx;
     desenha_pendentes(p);

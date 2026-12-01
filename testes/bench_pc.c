@@ -369,6 +369,22 @@ int main(int argc, char **argv) {
                            (unsigned)(gs_pc_imagem[pri * 2u] | (gs_pc_imagem[pri * 2u + 1u] << 8)));
             }
 #endif
+#if defined(RNRR_GS_PC) && defined(RNRR_MOTIVO_SOFT)
+            if (q % 60u == 59u) {   /* diagnostico: linhas pelo software por motivo, a cada segundo */
+                extern unsigned gs_motivo_soft[12];
+                unsigned k, t = 0;
+                static unsigned long lotes_ant;
+                const GsInfo *gi = gs_info();
+                for (k = 0; k < 10u; k++) t += gs_motivo_soft[k];
+                if (t) {
+                    printf("MOTIVO q%u:", q);
+                    for (k = 0; k < 8u; k++) printf(" %u", gs_motivo_soft[k]);
+                    printf(" | vram %u cgram %u lotes %lu (antes da vram: so apagadas %u, com imagem %u)\n", gs_motivo_soft[8], gs_motivo_soft[9], gi->lotes - lotes_ant, gs_motivo_soft[10], gs_motivo_soft[11]);
+                }
+                lotes_ant = gi->lotes;
+                memset(gs_motivo_soft, 0, sizeof(gs_motivo_soft));
+            }
+#endif
             crc_img = crc32_add(crc_img, m.published_framebuffer, sizeof(m.published_framebuffer));
             if (pasta && (q % 300u == 0u || q + 1u == quadros) && !grava_ppm(&m, pasta, q)) erro = 1;
             js_v10_2_frame_acknowledge(&m);

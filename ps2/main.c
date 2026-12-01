@@ -927,7 +927,7 @@ static bool mesmas_opcoes(const RnrrOptions *a, const RnrrOptions *b) {
 }
 
 int main(int argc, char **argv) {
-  char folder[RNRR_PATH] = "", actual[RNRR_PATH] = "", report[1024], msg[256];
+  char folder[RNRR_PATH] = "", actual[RNRR_PATH] = "", report[1024], msg[RNRR_PATH + 128];   /* caminho inteiro + o texto (o -Wformat-truncation apontou corte) */
   if (argc && argv && argv[0]) rnrr_boot_folder(argv[0], folder);
   bool from_disc = rnrr_path_is_disc(folder);
   video_abre(VIDEO_AJUSTES, false);
