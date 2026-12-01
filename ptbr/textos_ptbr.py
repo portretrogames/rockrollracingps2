@@ -238,9 +238,9 @@ def tamanho_bloco(orig):
     return sum(len(b) + 1 for b in vistas)
 
 
-# Campos com preenchimento que podem mudar de largura (conferido na tela): o SIM/NAO das opcoes
-# vai de 3 para 4 (os dois do mesmo tamanho, e o quadro tem lugar a direita).
-LARGURA_LIVRE = {109, 110}
+# Campos com preenchimento que mudam de largura (conferido na tela): o SIM/NAO das opcoes vai de 3
+# para exatamente 4 (os dois iguais, uma linha; o quadro tem lugar a direita).
+LARGURA_FIXA = {109: 4, 110: 4}
 
 
 def le_originais(rom):
@@ -278,8 +278,10 @@ def confere(orig, pt):
             if c in RESERVADOS:
                 erros.append('%d: o simbolo %r tem outro desenho em portugues' % (k, c))
         lo, lt = o.split('|'), t.split('|')
+        if k in LARGURA_FIXA and (len(lt) != 1 or len(lt[0]) != LARGURA_FIXA[k]):
+            erros.append('%d: precisa de uma linha de %d caracteres: %r' % (k, LARGURA_FIXA[k], t))
         larg = max(len(x) for x in lo)
-        fixo = [x != x.rstrip(' ') and k not in LARGURA_LIVRE for x in lo]   # preenchimento: apaga o anterior
+        fixo = [x != x.rstrip(' ') and k not in LARGURA_FIXA for x in lo]   # preenchimento: apaga o anterior
         if any(fixo) and len(lo) != len(lt):
             erros.append('%d: o original tem campos fixos e %d linhas; a traducao tem %d' % (k, len(lo), len(lt)))
         for i, x in enumerate(lt):

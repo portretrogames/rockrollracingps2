@@ -154,34 +154,33 @@ static void troca_laps(JSV10_2Ppu *p) {
     static const uint8_t voltas[6] = {0x36, 0x2F, 0x2C, 0x34, 0x21, 0x33};   /* V O L T A S */
     const unsigned sc = p->registers[0x09];
     const unsigned base = (sc & 0xFCu) << 9, telas = 1u + (sc & 1u) + ((sc >> 1) & 1u) + ((sc & 3u) == 3u);
-    unsigned i, j;
-    for (i = 2; i + 4u <= telas * 1024u; i++) {
-        const uint8_t *w = p->vram + ((base + 2u * i) & 0xFFFFu);
-        if (w[0] != laps[0] || (i & 31u) < 2u || (i & 31u) > 28u) continue;
-        {
-            const uint8_t at = w[1];   /* atributo (paleta, prioridade) do L */
-            int ok = 1;
-            for (j = 0; j < 4u && ok; j++) {
-                const uint8_t *x = p->vram + ((base + 2u * (i + j)) & 0xFFFFu);
-                ok = x[0] == laps[j] && x[1] == w[1];
-            }
-            for (j = 1; j <= 2u && ok; j++) {   /* as duas colunas da esquerda: tile 0 */
-                const uint8_t *x = p->vram + ((base + 2u * (i - j)) & 0xFFFFu);
-                ok = x[0] == 0u && (x[1] & 3u) == 0u;
-            }
-            if (!ok) continue;
-            for (j = 0; j < 6u; j++) {
-                const unsigned b = (base + 2u * (i - 2u + j)) & 0xFFFFu;
-                if (p->vram[b] != voltas[j]) {
-                    if (p->ps2_gs) p->ps2_gs->antes_vram(p->ps2_gs_ctx, p, (uint16_t)b);
-                    p->vram[b] = voltas[j]; p->vram_known[b] = 1u;
+    const unsigned chr = ((unsigned)p->registers[0x0C] & 0x0Fu) << 13;
+    unsigned t, y, x, j;
+    /* revisao: so com a BG3 de texto (modo 0 ou 1) e a fonte do jogo na base de caracteres dela */
+    if ((p->registers[0x05] & 7u) > 1u || crc16b(p->vram + ((chr + 0x21u * 16u) & 0xFFFFu)) != CRC_GLIFO_A) return;
+    for (t = 0; t < telas; t++) {
+        uint8_t *tela = p->vram + ((base + t * 2048u) & 0xFFFFu);   /* 32x32 palavras contiguas */
+        if ((uint8_t *)tela + 2048 > p->vram + 0x10000u) break;
+        for (y = 0; y < 32u; y++)
+            for (x = 2; x <= 28u; x++) {
+                uint8_t *w = tela + 2u * (y * 32u + x);
+                const uint8_t at = w[1];   /* atributo (paleta, prioridade) do L */
+                if (w[0] != laps[0] || (at & 0xC3u)) continue;   /* tile < 256 e sem espelhamento */
+                for (j = 1; j < 4u && w[2u * j] == laps[j] && w[2u * j + 1u] == at; j++) {}
+                if (j < 4u || w[-4] || (w[-3] & 3u) || w[-2] || (w[-1] & 3u)) continue;   /* 2 colunas vazias */
+                for (j = 0; j < 6u; j++) {
+                    uint8_t *d = w + 2u * j - 4;
+                    const unsigned b = (unsigned)(d - p->vram);
+                    if (d[0] != voltas[j]) {
+                        if (p->ps2_gs) p->ps2_gs->antes_vram(p->ps2_gs_ctx, p, (uint16_t)b);
+                        d[0] = voltas[j]; p->vram_known[b] = 1u;
+                    }
+                    if (d[1] != at) {
+                        if (p->ps2_gs) p->ps2_gs->antes_vram(p->ps2_gs_ctx, p, (uint16_t)(b + 1u));
+                        d[1] = at; p->vram_known[b + 1u] = 1u;
+                    }
                 }
-                if (p->vram[b + 1u] != at) {
-                    if (p->ps2_gs) p->ps2_gs->antes_vram(p->ps2_gs_ctx, p, (uint16_t)(b + 1u));
-                    p->vram[b + 1u] = at; p->vram_known[b + 1u] = 1u;
-                }
             }
-        }
     }
 }
 
