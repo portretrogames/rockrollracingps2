@@ -218,8 +218,12 @@ bool gs_ps2_prepara(GSGLOBAL *gs, uint32_t alvo) {
     S.cgram_ok = false;
     S.ntl = 0; S.faixa_aberta = false;
     memset(S.soft, 0, sizeof(S.soft));
-    /* revisao v4l: um envio ainda na DMA termina antes de o estado recomecar */
-    if (g_em_voo && dma_channel_wait(DMA_CHANNEL_GIF, 100000000) < 0) g_falhou = true;
+    /* revisao v4l: um envio ainda na DMA termina antes de o estado recomecar; se ele nao terminar,
+     * nada e mexido (o pacote pode estar preso na DMA) e o desenho fica no software */
+    if (g_em_voo) {
+        if (dma_channel_wait(DMA_CHANNEL_GIF, 100000000) < 0) { g_falhou = true; return false; }
+        g_em_voo = false;
+    }
     g_n = 0; g_ad = 0;
     g_em_voo = false; g_devolver = false;
     g_pac_i = 0; g_pac = g_pacs[0];
