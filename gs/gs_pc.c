@@ -10,6 +10,8 @@ static struct {
     uint16_t cor[GS_LINHAS][256];
     uint8_t z[GS_LINHAS][256];
     unsigned y0, y1;
+    uint16_t oc[GS_LINHAS][256];   /* v4g: camada de OBJ pelos sprites (cor e Z; Z 0 = vazio) */
+    uint8_t oz[GS_LINHAS][256];
 } P;
 
 uint8_t gs_pc_imagem[GS_LINHAS * 512];
@@ -59,14 +61,42 @@ static void pc_soft(void *ctx, unsigned y, const uint8_t *l) {
     for (x = 0; x < 256u; x++) { P.cor[y][x] = (uint16_t)(l[x * 2u] | (l[x * 2u + 1u] << 8)); P.z[y][x] = 255u; }
 }
 
-static void pc_fim(void *ctx, const uint32_t (*obj)[256], const uint8_t *tem, uint32_t usados, const uint8_t *br) {
+/* v4g: o que o GS faz no p_obj (gs_ps2.c): limpa as linhas e desenha as celulas na ordem */
+static void pc_obj(void *ctx, const GsObjCel *cel, unsigned n, unsigned y0, unsigned y1) {
+    unsigned k, y;
+    (void)ctx;
+    if (y0 > y1 || y1 >= GS_LINHAS) return;
+    for (y = y0; y <= y1; y++) memset(P.oz[y], 0, 256);
+    for (k = 0; k < n; k++) {
+        const GsObjCel *c = &cel[k];
+        int py, px;
+        for (py = 0; py < 8; py++) {
+            const int sy = c->y + py;
+            if (sy < (int)y0 || sy > (int)y1) continue;
+            for (px = 0; px < 8; px++) {
+                const int sx = c->x + px;
+                unsigned i;
+                if (sx < 0 || sx > 255) continue;
+                i = indice_ponto(P.p->vram, 4u, c->tile, c->vf ? 7u - (unsigned)py : (unsigned)py, c->hf ? 7u - (unsigned)px : (unsigned)px);
+                if (!i) continue;
+                P.oc[sy][sx] = (uint16_t)(P.p->cgram[128u + (c->pal & 7u) * 16u + i] & 0x7fffu);
+                P.oz[sy][sx] = c->z;
+            }
+        }
+    }
+}
+
+static void pc_fim(void *ctx, const uint32_t (*obj)[256], const uint8_t *tem, uint32_t usados, const uint8_t *br,
+                   const uint8_t *obj_gs) {
     unsigned y, x;
     (void)ctx; (void)usados;
     for (y = 0; y < GS_LINHAS; y++) {
         unsigned b = br[y];
         for (x = 0; x < 256u; x++) {
             uint16_t c = P.cor[y][x];
-            if (tem[y]) {   /* v3u: CT32 do GS com o Z no alfa; volta ao BGR555 (os 5 bits de cima) */
+            if (obj_gs[y]) {
+                if (P.oz[y][x] && P.oz[y][x] > P.z[y][x]) c = P.oc[y][x];
+            } else if (tem[y]) {   /* v3u: CT32 do GS com o Z no alfa; volta ao BGR555 (os 5 bits de cima) */
                 const uint32_t o = obj[y][x];
                 const unsigned z = o >> 24;
                 if (z && z > P.z[y][x]) c = (uint16_t)(((o >> 3) & 31u) | (((o >> 11) & 31u) << 5) | (((o >> 19) & 31u) << 10));
@@ -78,4 +108,4 @@ static void pc_fim(void *ctx, const uint32_t (*obj)[256], const uint8_t *tem, ui
     }
 }
 
-const GsAlvo gs_pc_alvo = { 0, pc_lote, 0, pc_faixa, pc_tile, pc_soft, pc_fim };
+const GsAlvo gs_pc_alvo = { 0, pc_lote, 0, pc_faixa, pc_tile, pc_soft, pc_fim, pc_obj };

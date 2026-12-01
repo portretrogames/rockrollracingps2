@@ -23,6 +23,10 @@ extern "C" {
 
 enum { GS_LINHAS = 224 };
 
+/* v4g: uma celula 8x8 de um OBJ para o GS: canto (x,y) na tela (pode sair dela), tile no cache de
+ * 4 bpp (endereco/32), paleta de OBJ 0-7 (cgram[128 + 16*pal..]), Z da prioridade, espelhos. */
+typedef struct GsObjCel { int16_t x, y; uint16_t tile; uint8_t pal, z, hf, vf; } GsObjCel;
+
 typedef struct GsAlvo {
     void *ctx;
     /* antes de desenhar faixas pendentes: VRAM e CGRAM como estavam nas linhas delas */
@@ -43,11 +47,17 @@ typedef struct GsAlvo {
      * z_usados = bit z de cada Z usado) e o brilho de cada linha (0-14 escurece;
      * 15 = sem mudanca, tambem nas linhas de software) */
     void (*fim)(void *ctx, const uint32_t (*obj)[256], const uint8_t *tem_obj, uint32_t z_usados,
-                const uint8_t *brilho_linha);
+                const uint8_t *brilho_linha, const uint8_t *obj_gs);
+    /* v4g: OBJ das linhas y0..y1 desenhados como sprites na camada de OBJ (no fim do lote, com a
+     * VRAM e a CGRAM das faixas dele): as linhas y0..y1 da camada sao limpas e as celulas desenhadas
+     * na ordem (a ultima ganha), so os pontos de cor != 0, com o Z no alfa. No fim do quadro as
+     * linhas com obj_gs[y] = 1 ficam como estao; as outras sao refeitas (tem_obj/limpas). */
+    void (*obj)(void *ctx, const GsObjCel *cel, unsigned n, unsigned y0, unsigned y1);
 } GsAlvo;
 
 typedef struct GsInfo {
     unsigned long faixas, tiles, linhas_gs, linhas_soft, lotes, quadros;
+    unsigned long linhas_obj_gs, linhas_obj_linha, celulas;   /* v4g: linhas com OBJ por sprites / linha a linha */
 } GsInfo;
 
 /* Liga o desenho pelo alvo no PPU (tambem_soft: o desenhador de software tambem desenha,

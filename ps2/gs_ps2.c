@@ -41,6 +41,10 @@ enum { ATST_EQUAL = 4, ATST_GREATER = 6, ZTST_ALWAYS = 1, ZTST_GREATER = 3 };
 #define TEX0(tbp, tbw, psm, tw, th, cbp, cld) \
     ((u64x)(tbp) | ((u64x)(tbw) << 14) | ((u64x)(psm) << 20) | ((u64x)(tw) << 26) | ((u64x)(th) << 30) | \
      (1ull << 34) /* TCC */ | (1ull << 35) /* DECAL */ | ((u64x)(cbp) << 37) | ((u64x)(cld) << 61))
+/* v4g: OBJ com MODULATE (cor do texel; alfa = texel * RGBAQ / 128 = o Z do OBJ) */
+#define TEX0M(tbp, tbw, psm, tw, th, cbp) \
+    ((u64x)(tbp) | ((u64x)(tbw) << 14) | ((u64x)(psm) << 20) | ((u64x)(tw) << 26) | ((u64x)(th) << 30) | \
+     (1ull << 34) /* TCC */ | ((u64x)(cbp) << 37) | (1ull << 61) /* CLD */)
 #define TEST(ate, atst, aref, zte, ztst) \
     ((u64x)(ate) | ((u64x)(atst) << 1) | ((u64x)(aref) << 4) | ((u64x)(zte) << 16) | ((u64x)(ztst) << 17))
 #define PRIM_SPRITE(tme, abe) (6ull | ((u64x)(tme) << 4) | ((u64x)(abe) << 6) | (1ull << 8) | (1ull << 9))
@@ -87,6 +91,7 @@ static uint32_t cor32(uint16_t c, unsigned a) {
 
 /* ---------------------------------------------------------------- pacote --- */
 static void envia(void) {
+    if (g_falhou) { g_n = 0; g_ad = 0; return; }   /* revisao v4f: canal parado: nada mais vai ao GIF */
     if (g_ad) { g_pac[g_ad - 1u] |= (u64x)((g_n - g_ad - 1u) / 2u); g_ad = 0; }
     if (!g_n) return;
     g_pac[g_n++] = TAG(0, 1, 0, 0); g_pac[g_n++] = 0;   /* fim do pacote (EOP) */
@@ -121,7 +126,7 @@ static void envia(void);
 static void envia_e_devolve(void) {
     restaura_gskit();
     envia();
-    gsKit_setactive(g_gs);
+    if (!g_falhou) gsKit_setactive(g_gs);   /* revisao v4f: com o GIF parado o gsKit esperaria sem prazo */
 }
 static void cabe(unsigned qw) { if (g_n / 2u + qw + 16u > PAC_QW) envia(); }
 static void ad(unsigned reg, u64x v) {
@@ -256,6 +261,10 @@ static void cluts(const JSV10_2Ppu *p) {
         uint32_t *c = clut_bloco(8u + k);
         for (e = 0; e < 16u; e++) c[(e >> 3) * 64u + (e & 7u)] = (e && e < 4u) ? cor32(S.cgram[k * 4u + e], 0x80) : 0;
     }
+    for (k = 0; k < 8u; k++) {          /* v4g: paletas de OBJ 0-7 (cgram 128-255) nos blocos 44-51 */
+        uint32_t *c = clut_bloco(44u + k);
+        for (e = 0; e < 16u; e++) c[(e >> 3) * 64u + (e & 7u)] = e ? cor32(S.cgram[128u + k * 16u + e], 0x80) : 0;
+    }
     {                                   /* 8 bpp: 16x16 nos blocos 40-43 (x 32, y 32), CSM1 */
         uint32_t *c = clut_bloco(40);
         for (e = 0; e < 256u; e++) {
@@ -356,7 +365,41 @@ static void p_soft(void *ctx, unsigned y, const uint8_t *l) {
     S.soft[y] = 1;
 }
 
-static void p_fim(void *ctx, const uint32_t (*obj)[256], const uint8_t *tem, uint32_t usados, const uint8_t *br) {
+/* v4g: OBJ das linhas y0..y1 como sprites na camada de OBJ (S.obj, CT32 com o Z no alfa): limpa
+ * as linhas e desenha as celulas na ordem (a ultima ganha), so texel de cor != 0 (alfa > 0) */
+static void p_obj(void *ctx, const GsObjCel *cel, unsigned n, unsigned y0, unsigned y1) {
+    unsigned k;
+    int pal = -1, z = -1;
+    (void)ctx;
+    if (!S.pronto || y0 > y1 || y1 >= GS_LINHAS) return;
+    fecha_faixa();
+    ad(R_FRAME_2, (u64x)(S.obj / 8192u) | (4ull << 16) | ((u64x)PSM_CT32 << 24));
+    ad(R_ZBUF_2, (u64x)(S.z / 8192u) | ((u64x)PSMZ_32 << 24) | (1ull << 32));   /* sem escrever Z */
+    ad(R_SCISSOR_2, SCISSOR(0, 255, y0, y1));
+    ad(R_TEST_2, TEST(0, 0, 0, 1, ZTST_ALWAYS));
+    ad(R_PRIM, PRIM_SPRITE(0, 0));
+    ad(R_RGBAQ, 0);
+    ad(R_XYZ2, XYZ(0, (int)y0, 0));
+    ad(R_XYZ2, XYZ(256, (int)y1 + 1, 0));
+    ad(R_TEST_2, TEST(1, ATST_GREATER, 0, 1, ZTST_ALWAYS));
+    ad(R_PRIM, PRIM_SPRITE(1, 0));
+    for (k = 0; k < n; k++) {
+        const GsObjCel *c = &cel[k];
+        const unsigned t = c->tile;
+        /* como os tiles de 4 bpp (fecha_faixa): meio texel para dentro; espelhado anda para tras */
+        int u0 = (int)((t & 31u) * 8u) << 4, v0 = (int)((t >> 5) * 8u) << 4, u1, v1;
+        if (c->pal != pal) { ad(R_TEX0_2, TEX0M(S.c4 / 256u, 4, PSM_T4, 8, 9, S.clut / 256u + 44u + (c->pal & 7u))); pal = c->pal; }
+        if (c->z != z) { ad(R_RGBAQ, 0x80ull | (0x80ull << 8) | (0x80ull << 16) | ((u64x)c->z << 24)); z = c->z; }
+        if (c->hf) { u0 += (16 << 8) + 120; u1 = u0 - 128; } else { u0 += 8; u1 = u0 + 128; }
+        if (c->vf) { v0 += (16 << 9) + 120; v1 = v0 - 128; } else { v0 += 8; v1 = v0 + 128; }
+        ad(R_UV, UV(u0, v0)); ad(R_XYZ2, XYZ(c->x, c->y, 0));
+        ad(R_UV, UV(u1, v1)); ad(R_XYZ2, XYZ(c->x + 8, c->y + 8, 0));
+    }
+    estado();   /* volta ao quadro e ao Z normais (o recorte vem com a proxima faixa) */
+}
+
+static void p_fim(void *ctx, const uint32_t (*obj)[256], const uint8_t *tem, uint32_t usados, const uint8_t *br,
+                  const uint8_t *obj_gs) {
     unsigned y, z, oy0 = GS_LINHAS, oy1 = 0;
     u64x *d;
     (void)ctx;
@@ -365,16 +408,24 @@ static void p_fim(void *ctx, const uint32_t (*obj)[256], const uint8_t *tem, uin
     estado();
     ad(R_SCISSOR_2, SCISSOR(0, 255, 0, GS_LINHAS - 1));
     /* OBJ: textura CT32 com o Z no alfa, so a faixa de linhas com OBJ (na corrida a
-     * textura inteira eram 224 KB por quadro); uma passada por Z (alfa igual), Z maior */
-    for (y = 0; y < GS_LINHAS; y++) if (tem[y]) { if (oy0 == GS_LINHAS) oy0 = y; oy1 = y; }
+     * textura inteira eram 224 KB por quadro); uma passada por Z (alfa igual), Z maior.
+     * v4g: as linhas com obj_gs ja foram desenhadas pelos sprites (p_obj): ficam; as outras da
+     * faixa sobem do EE (tem_obj) ou sao limpas (sem OBJ). */
+    for (y = 0; y < GS_LINHAS; y++) if (tem[y] || obj_gs[y]) { if (oy0 == GS_LINHAS) oy0 = y; oy1 = y; }
     if (oy0 < GS_LINHAS) {
-        unsigned n = oy1 - oy0 + 1u;
-        d = imagem(S.obj / 256u, 4, PSM_CT32, 0, oy0, 256, n, 64u * n);
-        /* v3u: as linhas ja vem no formato do GS (desenho_gs.c) */
-        for (y = oy0; y <= oy1; y++) {
-            uint32_t *o = (uint32_t *)d + (y - oy0) * 256u;
-            if (!tem[y]) memset(o, 0, 1024);
-            else memcpy(o, obj[y], 1024);
+        for (y = oy0; y <= oy1;) {
+            unsigned y1 = y, n;
+            if (obj_gs[y]) { y++; continue; }
+            while (y1 + 1u <= oy1 && !obj_gs[y1 + 1u]) y1++;
+            n = y1 - y + 1u;
+            d = imagem(S.obj / 256u, 4, PSM_CT32, 0, y, 256, n, 64u * n);
+            /* v3u: as linhas ja vem no formato do GS (desenho_gs.c) */
+            for (z = y; z <= y1; z++) {
+                uint32_t *o = (uint32_t *)d + (z - y) * 256u;
+                if (!tem[z]) memset(o, 0, 1024);
+                else memcpy(o, obj[z], 1024);
+            }
+            y = y1 + 1u;
         }
         ad(R_TEXFLUSH, 0);
     }
@@ -438,6 +489,6 @@ void gs_ps2_tudo_sujo(void) {
     S.cgram_ok = false;
 }
 
-static const GsAlvo g_alvo = { 0, p_lote, p_vram, p_faixa, p_tile, p_soft, p_fim };
+static const GsAlvo g_alvo = { 0, p_lote, p_vram, p_faixa, p_tile, p_soft, p_fim, p_obj };
 const GsAlvo *gs_ps2_alvo(void) { return &g_alvo; }
 bool gs_ps2_pronto(void) { return S.pronto && !g_falhou; }

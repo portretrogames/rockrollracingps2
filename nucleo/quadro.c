@@ -251,10 +251,16 @@ static uint8_t q_le(JSV10_2Machine *m, uint32_t a) {
     return v;
 }
 
+#ifdef RNRR_CONFERE_ROTINAS
+static void q_hw_registra(uint32_t a, uint8_t v);   /* v4f (quadro_rotinas.inc) */
+#endif
 static void q_escreve(JSV10_2Machine *m, uint32_t a, uint8_t v) {
     uint8_t banco = (uint8_t)(a >> 16);
     uint16_t off = (uint16_t)a;
     m->open_bus = v;
+#ifdef RNRR_CONFERE_ROTINAS
+    if (q_sistema(banco) && (off == 0x2118u || off == 0x2119u)) q_hw_registra(a, v);
+#endif
     if ((banco & 0xFEu) == 0x7Eu) { m->wram[((uint32_t)(banco & 1u) << 16) | off] = v; return; }
     if (!q_sistema(banco) || off >= 0x8000u) return;            /* ROM: o jogo nao escreve */
     if (off <= 0x1FFFu) { m->wram[off] = v; return; }
@@ -494,7 +500,8 @@ return 1;
  * NMI ainda nao liberou e a fila de comandos de som esta vazia ($1A5C == $1A5E), nada
  * muda ate o proximo evento: pula para ele. */
 static int q_espera(JSV10_2Machine *m) {
-    return m->cpu.pc == 0xBD06u && m->cpu.pbr == 0x80u && m->wram[0x0355] != 2u &&
+    return m->cpu.pc == 0xBD06u && m->cpu.pbr == 0x80u && !m->cpu.e &&
+           ((m->cpu.dbr & 0x40u) == 0u || m->cpu.dbr == 0x7Eu) && m->wram[0x0355] != 2u &&   /* revisao v4f: LDA $0355 na WRAM */
            m->wram[0x1A5C] == m->wram[0x1A5E] && m->wram[0x1A5D] == m->wram[0x1A5F];
 }
 

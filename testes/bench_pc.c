@@ -537,6 +537,7 @@ int main(int argc, char **argv) {
              gi->quadros, gs_quadros_dif, gi->quadros ? (double)gi->faixas / gi->quadros : 0.0,
              gi->quadros ? (double)gi->tiles / gi->quadros : 0.0, gi->quadros ? (double)gi->lotes / gi->quadros : 0.0,
              gi->linhas_gs, gi->linhas_soft);
+      printf("GS: linhas com OBJ por sprites %lu, linha a linha %lu; %lu celulas\n", gi->linhas_obj_gs, gi->linhas_obj_linha, gi->celulas);
       if (gs_quadros_dif) erro = 1; }
 #endif
     printf("fim do bench: %s\n", erro ? "ERRO" : "OK");

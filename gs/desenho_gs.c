@@ -26,6 +26,15 @@ static struct {
     uint8_t brilho[GS_LINHAS];
     uint8_t tem_obj[GS_LINHAS];
     GsInfo info;
+    /* v4g: OBJ do quadro como sprites do GS */
+    JSV10_2ObjQuadro oq;          /* o plano do quadro (copia na primeira linha que usa) */
+    uint32_t oq_chave;            /* 0 = nenhuma linha usou ainda neste quadro */
+    uint32_t zref[4];             /* Z de cada prioridade de OBJ (o mesmo em todas as linhas do plano) */
+    uint8_t obj_gs[GS_LINHAS];    /* linha com os OBJ pelos sprites do GS */
+    int m1_y0, m1_y1;             /* linhas com OBJ por sprites ainda nao enviadas (y0 > y1: nenhuma) */
+    uint32_t z_gs;                /* Z usados pelos sprites */
+    GsObjCel cel[4096];
+    int obj_gs_liga;
 } G;
 
 /* BGR555 -> CT32 do GS (igual ao gs_ps2.c) */
@@ -104,6 +113,41 @@ static void emite_faixa(const JSV10_2Ppu *p, const Faixa *f) {
     }
 }
 
+/* v4g: as celulas dos OBJ do plano que tocam as linhas y0..y1 (mesmo enderecamento do objline:
+ * coluna e linha de tiles com volta em 16, base e "name select" do $2101; so tamanhos quadrados) */
+static unsigned celulas(int y0, int y1) {
+    const JSV10_2ObjQuadro *q = &G.oq;
+    const unsigned sel = q->sel, nsel = (1u + ((sel >> 3) & 3u)) << 12;
+    unsigned k, n = 0;
+    for (k = 0; k < q->n; k++) {
+        const JSV10_2ObjQ *o = &q->o[k];
+        const unsigned tw = o->w >> 3u, th = o->h >> 3u, cx = o->chr & 15u, base = ((sel & 7u) << 13) + (o->ns ? nsel : 0u);
+        unsigned tx, ty, vez;
+        for (vez = 0; vez < 2u; vez++) {   /* o OBJ que passa da linha 255 continua no topo */
+            const int yb = (int)o->y - (vez ? 256 : 0);
+            if (yb > y1 || yb + (int)o->h <= y0) continue;
+            for (ty = 0; ty < th; ty++) {
+                const int cy = yb + (int)(ty << 3);
+                const unsigned my = o->vf ? th - 1u - ty : ty, linha = (((o->chr >> 4) + my) & 15u) << 4;
+                if (cy > y1 || cy + 8 <= y0) continue;
+                for (tx = 0; tx < tw; tx++) {
+                    const int cx8 = o->x + (int)(tx << 3);
+                    const unsigned mx = o->hf ? tw - 1u - tx : tx;
+                    const unsigned ad = base + ((linha + ((cx + mx) & 15u)) << 4);
+                    GsObjCel *c;
+                    if (cx8 > 255 || cx8 + 8 <= 0) continue;
+                    if (n >= sizeof(G.cel) / sizeof(G.cel[0])) return n;
+                    c = &G.cel[n++];
+                    c->x = (int16_t)cx8; c->y = (int16_t)cy;
+                    c->tile = (uint16_t)(((ad * 2u) & 0xffffu) >> 5);
+                    c->pal = o->pal; c->z = (uint8_t)(G.zref[o->pri & 3u] >> 24); c->hf = o->hf; c->vf = o->vf;
+                }
+            }
+        }
+    }
+    return n;
+}
+
 static void desenha_pendentes(const JSV10_2Ppu *p) {
     unsigned i;
     if (!G.n) return;
@@ -113,6 +157,15 @@ static void desenha_pendentes(const JSV10_2Ppu *p) {
     for (i = 0; i < G.n; i++) emite_faixa(p, &G.f[i]);
     G.n = 0;
     G.n_imagem = 0;
+    if (G.m1_y0 <= G.m1_y1) {   /* v4g: os OBJ dessas linhas, com a VRAM e a CGRAM delas */
+        unsigned nc;
+        MED_INI(to);
+        nc = celulas(G.m1_y0, G.m1_y1);
+        G.info.celulas += nc;
+        G.alvo->obj(G.alvo->ctx, G.cel, nc, (unsigned)G.m1_y0, (unsigned)G.m1_y1);
+        MED_FIM(MED_OBJ_COPIA, to);   /* v4g: na medida, "COPIA OBJ" passa a ser os sprites (dentro de TILES) */
+        G.m1_y0 = GS_LINHAS; G.m1_y1 = -1;
+    }
     MED_FIM(MED_PENDENTES, tm);
 }
 
@@ -133,10 +186,27 @@ static void g_linha_d(void *ctx, JSV10_2Ppu *p, unsigned raster_y, unsigned y, i
         return;
     }
     G.info.linhas_gs++;
-    { MED_INI(tm);
-      js_v10_2_ppu_obj_linha_x(p, y, pals, pris, &ox0, &ox1);   /* as flags de sobra, como o desenhador */
-      MED_FIM(MED_OBJ_LINHA, tm); }
     mode = r[0x05] & 7u;
+    {   /* v4g: OBJ pelo plano do quadro (sprites do GS) quando a linha nao passa dos limites, o
+         * plano e o mesmo desde a primeira linha que o usou e as prioridades sao as mesmas */
+        const JSV10_2ObjQuadro *q = G.obj_gs_liga && G.alvo->obj ? js_v10_2_ppu_obj_quadro(p) : 0;
+        uint32_t zl[4];
+        int usa = q && q->linha_ok[y];
+        if (usa) {
+            for (l = 0; l < 4u; l++) zl[l] = (uint32_t)(js_v10_2_ppu_prio_obj(p, mode, l) & 0xffu) << 24;
+            if (!G.oq_chave) { memcpy(&G.oq, q, sizeof(G.oq)); G.oq_chave = q->chave; memcpy(G.zref, zl, sizeof(zl)); }
+            else if (G.oq_chave != q->chave || memcmp(G.zref, zl, sizeof(zl))) usa = 0;
+        }
+        if (usa) {
+            ox0 = 1u; ox1 = 0u;                    /* nenhum OBJ pelo caminho da linha */
+            G.obj_gs[y] = 2u;                      /* plano usado (2: sem OBJ a mostrar; 1: com) */
+        } else {
+            MED_INI(tm);
+            js_v10_2_ppu_obj_linha_x(p, y, pals, pris, &ox0, &ox1);   /* as flags de sobra, como o desenhador */
+            MED_FIM(MED_OBJ_LINHA, tm);
+            G.obj_gs[y] = 0;
+        }
+    }
     existem = 0x10u;
     for (l = 0; l < 4u; l++) if (js_v10_2_ppu_bpp(mode, l)) existem |= 1u << l;
     main = r[0x2c] & 0x1fu & existem;
@@ -162,8 +232,17 @@ static void g_linha_d(void *ctx, JSV10_2Ppu *p, unsigned raster_y, unsigned y, i
 obj:
     G.brilho[y] = (k.inid & 0x80u) ? 15u : (uint8_t)(k.inid & 15u);
     G.tem_obj[y] = 0;
-    if ((k.inid & 0x80u) || !(main & 0x10u)) return;
+    if ((k.inid & 0x80u) || !(main & 0x10u)) { if (G.obj_gs[y]) G.obj_gs[y] = 0; return; }   /* v4g: linha sem OBJ (a camada e limpa no fim) */
+    if (G.obj_gs[y]) {   /* v4g: os sprites desta linha saem no fim do lote */
+        G.obj_gs[y] = 1u;
+        G.info.linhas_obj_gs++;
+        if ((int)y < G.m1_y0) G.m1_y0 = (int)y;
+        if ((int)y > G.m1_y1) G.m1_y1 = (int)y;
+        for (l = 0; l < 4u; l++) G.z_gs |= 1u << ((G.zref[l] >> 24) & 31u);
+        return;
+    }
     if (ox0 > ox1) return;                      /* nenhum OBJ na linha */
+    G.info.linhas_obj_linha++;
     {
         /* v3u: o mesmo que antes (cor da CGRAM e Z = prioridade do OBJ, Z 0 = sem OBJ), ja
          * no formato que o GS recebe, so dentro da faixa com OBJ */
@@ -218,9 +297,11 @@ static void g_fim(void *ctx, JSV10_2Ppu *p) {
     (void)ctx;
     desenha_pendentes(p);
     { MED_INI(tm);
-      G.alvo->fim(G.alvo->ctx, (const uint32_t (*)[256])G.obj, G.tem_obj, G.z_usados, G.brilho);
+      G.alvo->fim(G.alvo->ctx, (const uint32_t (*)[256])G.obj, G.tem_obj, G.z_usados | G.z_gs, G.brilho, G.obj_gs);
       MED_FIM(MED_FIM_QUADRO, tm); }
     memset(G.tem_obj, 0, sizeof(G.tem_obj));   /* linha que nao vier no proximo quadro fica sem OBJ */
+    memset(G.obj_gs, 0, sizeof(G.obj_gs));
+    G.oq_chave = 0; G.z_gs = 0;
     G.z_usados = 0;
     G.pal_suja = 1;   /* a cada quadro as cores sao relidas da CGRAM (barato: 128 cores) */
     G.info.quadros++;
@@ -232,6 +313,10 @@ void gs_liga(JSV10_2Ppu *p, const GsAlvo *alvo, int tambem_soft) {
     memset(&G, 0, sizeof(G));
     memset(G.brilho, 15, sizeof(G.brilho));
     memset(G.ox0, 0xff, sizeof(G.ox0));   /* nenhuma faixa de OBJ escrita (x0 > x1) */
+    G.m1_y0 = GS_LINHAS; G.m1_y1 = -1;
+#ifndef RNRR_OBJ_LINHA
+    G.obj_gs_liga = 1;   /* v4g: -DRNRR_OBJ_LINHA volta aos OBJ linha a linha */
+#endif
     G.pal_suja = 1;
     G.alvo = alvo;
     p->ps2_gs_tambem_soft = (uint8_t)(tambem_soft != 0);

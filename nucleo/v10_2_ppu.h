@@ -116,6 +116,21 @@ int js_v10_2_ppu_desenha_linha_soft(JSV10_2Ppu *p, unsigned raster_y, unsigned o
 void js_v10_2_ppu_obj_linha(JSV10_2Ppu *p, unsigned output_y, uint8_t pals[256], uint8_t pris[256]);
 /* PS2 v3u: o mesmo, com a faixa de x que tem OBJ (x0 > x1: nenhum) */
 void js_v10_2_ppu_obj_linha_x(JSV10_2Ppu *p, unsigned output_y, uint8_t pals[256], uint8_t pris[256], unsigned *x0, unsigned *x1);
+/* PS2 v4g: os OBJ do quadro inteiro, para o GS desenhar como sprites (em vez de linha a linha).
+ * Valido enquanto a OAM, o $2101 e o primeiro objeto (rotacao de prioridade) nao mudam (chave
+ * muda a cada recalculo). linha_ok[y] = 1: nessa linha o desenhador nao passa dos limites (ate 32
+ * objetos e 33 tiles: nada de range_over nem time_over), entao a ordem pela OAM decide sozinha.
+ * o[] na ordem de desenho (o ultimo desenhado ganha, como o objeto de menor numero na linha);
+ * x com sinal (-256..255), y = a primeira linha de saida (pode passar de 255: volta ao topo). */
+typedef struct JSV10_2ObjQ { int16_t x; uint8_t y, w, h, chr, ns, pal, pri, hf, vf; } JSV10_2ObjQ;
+typedef struct JSV10_2ObjQuadro {
+    uint32_t chave;
+    uint8_t valido, sel;
+    uint8_t linha_ok[224];
+    unsigned n;
+    JSV10_2ObjQ o[128];
+} JSV10_2ObjQuadro;
+const JSV10_2ObjQuadro *js_v10_2_ppu_obj_quadro(JSV10_2Ppu *p);
 unsigned js_v10_2_ppu_prio_bg(const JSV10_2Ppu *p, unsigned mode, unsigned l, unsigned hi);
 unsigned js_v10_2_ppu_prio_obj(const JSV10_2Ppu *p, unsigned mode, unsigned pri);
 unsigned js_v10_2_ppu_bpp(unsigned mode, unsigned l);

@@ -195,12 +195,14 @@ static int q_locutor(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento, unsigned ze
     uint8_t *w = m->wram;
     uint8_t x = (uint8_t)cpu->x, y = (uint8_t)cpu->y, v = 0;
     uint32_t n = 0, adiantado = 0;
+    int virou = 0;   /* revisao v4f: a ultima volta virou o banco (LDA #$80 / STA $DA) */
     const uint32_t dp = (uint32_t)cpu->d + 0xD9u;
     /* o laco do jogo: X = 1..88 e Y = 88..1 (X + Y = 89) */
     if (y <= 1u || y > 0x58u || (unsigned)x + y != 0x59u || (cpu->x & 0xFF00u) || (cpu->y & 0xFF00u)) return 0;
     if (!zeros && dp + 2u > 0x1FFFu) return 0;              /* [$D9] na WRAM baixa */
+    if (cpu->dbr & 0x40u) return 0;                         /* revisao v4f: STA/STX/CPX $214x so nos bancos do sistema */
     if (x < 2u) { memset(&g_loc, 0, sizeof(g_loc)); return 0; }   /* o primeiro byte e do protocolo (envio novo) */
-    if (g_loc.ativo && !js_v10_2_apu_locutor_sessao(&m->apu)) g_loc.ativo = 0;   /* reset, retrato ou porta 0/1 */
+    if (g_loc.ativo && !js_v10_2_apu_locutor_sessao(&m->apu)) memset(&g_loc, 0, sizeof(g_loc));   /* reset, retrato ou porta 0/1 (revisao v4f: tudo, credito e falha inclusive) */
     if (!g_loc.ativo || g_loc.zeros != zeros || g_loc.x != x) {
         /* O driver tem de ter recebido o contador do ultimo byte pelo protocolo (x - 1) e estar
          * na espera do proximo (o som anda ate agora, sem adiantar o 65816). Uma conferencia que
@@ -236,7 +238,8 @@ static int q_locutor(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento, unsigned ze
             g_loc.ativo = 0; g_loc.falhou = x; break;
         }
         if (!zeros) {                                        /* INC $D9 / INC $DA / INC $DB + LDA #$80 / STA $DA */
-            if (++w[dp] == 0u && ++w[dp + 1u] == 0u) { w[dp + 2u]++; w[dp + 1u] = 0x80u; }
+            virou = 0;
+            if (++w[dp] == 0u && ++w[dp + 1u] == 0u) { w[dp + 2u]++; w[dp + 1u] = 0x80u; virou = 1; }
         }
         x++; y--; n++;
         Q.vclock += custo;
@@ -245,7 +248,7 @@ static int q_locutor(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento, unsigned ze
     if (!n) { g_loc.credito = adiantado; return 0; }
     g_loc.x = x;
     if (y <= 1u) g_loc.ativo = 0;                            /* a ultima volta e das instrucoes */
-    if (!zeros) { cpu->a = (uint16_t)((cpu->a & 0xFF00u) | v); m->open_bus = v; }
+    if (!zeros) { cpu->a = (uint16_t)((cpu->a & 0xFF00u) | (virou ? 0x80u : v)); m->open_bus = v; }
     cpu->x = x;
     cpu->y = y;
     cpu->p = (uint8_t)(cpu->p & (uint8_t)~(JS_P_N | JS_P_Z));   /* do ultimo DEY (1 <= y <= $57) e do CPX igual */
@@ -272,14 +275,17 @@ static int q_mede_laco(int feito, uint32_t t0, uint64_t som0, uint64_t somv0) {
 #define Q_LACO(chamada) (chamada)
 #endif
 
+#include "quadro_descomp.inc"   /* v4f: descompressor e esperas das telas de transicao */
+
 /* Tenta um laco em C no PC atual. 1 = rodou (pelo menos uma volta). Este switch e a unica
  * lista dos PCs (o RNRR_CONFERE_ROTINAS passa por aqui tambem). */
 static inline int q_rotina_c(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento) {
     const unsigned mx = cpu->p & (JS_P_M | JS_P_X);
-    unsigned k;
-    enum { ESPERA, MULT, COPIA, LOCUTOR };
+    unsigned k = 0;
+    enum { ESPERA, MULT, COPIA, LOCUTOR, DESCOMP, ESPMEM, ATRASO };
     unsigned tipo;
-    switch (cpu->pc) {   /* quase nunca e um destes */
+    if (cpu->pc >= QD_INI && cpu->pc <= QD_FIM) tipo = DESCOMP;   /* v4f: a regiao do descompressor */
+    else switch (cpu->pc) {   /* quase nunca e um destes */
     case 0xFC6Fu: tipo = ESPERA; k = 0; break;
     case 0xFC9Eu: tipo = ESPERA; k = 1; break;
     case 0x9DB5u: tipo = MULT; k = 0; break;
@@ -287,25 +293,33 @@ static inline int q_rotina_c(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento) {
     case 0xC76Cu: tipo = COPIA; k = 1; break;
     case 0xC781u: tipo = COPIA; k = 2; break;
     case 0xC794u: tipo = COPIA; k = 3; break;
+    case 0xF614u: tipo = ESPMEM; break;   /* v4f: banco 81 */
+    case 0xA3B9u: tipo = ATRASO; break;   /* v4f */
 #ifdef Q_LOCUTOR
     case 0xFC59u: tipo = LOCUTOR; k = 0; break;
     case 0xFC9Bu: tipo = LOCUTOR; k = 1; break;
 #endif
     default: return 0;
     }
-    if (cpu->pbr != 0x80u || cpu->e) return 0;
-    if (tipo == ESPERA || tipo == LOCUTOR ? mx != (JS_P_M | JS_P_X) : mx != 0u) return 0;   /* espera e locutor: 8 bits; o resto: 16 */
+    if (cpu->e || cpu->pbr != (tipo == ESPMEM ? 0x81u : 0x80u)) return 0;
+    if ((tipo == ESPERA || tipo == LOCUTOR) && mx != (JS_P_M | JS_P_X)) return 0;   /* espera e locutor: 8 bits */
+    if ((tipo == MULT || tipo == COPIA) && mx != 0u) return 0;                       /* copia e multiplicacao: 16 */
     {
 #ifdef RNRR_PERFIL
         const uint32_t t0 = perfil_agora();
         const uint64_t som0 = g_perfil[PERFIL_SOM], somv0 = g_perfil_vezes[PERFIL_SOM];
 #endif
-        if (tipo == ESPERA) return Q_LACO(q_laco_espera(m, cpu, evento, k));
+        switch (tipo) {
+        case ESPERA: return Q_LACO(q_laco_espera(m, cpu, evento, k));
 #ifdef Q_LOCUTOR
-        if (tipo == LOCUTOR) return Q_LACO(q_locutor(m, cpu, evento, k));
+        case LOCUTOR: return Q_LACO(q_locutor(m, cpu, evento, k));
 #endif
-        if (tipo == MULT) return Q_LACO(q_laco_mult(m, cpu, evento));
-        return Q_LACO(q_laco_copia(m, cpu, evento, k));
+        case MULT: return Q_LACO(q_laco_mult(m, cpu, evento));
+        case DESCOMP: return Q_LACO(q_descomp(m, cpu, evento));
+        case ESPMEM: return Q_LACO(q_laco_espera_mem(m, cpu, evento));
+        case ATRASO: return Q_LACO(q_laco_atraso(m, cpu, evento));
+        default: return Q_LACO(q_laco_copia(m, cpu, evento, k));
+        }
     }
 }
 
@@ -331,7 +345,9 @@ static void q_confere_entra(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento) {
     /* a espera do som mexe no SPC700 (nao da para desfazer): conferida pelo CRC do som */
     if (cpu->pc == 0xFC6Fu || cpu->pc == 0xFC9Eu || cpu->pc == 0xFC59u || cpu->pc == 0xFC9Bu) return;   /* e a voz do locutor (v4b) */
     memcpy(g_cr_antes, m->wram, sizeof(g_cr_antes));
-    if (!q_rotina_c(m, cpu, evento)) return;
+    g_hw.logando = 1; g_hw.nc = 0;   /* v4f: escritas de hardware do C vao para o registro */
+    if (!q_rotina_c(m, cpu, evento)) { g_hw.logando = 0; return; }
+    g_hw.logando = 0; g_hw.original = 1; g_hw.no = 0;
     g_cr.cpu = *cpu; g_cr.ob = m->open_bus; g_cr.vclock = Q.vclock; g_cr.instr = Q.info.instrucoes;
     memcpy(g_cr.wram, m->wram, sizeof(g_cr.wram));
     g_cr.pc_ini = antes.pc;
@@ -345,8 +361,19 @@ static void q_confere_sai(JSV10_2Machine *m, const JSCPU *cpu) {
     int dif;
     if (!g_cr.ativo || Q.info.instrucoes != g_cr.instr) return;
     g_cr.ativo = 0;
+    g_hw.original = 0;
     dif = memcmp(&g_cr.cpu, cpu, sizeof(*cpu)) != 0 || memcmp(g_cr.wram, m->wram, sizeof(g_cr.wram)) != 0 ||
           g_cr.vclock != Q.vclock || g_cr.ob != m->open_bus;
+    {   /* v4f: escritas de hardware iguais (endereco, valor e vclock) */
+        unsigned i, nn = g_hw.nc < 512u ? g_hw.nc : 512u;
+        if (g_hw.nc != g_hw.no) { dif = 1; printf("LACO 80:%04X: %u escritas de hardware no C, %u nas originais\n", g_cr.pc_ini, g_hw.nc, g_hw.no); }
+        else for (i = 0; i < nn; i++)
+            if (g_hw.c[i].a != g_hw.o[i].a || g_hw.c[i].v != g_hw.o[i].v || g_hw.c[i].vclock != g_hw.o[i].vclock) {
+                dif = 1; printf("LACO 80:%04X: escrita %u difere: C %06X=%02X em %u, original %06X=%02X em %u\n", g_cr.pc_ini, i,
+                                (unsigned)g_hw.c[i].a, g_hw.c[i].v, (unsigned)g_hw.c[i].vclock, (unsigned)g_hw.o[i].a, g_hw.o[i].v, (unsigned)g_hw.o[i].vclock);
+                break;
+            }
+    }
     if (!dif) { g_cr.ok++; return; }
     if (g_cr.erro++ < 10u) {
         unsigned k;
@@ -356,6 +383,13 @@ static void q_confere_sai(JSV10_2Machine *m, const JSCPU *cpu) {
         for (k = 0; k < JSV10_2_WRAM_SIZE; k++)
             if (g_cr.wram[k] != m->wram[k]) { printf("  wram %05X: C %02X original %02X\n", k, g_cr.wram[k], m->wram[k]); break; }
     }
+}
+
+/* v4f: escrita de hardware das instrucoes originais durante a conferencia (q_escreve) */
+static void q_hw_registra(uint32_t a, uint8_t v) {
+    if (!g_cr.ativo || !g_hw.original) return;
+    if (g_hw.no < 512u) { g_hw.o[g_hw.no].a = a; g_hw.o[g_hw.no].v = v; g_hw.o[g_hw.no].vclock = Q.vclock; }
+    g_hw.no++;
 }
 
 unsigned long js_quadro_rotinas_resumo(void) {

@@ -21,11 +21,13 @@ namespace { struct MedParte { unsigned i; uint32_t t; explicit MedParte(unsigned
 #ifdef RNRR_DSP_AMOSTRA
 extern "C" {
 #include "dsp/dsp_rapido.h"
-#ifdef RNRR_SOM_SPU2
-#include "spu2/spu2_som.h"   /* v4b: spu2_som_aram_escrita */
-#endif
 }
 static DspRapido g_dspr;
+#endif
+#ifdef RNRR_SOM_SPU2
+extern "C" {
+#include "spu2/spu2_som.h"   /* v4b: spu2_som_aram_escrita (revisao v4f: com qualquer DSP) */
+}
 #endif
 #include <cstdio>
 #include <cstring>

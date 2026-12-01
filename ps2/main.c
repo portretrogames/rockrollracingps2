@@ -817,7 +817,9 @@ static int ritmo_passos_a_pular(void) {
   const int pouco = q < RITMO_PASSO_TICKS;
   seguidos = pouco ? (seguidos < 5 ? seguidos + 1 : 5) : (seguidos > 0 ? seguidos - 1 : 0);
   /* (revisao 2) descendo, so pula enquanto ainda falta som para o alvo */
-  const int pular = pouco ? 1 + seguidos : falta >= 1u ? (seguidos > 1 ? seguidos : 1) : 0;
+  /* (revisao v4f) descendo, no maximo o que falta para o alvo (0-2): sem rajada depois da tela lenta */
+  const int desce = seguidos > 1 ? seguidos : 1;
+  const int pular = pouco ? 1 + seguidos : (int)falta < desce ? (int)falta : desce;
 #ifdef RNRR_PERF_LOG
   perf.espera_ticks += cpu_ticks() - e0;
   perf.pulos += pular;
@@ -838,6 +840,10 @@ static void ritmo_entregue(int amostras) {
     if (sem_som_aceito >= 10u) {   /* o audsrv parou: o ritmo passa ao relogio do EE */
       printf("RNRR: o audsrv parou de aceitar som; o jogo segue sem som\n");
       sound = false;
+      audsrv_stop_audio();   /* revisao v4f: o resto do anel nao fica tocando */
+#ifdef RNRR_SOM_SPU2
+      som_spu2_para();
+#endif
     }
   }
   const uint32_t t = !sound ? RITMO_PASSO_TICKS : amostras > 0 ? (uint32_t)amostras * RITMO_TICKS_AMOSTRA : 0u;
@@ -1076,7 +1082,11 @@ int main(int argc, char **argv) {
     /* v3y: o ritmo vem do som (ritmo_passos_a_pular): espera se adiantado, pula ate 2
        desenhos se atrasado. */
     const int pending = ritmo_passos_a_pular();
-    for (int i = 0; i < pending; ++i) step_game(false);
+    /* revisao v4f: para de pular assim que o som chega ao alvo (o passo desenhado nao atrasa) */
+    for (int i = 0; i < pending; ++i) {
+      step_game(false);
+      if (sound && ritmo_nivel() >= RITMO_ALVO_TICKS) break;
+    }
     step_game(true);
     present();
     /* Ajuste trocado no jogo: grava no maximo uma vez a cada 300 quadros. */

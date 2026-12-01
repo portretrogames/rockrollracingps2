@@ -143,6 +143,7 @@ static void ticker(void *arg)
 				}
 				aplica(e);
 			}
+			__asm__ __volatile__("" ::: "memory");   /* revisao v4f: as leituras antes de liberar os lugares */
 			if (ligado) fila_le = fim;
 		}
 	}
@@ -152,6 +153,7 @@ int snes_liga(void)
 {
 	int v;
 	u32 mask = 0;
+	ligado = 0;   /* revisao v4f: o ticker para antes de a fila ser zerada */
 	fila_le = fila_escreve = 0;
 	for (v = VOZ0; v < VOZ0 + 8; v++) {
 		mask |= 1u << v;
@@ -211,12 +213,16 @@ int snes_eventos(u32 fim, const snes_evento_ee *ev, int n)
 	queued = (u32)audsrv_snes_queued();
 	CpuResumeIntr(estado);
 	for (i = 0; i < n; i++) {
-		u32 atraso = fim - ev[i].tempo;            /* amostras antes do fim do passo */
+		/* amostras antes do fim do passo (revisao v4f: evento depois do fim aceito, quando o anel
+		 * recusou o fim do passo, vai para o fim do que entrou, e nao para o comeco da fila) */
+		const int d = (int)(fim - ev[i].tempo);
+		u32 atraso = d > 0 ? (u32)d : 0u;
 		u32 pos = (atraso < queued) ? lida + queued - atraso : lida;
 		evento_t *e;
 		if (fila_escreve - fila_le >= FILA) break;   /* cheia: o resto fica de fora */
 		e = &fila[fila_escreve & (FILA - 1)];
 		e->pos = pos; e->tipo = ev[i].tipo; e->voz = ev[i].voz; e->valor = ev[i].valor; e->extra = ev[i].extra;
+		__asm__ __volatile__("" ::: "memory");   /* revisao v4f: o evento inteiro antes do indice (o ticker tem prioridade maior) */
 		fila_escreve++;
 		postos++;
 	}

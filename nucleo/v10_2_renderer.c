@@ -463,6 +463,49 @@ void js_v10_2_ppu_obj_linha(JSV10_2Ppu *i,unsigned output_y,uint8_t pals[256],ui
 void js_v10_2_ppu_obj_linha_x(JSV10_2Ppu *i,unsigned output_y,uint8_t pals[256],uint8_t pris[256],unsigned *x0,unsigned *x1){
     i->range_over=0u;i->time_over=0u;g_i=i;objline(output_y,pals,pris);*x0=g_obj_x0;*x1=g_obj_x1;
 }
+/* PS2 v4g: OBJ do quadro inteiro para o GS (v10_2_ppu.h). Mesmos testes do objline: objeto na
+ * linha pela mascara (y e x), tiles que contam (o mesmo "continue" do laco de tiles), limites de
+ * 32 objetos e 34 tiles (o 34o ja liga o time_over: ok so ate 33). */
+#ifndef RNRR_PPU_ANTIGA
+static JSV10_2ObjQuadro g_oq;
+static uint32_t g_oq_versao,g_oq_geracao,g_oq_chave;
+static int g_oq_sel=-1,g_oq_first=-1;
+static const JSV10_2Ppu *g_oq_ppu;
+const JSV10_2ObjQuadro *js_v10_2_ppu_obj_quadro(JSV10_2Ppu *i){
+    const TgObject *objs;
+    unsigned first,y,n,scan,sel;
+    uint8_t vis[128];
+    g_i=i;
+    first=i->enable_oam_priority?((unsigned)i->internal_oam_address>>1)&127u:0u;
+    sel=regv(0x2101u);
+    if(g_oq_ppu==i&&g_oq_geracao==i->ps2_geracao&&g_oq_versao==i->ps2_versao_oam&&g_oq_sel==(int)sel&&g_oq_first==(int)first)return &g_oq;
+    objs=objs_decodificados();
+    g_oq_ppu=i;g_oq_geracao=i->ps2_geracao;g_oq_versao=i->ps2_versao_oam;g_oq_sel=(int)sel;g_oq_first=(int)first;
+    g_oq.chave=++g_oq_chave?g_oq_chave:++g_oq_chave;   /* nunca 0 */
+    g_oq.sel=(uint8_t)sel;g_oq.n=0;
+    g_oq.valido=(uint8_t)((sel>>5)<6u);   /* 16x32 e 32x64: espelho vertical diferente (fica no linha a linha) */
+    for(n=0;n<128u;n++){   /* tiles que contam no limite de 34 */
+        const TgObject *o=&objs[n];unsigned xx=o->x&511u,tw=o->width>>3,tx,c=0;
+        for(tx=0;tx<tw;tx++){unsigned ox=(xx+(tx<<3))&511u;if(xx!=256u&&ox>=256u&&ox+7u<512u)continue;c++;}
+        vis[n]=(uint8_t)c;
+    }
+    for(y=0;y<224u;y++){
+        const uint32_t *mk=g_obj_linhas[y];unsigned w,itens=0,tiles=0;
+        for(w=0;w<4u;w++){uint32_t b=mk[w];while(b){const unsigned k=(w<<5)+obj_ctz(b);b&=b-1u;itens++;tiles+=vis[k];}}
+        g_oq.linha_ok[y]=(uint8_t)(g_oq.valido&&itens<=32u&&tiles<=33u);
+    }
+    for(scan=128u;scan>0u;scan--){   /* ordem de desenho: o de menor numero (desde o primeiro) por ultimo */
+        const TgObject *o=&objs[(first+scan-1u)&127u];JSV10_2ObjQ *q;
+        if(!(o->x<=256u||(uint32_t)o->x+o->width-1u>=512u)||o->x==256u)continue;   /* fora da tela */
+        q=&g_oq.o[g_oq.n++];
+        q->x=(int16_t)(o->x<256u?(int)o->x:(int)o->x-512);q->y=(uint8_t)(o->y-1u);q->w=o->width;q->h=o->height;
+        q->chr=o->character;q->ns=o->name_select;q->pal=o->palette;q->pri=o->priority;q->hf=o->hflip;q->vf=o->vflip;
+    }
+    return &g_oq;
+}
+#else
+const JSV10_2ObjQuadro *js_v10_2_ppu_obj_quadro(JSV10_2Ppu *i){(void)i;return 0;}
+#endif
 unsigned js_v10_2_ppu_prio_bg(const JSV10_2Ppu *i,unsigned mode,unsigned l,unsigned hi){return bgpri(mode,l,hi,(i->registers[5]&8u)!=0);}
 unsigned js_v10_2_ppu_prio_obj(const JSV10_2Ppu *i,unsigned mode,unsigned pri){g_i=(JSV10_2Ppu*)i;return objpri(mode,pri);}
 unsigned js_v10_2_ppu_bpp(unsigned mode,unsigned l){return bpp(mode,l);}

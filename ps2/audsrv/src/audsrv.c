@@ -472,6 +472,7 @@ static void play_thread(void *arg)
 	int intr_state;
 	int step;
 	int pronto_para_ler;
+	int com_pcm;   /* revisao v4f: o bloco gerado agora tem PCM (decidido no ramo que gera) */
 	u32 inicio_render;
 	struct upsample_t up;
 	upsampler_t upsampler = NULL;
@@ -504,8 +505,10 @@ static void play_thread(void *arg)
 				if ((++faltas & 255) == 1) DPRINTF("RNRR audsrv: falta de som (%d blocos)\n", faltas);
 			}
 		}
+		com_pcm = 0;
 		if (playing && upsampler != NULL && pronto_para_ler)
 		{
+			com_pcm = 1;
 			up.src = (const unsigned char *)ringbuf + readpos;
 			up.left = rendered_left;
 			up.right = rendered_right;
@@ -532,7 +535,7 @@ static void play_thread(void *arg)
 
 		/* wait until it's safe to transmit another block */
 		WaitSema(transfer_sema);
-		snes_bloco_comecou(inicio_render, pronto_para_ler && playing);   /* RNRR v4a: o bloco gerado antes comecou a tocar (v4e: com ou sem PCM) */
+		snes_bloco_comecou(inicio_render, com_pcm);   /* RNRR v4a: o bloco gerado antes comecou a tocar (v4e: com ou sem PCM) */
 
 		/* suspend all interrupts */
 		CpuSuspendIntr(&intr_state);
