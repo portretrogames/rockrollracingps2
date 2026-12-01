@@ -102,7 +102,18 @@ static const struct { uint8_t tile; uint32_t crc; } k_orig[] = {
     {0x03, 0xE0FE31F8u}, {0x05, 0x75734B22u}, {0x06, 0x4B1300C4u}, {0x0A, 0x5632A17Cu},
     {0x1B, 0x19552DE5u}, {0x1C, 0x6A800473u}, {0x1D, 0xA9626CBFu}, {0x1E, 0x6CCA3985u},
     {0x20, 0xE5A629C1u}, {0x3B, 0x47E84990u}, {0x3C, 0x6F8F4C12u}, {0x3D, 0xA3C75AE3u},
+    {0x04, 0x01959B22u},   /* "$" -> "R$" */
 };
+/* Separador de milhar (R$20.000): a virgula da fonte (tile $0C, usada pela rotina de numeros)
+ * vira uma copia do ponto (tile $0E), e as virgulas dos textos usam o tile das aspas, que recebe
+ * a virgula original (guardada da VRAM antes de ser trocada; nada da ROM fica no codigo). */
+#define TILE_VIRGULA 0x0Cu
+#define TILE_PONTO 0x0Eu
+#define CRC_VIRGULA 0x52E07F82u
+#define CRC_PONTO 0x05957DB7u
+#define CRC_ASPAS 0xCC7AB08Au
+static uint8_t g_virgula[16];
+static int g_tem_virgula;
 
 _Static_assert(sizeof k_orig / sizeof k_orig[0] == PTBR_N_GLIFOS, "k_orig e textos_ptbr.py (ACENTOS) fora de sincronia");
 
@@ -118,9 +129,7 @@ static int monta_idx(void) {
     return g_idx_ok = 1;
 }
 
-static void troca(JSV10_2Ppu *p, unsigned base, unsigned k) {
-    const unsigned tile = k_orig[k].tile;
-    const uint8_t *g = k_ptbr_glifo[g_idx[k]].g;
+static void escreve(JSV10_2Ppu *p, unsigned base, unsigned tile, const uint8_t *g) {
     unsigned i;
     for (i = 0; i < 16u; i++) {
         const unsigned b = base + tile * 16u + i;
@@ -129,6 +138,9 @@ static void troca(JSV10_2Ppu *p, unsigned base, unsigned k) {
         p->vram[b] = g[i];
         p->vram_known[b] = 1u;
     }
+}
+static void troca(JSV10_2Ppu *p, unsigned base, unsigned k) {
+    escreve(p, base, k_orig[k].tile, k_ptbr_glifo[g_idx[k]].g);
 }
 
 /* revisao (custo): a cada quadro, 16 bases. O "A" passa antes por uma conta barata (soma dos 16
@@ -146,6 +158,20 @@ void ptbr_glifos(JSV10_2Ppu *p) {
             const uint8_t *v = p->vram + base + k_orig[k].tile * 16u;
             if (!memcmp(v, k_ptbr_glifo[g_idx[k]].g, 16u)) continue;
             if (crc16b(v) == k_orig[k].crc) troca(p, base, k);
+        }
+        {   /* virgula e ponto (a ordem importa: a virgula e guardada antes de virar ponto) */
+            const uint8_t *vg = p->vram + base + TILE_VIRGULA * 16u;
+            const uint8_t *pt = p->vram + base + TILE_PONTO * 16u;
+            const uint8_t *as = p->vram + base + PTBR_TILE_VIRGULA_TEXTO * 16u;
+            const int virgula_original = memcmp(vg, pt, 16u) && crc16b(vg) == CRC_VIRGULA;
+            if (virgula_original && !g_tem_virgula) { memcpy(g_virgula, vg, 16u); g_tem_virgula = 1; }
+            if (g_tem_virgula && memcmp(as, g_virgula, 16u) && crc16b(as) == CRC_ASPAS)
+                escreve(p, base, PTBR_TILE_VIRGULA_TEXTO, g_virgula);
+            if (virgula_original && crc16b(pt) == CRC_PONTO) {
+                uint8_t ponto[16];
+                memcpy(ponto, pt, 16u);
+                escreve(p, base, TILE_VIRGULA, ponto);
+            }
         }
     }
 }

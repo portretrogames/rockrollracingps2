@@ -48,6 +48,17 @@ GLIFOS = {
 }
 
 
+# Dinheiro (pedido do Guilherme, 01/12/2026): a rotina de numeros ($01:DD2A) escreve o "$" numa
+# coluna so, entao o glifo do "$" vira um "R$" estreito (o "$" so aparece em dinheiro). O separador
+# de milhar dela ($01:DD39) e a virgula: em portugues a virgula da fonte e desenhada como ponto
+# (R$20.000) e a virgula dos TEXTOS passa a usar o lugar das aspas (VIRGULA_TEXTO), que nenhum texto
+# usa; o port copia para la o glifo da virgula original (ptbr.c).
+GLIFO_RS = ['11...1..', '1.1.111.', '11..1...', '1.1.111.', '1.1...1.', '1.1.111.', '.....1..', '........']
+TILE_DOLAR = 0x04
+VIRGULA_TEXTO = '"'
+RESERVADOS = set(ACENTOS.values()) | {'$', VIRGULA_TEXTO}
+
+
 def glifo_2bpp(linhas):
     """Corpo ('1') + sombra automatica -> 16 bytes no formato 2bpp do SNES (plano 0, plano 1)."""
     corpo = [[c == '1' for c in l] for l in linhas]
@@ -258,8 +269,8 @@ def confere(orig, pt):
         for c in t.replace('|', ''):
             if c not in ACENTOS and not (0x20 <= ord(c) < 0x5F):
                 erros.append('%d: caractere fora da fonte: %r' % (k, c))
-            if c in ACENTOS.values():
-                erros.append('%d: o simbolo %r agora e letra acentuada' % (k, c))
+            if c in RESERVADOS:
+                erros.append('%d: o simbolo %r tem outro desenho em portugues' % (k, c))
         lo, lt = o.split('|'), t.split('|')
         larg = max(len(x) for x in lo)
         fixo = [x != x.rstrip(' ') for x in lo]   # linha com preenchimento: apaga o texto anterior
@@ -270,6 +281,9 @@ def confere(orig, pt):
                 erros.append('%d linha %d: campo fixo de %d, traducao tem %d: %r' % (k, i + 1, len(lo[i]), len(x), x))
             elif len(x) > larg:
                 avisos.append('%d linha %d: %d caracteres, o maximo do original e %d: %r' % (k, i + 1, len(x), larg, x))
+    for k, o in orig.items():
+        if o is not None and k not in pt and any(c in RESERVADOS or c == ',' for c in o):
+            erros.append('%d: fica em ingles mas tem simbolo que muda de desenho: %r' % (k, o))
     return erros, avisos
 
 
@@ -279,8 +293,10 @@ def para_jogo(t):
     for c in t:
         if c == '|':
             out.append(0x0D)
+        elif c == ',':
+            out.append(ord(VIRGULA_TEXTO))
         else:
-            assert c not in ACENTOS.values(), 'simbolo %r e letra acentuada no jogo' % c
+            assert c not in RESERVADOS, 'simbolo %r tem outro desenho em portugues' % c
             c = ACENTOS.get(c, c)
             assert 0x20 <= ord(c) < 0x5F, c
             out.append(ord(c))
@@ -299,14 +315,16 @@ def gera_c(caminho):
         else:
             linhas.append('    /* %3d */ 0,' % k)
     linhas.append('};')
-    linhas.append('#define PTBR_N_GLIFOS %du' % len(GLIFOS))
+    linhas.append('#define PTBR_N_GLIFOS %du' % (len(GLIFOS) + 1))
     linhas.append('static const struct { uint8_t tile; uint8_t g[16]; } k_ptbr_glifo[PTBR_N_GLIFOS] = {')
     for letra, desenho in GLIFOS.items():
         tile = ord(ACENTOS[letra]) - 0x20
         g = glifo_2bpp(desenho)
         linhas.append('    {0x%02X, {%s}},   /* %s */' % (tile, ', '.join('0x%02X' % x for x in g),
                                                          letra.encode('ascii', 'xmlcharrefreplace').decode()))
+    linhas.append('    {0x%02X, {%s}},   /* R$ */' % (TILE_DOLAR, ', '.join('0x%02X' % x for x in glifo_2bpp(GLIFO_RS))))
     linhas.append('};')
+    linhas.append('#define PTBR_TILE_VIRGULA_TEXTO 0x%02Xu' % (ord(VIRGULA_TEXTO) - 0x20))
     novo = '\n'.join(linhas) + '\n'
     try:
         if open(caminho, encoding='utf-8').read() == novo:
