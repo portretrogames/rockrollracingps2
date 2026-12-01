@@ -195,7 +195,11 @@ static uint8_t *le_rom(const char *caminho) {
 static void contadores_liga(void) {
     uint32_t pccr = (1u << 31) | ((uint32_t)EVENTO1 << 15) | (0xFu << 11) | ((uint32_t)EVENTO0 << 5) | (0xFu << 1);
     uint32_t zero = 0;
-    __asm__ __volatile__("mtps %0, 0\n\tsync.p\n\tmtpc %1, 0\n\tmtpc %1, 1\n\tsync.p" : : "r"(pccr), "r"(zero));
+    /* v4k: para a contagem, zera e so depois liga, sem interrupcao no meio. Antes ligava primeiro e
+     * zerava depois: um contador com o valor velho perto de 0x7FFFFFFF passava do bit 31 nesse
+     * intervalo (excecao de estouro do contador) e o bench travava as vezes no quadro em que liga. */
+    __asm__ __volatile__("di\n\tsync.p\n\tmtps %1, 0\n\tsync.p\n\tmtpc %1, 0\n\tmtpc %1, 1\n\tsync.p\n\t"
+                         "mtps %0, 0\n\tsync.p\n\tei" : : "r"(pccr), "r"(zero) : "memory");
 }
 static void contadores_le(uint32_t *c0, uint32_t *c1) {
     uint32_t a, b;
@@ -507,7 +511,7 @@ int main(int argc, char **argv) {
                                                   "corpo da instrucao", "relogio", "passo inteiro",
                                                   "busca dos bytes", "lacos em C", "som no corpo",
                                                   "som nos eventos", "som nos lacos em C",
-                                                  "DSP: amostras (com o eco)", "DSP: eco e mistura"};
+                                                  "DSP: amostras (com o eco)", "DSP: eco e mistura", "laco do 65816"};
         _Static_assert(sizeof nome / sizeof nome[0] == PERFIL_PARTES, "um nome para cada parte do perfil");
         for (int k = 0; k < PERFIL_PARTES; k++)
             printf("perfil %-20s %8.2f %s por quadro, %8.0f chamadas por quadro\n", nome[k],

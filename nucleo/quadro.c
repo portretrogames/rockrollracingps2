@@ -506,6 +506,7 @@ static int q_espera(JSV10_2Machine *m) {
 }
 
 #include "quadro_rotinas.inc"   /* v3l: rotinas quentes do 65816 em C */
+#include "quadro_cpu.inc"       /* v4k: o 65816 em laco com os registradores locais */
 #ifdef RNRR_TESTE_SEM_SPC
 #include "teste_sem_spc.inc"    /* v4c (teste): rotinas de som do 65816 voltam na hora, sem SPC700 */
 #endif
@@ -573,6 +574,19 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
             if (q_rotina_c(m, cpu, evento)) continue;
 #endif
 #endif
+#ifdef Q_CPU_LACO
+#ifndef RNRR_CONFERE_CPU
+            if (!(Q.nmi_pendente | Q.irq_linha)) {
+                unsigned feitas;
+                PERFIL_INICIO(tlc);
+                feitas = q_cpu_laco(m, evento, ~0u);
+                PERFIL_FIM(PERFIL_LACO_CPU, tlc);
+                if (feitas) continue;
+            }
+#else
+            q_confere_cpu_antes(m, evento);
+#endif
+#endif
             {
                 const QEnt *e;
                 const uint32_t chave = q_chave(cpu);
@@ -612,6 +626,9 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
             }
             Q.vclock += ciclos[m->memsel ? 1 : 0];   /* MEMSEL depois do corpo (um STA $420D vale ja) */
             Q.info.instrucoes++;
+#if defined(Q_CPU_LACO) && defined(RNRR_CONFERE_CPU)
+            q_confere_cpu_depois(m);
+#endif
             if (Q.reagenda) { Q.reagenda = 0; break; }   /* IRQ reprogramada: novo prazo */
         }
         { int pr; PERFIL_INICIO(tev);

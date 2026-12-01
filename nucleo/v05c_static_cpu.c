@@ -85,9 +85,17 @@ lento:
     return 1;
 }
 
+#ifdef RNRR_CONFERE_CPU
+JSEscritaConf js_conf_esc[16];   /* v4k: escritas dos corpos (conferencia do laco do 65816, quadro_cpu.inc) */
+unsigned js_conf_nesc;
+#endif
 int js_bus_write8(const JSBus *bus, uint32_t address, uint8_t value, JSStop *stop, uint32_t source_key) {
     int ok = 0;
     address &= 0xFFFFFFu;
+#ifdef RNRR_CONFERE_CPU
+    if (js_conf_nesc < 16u) { js_conf_esc[js_conf_nesc].a = address; js_conf_esc[js_conf_nesc].v = value; }
+    js_conf_nesc++;
+#endif
     if (js_mem_rapida.wram) {
         /* v3k: igual ao q_escreve (quadro.c) para WRAM e ROM (a ROM descarta) */
         uint32_t banco = address >> 16, off = address & 0xFFFFu;

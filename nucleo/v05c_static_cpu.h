@@ -135,6 +135,11 @@ extern int js_v05c_sem_guarda;   /* PS2 v3i: 1 = sem a conferencia do sucessor (
  * chamam o barramento para o resto (I/O). O quadro.c liga ao entrar e desliga em toda saida. */
 typedef struct JSMemRapida { uint8_t *wram; const uint8_t *rom; uint8_t *open_bus; } JSMemRapida;
 extern JSMemRapida js_mem_rapida;
+#ifdef RNRR_CONFERE_CPU
+typedef struct JSEscritaConf { uint32_t a; uint8_t v; } JSEscritaConf;
+extern JSEscritaConf js_conf_esc[16];
+extern unsigned js_conf_nesc;
+#endif
 JSExecResult js_v05c_guard_successor(const JSCPU *cpu, JSStop *stop, uint32_t source_key,
                                      const uint32_t *allowed, size_t allowed_count,
                                      JSStopReason rejected_reason);

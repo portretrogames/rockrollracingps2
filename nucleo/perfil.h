@@ -14,7 +14,9 @@ enum { PERFIL_DESENHO = 0, PERFIL_SOM, PERFIL_SOM_DSP, PERFIL_PLANO, PERFIL_CORP
        /* modo quadro (v3o): tempo dos lacos em C e quanto do som rodou dentro de cada parte */
        PERFIL_ROTINAS_C, PERFIL_SOM_CORPO, PERFIL_SOM_EVENTOS, PERFIL_SOM_ROTINAS,
        /* DSP por amostra (v3q): a amostra inteira (vozes, eco e o resto) e, dentro dela, o eco com a mistura */
-       PERFIL_DSP_AMOSTRA, PERFIL_DSP_ECO, PERFIL_PARTES };
+       PERFIL_DSP_AMOSTRA, PERFIL_DSP_ECO,
+       PERFIL_LACO_CPU,   /* v4k: o laco do 65816 (quadro_cpu.inc) */
+       PERFIL_PARTES };
 extern uint64_t g_perfil[PERFIL_PARTES];   /* ciclos (EE) ou ns (PC) */
 extern uint64_t g_perfil_vezes[PERFIL_PARTES];
 #ifdef RNRR_PERFIL_MODELO
