@@ -255,6 +255,10 @@ int main(int argc, char **argv) {
     unsigned quadros = (unsigned)quadros_l;
     /* "" ou "-" = sem pasta / sem roteiro (o ps2client nao passa argumento vazio) */
     const char *pasta = argc > 3 && argv[3][0] && strcmp(argv[3], "-") ? argv[3] : NULL;
+    unsigned cada_ppm = 300u;   /* v4j: no PC, RNRR_PPM_CADA=n grava o PPM a cada n quadros */
+#ifndef _EE
+    { const char *e = getenv("RNRR_PPM_CADA"); if (e && atoi(e) > 0) cada_ppm = (unsigned)atoi(e); }
+#endif
     static Passo roteiro[256];
     int nrot = 0;
     if (argc > 4 && argv[4][0] && strcmp(argv[4], "-") && (nrot = le_roteiro(argv[4], roteiro, 256u)) < 0) {
@@ -386,7 +390,7 @@ int main(int argc, char **argv) {
             }
 #endif
             crc_img = crc32_add(crc_img, m.published_framebuffer, sizeof(m.published_framebuffer));
-            if (pasta && (q % 300u == 0u || q + 1u == quadros) && !grava_ppm(&m, pasta, q)) erro = 1;
+            if (pasta && (q % cada_ppm == 0u || q + 1u == quadros) && !grava_ppm(&m, pasta, q)) erro = 1;
             js_v10_2_frame_acknowledge(&m);
 #if defined(RNRR_SOM_SPU2) && !defined(_EE)
             spu2_passo_pc();
