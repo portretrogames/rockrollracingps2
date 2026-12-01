@@ -55,6 +55,17 @@ static unsigned char pad_buf[2][256] __attribute__((aligned(64)));
 /* O quadro do jogo: sempre 256 colunas por 224 linhas (a textura tem TBW 4). */
 static uint32_t pixels[RNRR_LARGURA * RNRR_ALTURA] __attribute__((aligned(64)));
 static int16_t stereo[RNRR_MAX_AMOSTRAS * 2] __attribute__((aligned(64)));
+#ifndef RNRR_SOM_SPU2
+#include "reamostra.h"
+/* v4l: o som exato sai a 48 kHz convertido no EE com filtro (reamostra.c); antes o audsrv
+   convertia 32 -> 48 kHz repetindo amostras (chiado agudo, 22,5 dB de sinal/ruido). O modo SPU2
+   continua a 32 kHz (os eventos das vozes andam pela posicao do fluxo PCM). */
+#define SOM_HZ 48000
+static Reamostra g_ream;
+static int16_t stereo48[(RNRR_MAX_AMOSTRAS * 3 / 2 + 2) * 2] __attribute__((aligned(64)));
+#else
+#define SOM_HZ 32000
+#endif
 static GSGLOBAL *gs;
 static GSTEXTURE texture;
 /* v3h: a imagem do jogo sai pelo GS direto na textura (gs_ps2.c); gs_quer = o jogador nao
@@ -166,7 +177,10 @@ static bool load_driver(void *image, unsigned int size, const char *name) {
 static bool start_audio(void) {
   if (SifLoadModule("rom0:LIBSD", 0, NULL) < 0 && !LOAD(freesd)) return false;
   if (!LOAD(audsrv) || audsrv_init() != 0) return false;
-  struct audsrv_fmt_t fmt = {.freq = 32000, .bits = 16, .channels = 2};
+  struct audsrv_fmt_t fmt = {.freq = SOM_HZ, .bits = 16, .channels = 2};
+#ifndef RNRR_SOM_SPU2
+  ream_inicia(&g_ream);
+#endif
   if (audsrv_set_format(&fmt) != 0 || audsrv_set_volume(MAX_VOLUME) != 0) return false;
   audio_capacity = audsrv_available();  /* buffer vazio = sua capacidade */
   /* Dois quadros normais, como no Mario. O buffer do audsrv a 32 kHz estereo
@@ -346,14 +360,23 @@ static void video_abre(int modo, bool compat) {
    fila no mesmo nivel do jogo (cerca de 3 quadros). */
 static void som_menu(void) {
   if (!sound) return;
-  int target = 3 * 535 * 4;
+  int target = 3 * 535 * 4 * SOM_HZ / 32000;   /* v4l: ~3 quadros na taxa de saida */
   if (target > audio_capacity / 2) target = audio_capacity / 2;
-  int frames = (target - (audio_capacity - audsrv_available())) / 4;
+  int frames = (target - (audio_capacity - audsrv_available())) / 4;   /* amostras de saida */
   while (frames > 0) {
+#ifndef RNRR_SOM_SPU2
+    int n = frames * 2 / 3 + 1;   /* entrada de 32 kHz que da ~frames de saida */
+    if (n > RNRR_MAX_AMOSTRAS) n = RNRR_MAX_AMOSTRAS;
+    rnrr_som_menu(stereo, n);
+    const int m = (int)ream_converte(&g_ream, stereo, (unsigned)n, stereo48);
+    audsrv_play_audio((const char *)stereo48, m * 4);
+    frames -= m;
+#else
     int n = frames < RNRR_MAX_AMOSTRAS ? frames : RNRR_MAX_AMOSTRAS;
     rnrr_som_menu(stereo, n);
     audsrv_play_audio((const char *)stereo, n * 4);
     frames -= n;
+#endif
   }
 }
 
@@ -764,7 +787,11 @@ static void step_game(bool draw) {
 #ifdef RNRR_PERF_LOG
     const uint32_t s0 = cpu_ticks();
 #endif
+#ifndef RNRR_SOM_SPU2
+    aceitas = envia_som(stereo48, (int)ream_converte(&g_ream, stereo, (unsigned)amostras, stereo48));   /* v4l: 48 kHz */
+#else
     aceitas = envia_som(stereo, amostras);
+#endif
 #ifdef RNRR_PERF_LOG
     perf.som_ticks += cpu_ticks() - s0;
 #endif
@@ -777,7 +804,7 @@ static void step_game(bool draw) {
 }
 
 /* v3y: ritmo do jogo pelo som. O "nivel" e quanto som ja foi entregue e ainda nao tocou, em
-   ticks do EE: cada amostra entregue soma 1/32000 s e o relogio do EE desconta o que passou.
+   ticks do EE: cada amostra entregue soma 1/32000 s (v4l: 1/48000 s no som exato) e o relogio do EE desconta o que passou.
    Com mais que o alvo o jogo esta adiantado e espera (fica na velocidade do SNES, pelo
    relogio do audio); com menos, esta atrasado e pula desenhos para alcancar. A estimativa e
    do EE: consultar o IOP a cada espera tirava o tempo do proprio audsrv e o som parava, e o
@@ -789,7 +816,13 @@ static void step_game(bool draw) {
 /* o audsrv deste port consome 1.364 bytes por bloco de 512 pontos a 48 kHz: 31.968,75 amostras
    estereo por segundo (ps2/audsrv/src/upsamplers.c), nao 32.000; com 32.000 a estimativa ficava
    125 bytes por segundo abaixo e o anel enchia em um ou dois minutos */
+#ifdef RNRR_SOM_SPU2
 #define RITMO_TICKS_AMOSTRA 9225u                   /* 294,912 MHz / 31.968,75 */
+#else
+/* v4l: o som exato vai a 48 kHz, que o audsrv toca sem converter (512 pontos por bloco = 48.000
+   amostras por segundo exatas): as amostras entregues e o ritmo contam na taxa de saida */
+#define RITMO_TICKS_AMOSTRA 6144u                   /* 294,912 MHz / 48.000 */
+#endif
 #define RITMO_PASSO_TICKS 4907130u                  /* 294,912 MHz / 60,0988 */
 /* v4e: 2 passos (~33 ms); com o anel do audsrv comecando vazio e o leitor parando quando falta
    som, o nivel estimado e o nivel real (antes havia ~53 ms escondidos e o anel ficava cheio) */
