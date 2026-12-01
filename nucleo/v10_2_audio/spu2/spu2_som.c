@@ -88,8 +88,10 @@ static void poe_evento(uint32_t tempo, uint8_t tipo, unsigned voz, uint16_t valo
 #ifdef RNRR_EVENTOS_ARQ
     {   /* diagnostico (PC): RNRR_EV=arquivo grava os eventos em texto */
         static FILE *f; static int aberto;
-        if (!aberto) { const char *n = getenv("RNRR_EV"); aberto = 1; if (n && *n) f = fopen(n, "w"); }
-        if (f) fprintf(f, "%u %u %u %u %u\n", (unsigned)tempo, (unsigned)tipo, (unsigned)voz, (unsigned)valor, (unsigned)extra);
+        if (!aberto) { const char *n = getenv("RNRR_EV"); aberto = 1; if (n && *n && !(f = fopen(n, "w"))) fprintf(stderr, "RNRR_EV: nao abriu %s\n", n); }
+        if (f && fprintf(f, "%u %u %u %u %u\n", (unsigned)tempo, (unsigned)tipo, (unsigned)voz, (unsigned)valor, (unsigned)extra) < 0) {
+            fprintf(stderr, "RNRR_EV: falha ao gravar; captura desligada\n"); fclose(f); f = 0;
+        }
     }
 #endif
 #endif

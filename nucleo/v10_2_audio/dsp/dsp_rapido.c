@@ -542,7 +542,8 @@ static void dspr_lote(DspRapido *d, unsigned m) {
                         const unsigned ate16 = (16u - ((d->amostra + s) & 15u)) & 15u;   /* 0 = esta amostra tem evento */
                         const int com_eventos = (d->spu2_vozes & bit) != 0;
                         unsigned pula = 0u;
-                        if (v->modo == 0u) {
+                        if (m - s <= 1u) { /* revisao: a ultima amostra: nada a saltar */ }
+                        else if (v->modo == 0u) {
                             /* release: -8 por amostra, sem contador; ate o envelope chegar a 0 nada mais acontece
                              * fora das amostras de evento */
                             if (v->envelope > 0) {
@@ -597,8 +598,13 @@ static void dspr_lote(DspRapido *d, unsigned m) {
         { MED_INI(tmi);
 #ifdef RNRR_CONTA_DSP
         {   /* v4h: por que a voz foi pelo caminho inteiro (por lote): 10 env 0 fora do release, 11 com som no EE, 12 key-on/off no lote */
-            const uint8_t bit = (uint8_t)(1u << i); DsprVoz *v = &d->voz[i];
+            DsprVoz *v = &d->voz[i];
+#ifdef RNRR_SOM_SPU2
+            const uint8_t bit = (uint8_t)(1u << i);
             if (v->key_on_atraso || (d->spu2_vozes & bit)) g_cd[12] += m;
+#else
+            if (v->key_on_atraso) g_cd[12] += m;
+#endif
             else if (v->envelope == 0) g_cd[10] += m; else g_cd[11] += m;
         }
 #endif
@@ -645,8 +651,7 @@ static void dspr_lote(DspRapido *d, unsigned m) {
             if (d->eco_offset >= d->eco_tamanho) d->eco_offset = 0u;
             d->esa_latch = rg[0x6d];
         }
-        d->mix[0] = d->mix[1] = 0;
-        d->eco_saida[0] = d->eco_saida[1] = 0;
+        /* (mix e eco_saida: o fim do lote poe os da amostra seguinte) */
     } else
 #endif
     for (s = 0; s < m; s++) {
