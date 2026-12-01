@@ -11,6 +11,7 @@
  * O som (SPC700 + DSP) sincroniza pelo relogio virtual a cada acesso as portas $2140-$2143,
  * entao as esperas de eco do jogo fazem o SPC700 andar como no console. */
 #include "quadro.h"
+#include "ptbr.h"   /* PS2 v4m */
 
 #include <stdlib.h>
 #include <string.h>
@@ -526,6 +527,7 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
     JSStop v05;
     if (!m || Q.m != m) return 0;
     js_v10_2_stop_clear(s);
+    if (g_ptbr) ptbr_glifos(&m->ppu);   /* PS2 v4m: letras acentuadas na fonte que o jogo carregou */
     Q.desenhar = (uint8_t)(desenhar != 0);
     m->ppu.ps2_sem_desenho = (uint8_t)!Q.desenhar;
     memset(&Q.info, 0, sizeof(Q.info));

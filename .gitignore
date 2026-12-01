@@ -20,3 +20,6 @@ gmon.out
 revisoes/
 .equipe/
 __pycache__/
+
+# Traducao: material de revisao (como no Mario); a fonte dos textos e ptbr/textos_ptbr.py
+Tradução ptbr/

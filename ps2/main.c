@@ -1,6 +1,7 @@
 /* main.c do port Rock n' Roll Racing (RNRR) para PS2. Adaptado do main.c do port
    do Super Mario World v0.13.3: o jogo agora vem de jogo.h (o nucleo e o SNES
    inteiro), sem save de jogo e sem tela larga. */
+#include "ptbr.h"   /* v4m */
 #include "abertura/intro.h"
 #include "ajustes/formato.h"
 #include "arquivos/files.h"
@@ -1086,6 +1087,9 @@ int main(int argc, char **argv) {
   if ((!conhecido || !mesmas_opcoes(&opcoes, &inicio)) && !rnrr_save_options(&opcoes))
     opcoes_trocadas = true;
   video.suave = opcoes.suave;
+  /* v4m: Idioma = portugues traduz o jogo tambem (ptbr.c: textos na copia da ROM em memoria e
+     letras acentuadas na VRAM); em ingles a ROM fica como veio. */
+  if (!ptbr_rom(rom, RNRR_ROM_BYTES, opcoes.idioma == 0)) printf("RNRR: traducao nao aplicada (ROM diferente)\n");
 
   rnrr_intro(gs, video.p480, sound, RNRR_VERSAO, video.suave);
   video.wide = opcoes.tela == 1;

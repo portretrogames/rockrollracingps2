@@ -48,8 +48,15 @@ if [ "${BASE:-0}" != 1 ]; then
       "$R/generated/current/v10_2/timing/js_v10_2_timing.c" "$ENC" >/dev/null \
       || { echo "ERRO ao gerar $ENC"; exit 1; }
   fi
+  # v4m: textos e letras da traducao PT-BR (ptbr/textos_ptbr.py -> build/gerado/ptbr_dados.h)
+  PTD="$AQUI/build/gerado/ptbr_dados.h"
+  if [ ! -f "$PTD" ] || [ "$AQUI/ptbr/textos_ptbr.py" -nt "$PTD" ]; then
+    mkdir -p "$AQUI/build/gerado"
+    python3 "$AQUI/ptbr/textos_ptbr.py" --c "$PTD" || { echo "ERRO ao gerar $PTD"; exit 1; }
+    touch "$PTD"
+  fi
   INC+=(-I"$AQUI/build/gerado" -I"$AQUI/gs")
-  FONTES_NUCLEO+=("$RT/perfil.c" "$IDX" "$RT/quadro.c" "$RT/quadro_dma.c" "$AQUI/gs/desenho_gs.c"
+  FONTES_NUCLEO+=("$RT/perfil.c" "$IDX" "$RT/quadro.c" "$RT/ptbr.c" "$RT/quadro_dma.c" "$AQUI/gs/desenho_gs.c"
                  "$RT/v10_2_audio/dsp/dsp_rapido.c"
                  "$RT/v10_2_audio/spu2/spu2_som.c" "$RT/v10_2_audio/spu2/brr_adpcm.c")
   # v3p: modelos de corpo e auxiliares numa unidade so (nucleo/corpos_unidade.c), para o

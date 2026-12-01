@@ -18,6 +18,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <time.h>
+#include "ptbr.h"
 #include "v10_2_machine.h"
 #ifdef RNRR_SOM_SPU2
 #include "../nucleo/v10_2_audio/spu2/spu2_som.h"
@@ -289,6 +290,13 @@ int main(int argc, char **argv) {
     crc_inicia();
     uint8_t *rom = le_rom(argv[1]);
     if (!rom) return 1;
+#ifdef RNRR_QUADRO
+    { const char *e = getenv("RNRR_PTBR");   /* v4m: traducao PT-BR na copia da ROM */
+      if (e && atoi(e) > 0) {
+          if (!ptbr_rom(rom, JSV10_2_ROM_SIZE, 1)) { fprintf(stderr, "ptbr: a ROM nao tem o formato esperado\n"); free(rom); return 1; }
+          printf("traducao PT-BR ligada\n");
+      } }
+#endif
 
     static JSV10_2Machine m;  /* 511 KB: fica fora da pilha */
 #ifdef RNRR_PERFIL_PC
@@ -407,6 +415,27 @@ int main(int argc, char **argv) {
 #endif
             crc_img = crc32_add(crc_img, m.published_framebuffer, sizeof(m.published_framebuffer));
             if (pasta && (q % cada_ppm == 0u || q + 1u == quadros) && !grava_ppm(&m, pasta, q)) erro = 1;
+#ifndef _EE
+            /* traducao (v4m): RNRR_DESPEJA="q1,q2,...:prefixo" grava a VRAM, a CGRAM, a OAM e os
+               registros $2100-$213F da PPU nesses quadros (prefixo_<q>.ppu), para estudar a fonte */
+            { const char *e = getenv("RNRR_DESPEJA"), *dp = e ? strchr(e, ':') : NULL;
+              if (dp) {
+                  for (const char *c = e; c < dp; ) {
+                      char *f2; unsigned long v = strtoul(c, &f2, 10);
+                      if (f2 == c) break;
+                      if (v == q) {
+                          char nome[512]; snprintf(nome, sizeof nome, "%s_%u.ppu", dp + 1, q);
+                          FILE *fp = fopen(nome, "wb");
+                          if (!fp || fwrite(m.ppu.vram, 1, sizeof m.ppu.vram, fp) != sizeof m.ppu.vram ||
+                              fwrite(m.ppu.cgram, 1, sizeof m.ppu.cgram, fp) != sizeof m.ppu.cgram ||
+                              fwrite(m.ppu.oam, 1, sizeof m.ppu.oam, fp) != sizeof m.ppu.oam ||
+                              fwrite(m.ppu.registers, 1, sizeof m.ppu.registers, fp) != sizeof m.ppu.registers ||
+                              fclose(fp)) { perror(nome); erro = 1; }
+                      }
+                      c = *f2 == ',' ? f2 + 1 : f2;
+                  }
+              } }
+#endif
             js_v10_2_frame_acknowledge(&m);
 #if defined(RNRR_SOM_SPU2) && !defined(_EE)
             spu2_passo_pc();

@@ -1,0 +1,124 @@
+/* ptbr.c - PS2 v4m: traducao PT-BR propria do port, como a do Mario (textos no codigo, sem patch
+ * no arquivo da ROM).
+ *
+ * Textos: os 229 textos pequenos do jogo passam por uma tabela so, $01:DFB6 (mensagem -> ponteiro
+ * de 16 bits no banco 01), lida pela rotina $01:DE80, que poe cada byte numa fila ($7E:DB00): byte
+ * < $0E e comando ($0D = nova linha, $00 = fim) e o resto vira o tile (byte - $20) da fonte
+ * pequena. Com o portugues ligado, o bloco $01:E180-F453 da copia da ROM e remontado com as frases
+ * traduzidas (k_ptbr_txt, gerado de ptbr/textos_ptbr.py) e as originais que ficam (nomes,
+ * senhas), sem repetir frases iguais, e a tabela passa a apontar para elas.
+ *
+ * Acentos: a fonte so tem ASCII $20-$5F (maiusculas). As letras acentuadas usam o lugar de
+ * simbolos que nenhum texto do jogo usa (# % & * ; < = > @ [ \ ]): a fonte e comprimida na ROM,
+ * entao a troca e na VRAM, depois que o jogo a carrega. A fonte muda de lugar conforme a tela
+ * ($0000, $6000, $A000); ela e reconhecida pelo CRC32 do glifo "A" original, e cada simbolo e
+ * trocado quando o seu glifo original aparece (um ja trocado nao bate mais). O desenho no GS e avisado antes
+ * de cada byte mudado, como numa escrita normal na VRAM. */
+#include "ptbr.h"
+#include <string.h>
+#include "ptbr_dados.h"
+
+int g_ptbr;
+
+#define T_TAB 0xDFB6u   /* tabela: 229 ponteiros de 16 bits (banco 01 = arquivo $8000-$FFFF) */
+#define T_INI 0xE180u   /* bloco dos textos (logo depois da tabela) */
+#define T_FIM 0xF454u   /* fim do bloco (exclusivo): depois vem codigo */
+
+static uint8_t g_orig[T_FIM - T_TAB];   /* tabela + textos originais (para voltar ao ingles) */
+static int g_salvo;
+
+static unsigned le16(const uint8_t *p) { return (unsigned)p[0] | (unsigned)p[1] << 8; }
+
+/* A ROM tem a tabela e o bloco como o esperado? (ponteiros 0 ou dentro do bloco, e cada texto
+ * termina dentro dele) */
+static int confere_original(const uint8_t *rom) {
+    unsigned k;
+    if (rom[T_FIM - 1u] != 0u) return 0;
+    for (k = 0; k < PTBR_N; k++) {
+        const unsigned v = le16(rom + T_TAB + 2u * k);
+        if (v == 0u) continue;
+        if (v < T_INI || v >= T_FIM) return 0;
+    }
+    return 1;
+}
+
+int ptbr_rom(uint8_t *rom, size_t tam, int ligar) {
+    static uint8_t bloco[T_FIM - T_INI];
+    unsigned ini[PTBR_N], len[PTBR_N], k, j, n = 0;
+    if (!rom || tam != 0x100000u) return 0;
+    if (!g_salvo) {
+        if (!confere_original(rom)) return 0;
+        memcpy(g_orig, rom + T_TAB, sizeof g_orig);
+        g_salvo = 1;
+    }
+    if (!ligar) {
+        memcpy(rom + T_TAB, g_orig, sizeof g_orig);
+        g_ptbr = 0;
+        return 1;
+    }
+    for (k = 0; k < PTBR_N; k++) {
+        const unsigned v = le16(g_orig + 2u * k);
+        const uint8_t *s;
+        unsigned l;
+        if (v == 0u) { ini[k] = 0u; len[k] = 0u; continue; }
+        if (k_ptbr_txt[k]) { s = (const uint8_t *)k_ptbr_txt[k]; l = (unsigned)strlen(k_ptbr_txt[k]); }
+        else { s = g_orig + (v - T_TAB); l = (unsigned)strlen((const char *)s); }
+        for (j = 0; j < k; j++)   /* frase igual ja gravada: mesmo ponteiro */
+            if (len[j] == l && ini[j] && !memcmp(bloco + (ini[j] - T_INI), s, l)) break;
+        if (j < k) { ini[k] = ini[j]; len[k] = l; continue; }
+        if (n + l + 1u > sizeof bloco) return 0;   /* nao coube: fica em ingles */
+        memcpy(bloco + n, s, l);
+        bloco[n + l] = 0u;
+        ini[k] = T_INI + n; len[k] = l;
+        n += l + 1u;
+    }
+    memset(bloco + n, 0, sizeof bloco - n);
+    memcpy(rom + T_INI, bloco, sizeof bloco);
+    for (k = 0; k < PTBR_N; k++) {
+        rom[T_TAB + 2u * k] = (uint8_t)ini[k];
+        rom[T_TAB + 2u * k + 1u] = (uint8_t)(ini[k] >> 8);
+    }
+    g_ptbr = 1;
+    return 1;
+}
+
+static uint32_t crc16b(const uint8_t *p) {   /* CRC32 (o do zlib) de 16 bytes */
+    uint32_t c = 0xFFFFFFFFu;
+    unsigned i, b;
+    for (i = 0; i < 16u; i++) {
+        c ^= p[i];
+        for (b = 0; b < 8u; b++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+    }
+    return ~c;
+}
+#define CRC_GLIFO_A 0xD1032CC3u   /* "A" (tile $21) da fonte pequena original: aqui esta a fonte */
+/* CRC32 dos glifos originais dos simbolos que viram letras acentuadas (iguais nos menus e na
+ * corrida). O descompressor escreve a fonte ao longo de varios quadros: um simbolo pode chegar
+ * depois da troca dos outros, entao cada um e conferido e trocado por si. */
+static const struct { uint8_t tile; uint32_t crc; } k_orig[] = {
+    {0x03, 0xE0FE31F8u}, {0x05, 0x75734B22u}, {0x06, 0x4B1300C4u}, {0x0A, 0x5632A17Cu},
+    {0x1B, 0x19552DE5u}, {0x1C, 0x6A800473u}, {0x1D, 0xA9626CBFu}, {0x1E, 0x6CCA3985u},
+    {0x20, 0xE5A629C1u}, {0x3B, 0x47E84990u}, {0x3C, 0x6F8F4C12u}, {0x3D, 0xA3C75AE3u},
+};
+
+static void troca(JSV10_2Ppu *p, unsigned base, unsigned tile) {
+    unsigned k, i;
+    for (k = 0; k < PTBR_N_GLIFOS && k_ptbr_glifo[k].tile != tile; k++) {}
+    if (k == PTBR_N_GLIFOS) return;
+    for (i = 0; i < 16u; i++) {
+        const unsigned b = base + tile * 16u + i;
+        if (p->vram[b] == k_ptbr_glifo[k].g[i]) continue;
+        if (p->ps2_gs) p->ps2_gs->antes_vram(p->ps2_gs_ctx, p, (uint16_t)b);
+        p->vram[b] = k_ptbr_glifo[k].g[i];
+        p->vram_known[b] = 1u;
+    }
+}
+
+void ptbr_glifos(JSV10_2Ppu *p) {
+    unsigned base, k;
+    for (base = 0; base < 0x10000u; base += 0x1000u) {
+        if (crc16b(p->vram + base + 0x21u * 16u) != CRC_GLIFO_A) continue;
+        for (k = 0; k < sizeof k_orig / sizeof k_orig[0]; k++)
+            if (crc16b(p->vram + base + k_orig[k].tile * 16u) == k_orig[k].crc) troca(p, base, k_orig[k].tile);
+    }
+}
