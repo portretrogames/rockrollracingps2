@@ -162,7 +162,7 @@ static unsigned ate_disparo(uint16_t contador, unsigned taxa) {
 
 static void processa_envelope(uint16_t contador, DsprVoz *v, const uint8_t *r, uint8_t adsr1) {
     EnvConta o;
-    if (v->modo == 0u) { /* release */
+    if (v->modo == 0u) { /* release (v4l: o voz_ee_lote tem uma copia disto em linha: mudou um, mude o outro) */
         int32_t env = v->envelope - 8;
         v->envelope = env < 0 ? 0 : env;
         return;
@@ -531,6 +531,7 @@ static inline __attribute__((always_inline)) void voz_ee_lote(DspRapido *d, unsi
     uint32_t pos = v->pos_interp;
     int32_t env = v->envelope;
     uint16_t brr_end = v->brr_endereco, brr_off = v->brr_offset;
+    uint8_t modo = v->modo;
     uint8_t looped = 0u;
     int32_t sv = 0, envx = env;
     int valido = 0, estavel = 0;
@@ -547,31 +548,35 @@ static inline __attribute__((always_inline)) void voz_ee_lote(DspRapido *d, unsi
             sv = ((out * env) >> 11) & ~1;
         } else sv = 0;
         cur[s] = sv;
-        if ((header & 3u) == 1u) { v->modo = 0u; env = 0; valido = 0; }
-        if (c->cada_duas && (c->key_off & bit)) { v->modo = 0u; valido = 0; }   /* KOFF (KON nao ha no lote) */
-        if (v->modo != 0u) {
+        if ((header & 3u) == 1u) { modo = 0u; env = 0; valido = 0; }
+        if (c->cada_duas && (c->key_off & bit)) { modo = 0u; valido = 0; }   /* KOFF (KON nao ha no lote) */
+        if (modo != 0u) {
             if (!valido) {
                 EnvConta o;
-                v->envelope = env;
+                v->envelope = env; v->modo = modo;
                 envelope_conta(v, r, adsr1, &o);
-                estavel = o.modo == v->modo && o.anterior == v->envelope_anterior;
+                estavel = o.modo == modo && o.anterior == v->envelope_anterior;
                 if (estavel) ate_c = o.env == env ? 0xffffu : ate_disparo(c->contador, o.taxa);
                 valido = 1;
             }
             if (estavel && ate_c != 0u) { if (ate_c != 0xffffu) ate_c--; }
-            else { v->envelope = env; processa_envelope(c->contador, v, r, adsr1); env = v->envelope; valido = 0; }
-        } else {   /* release: o mesmo do processa_envelope com modo 0 */
+            else {
+                v->envelope = env; v->modo = modo;
+                processa_envelope(c->contador, v, r, adsr1);
+                env = v->envelope; modo = v->modo; valido = 0;
+            }
+        } else {   /* release: o mesmo do processa_envelope com modo 0 (mudou um, mude o outro) */
             const int32_t e = env - 8;
             env = e < 0 ? 0 : e;
         }
 #ifdef RNRR_CONTA_DSP
-        { if (env || v->modo) g_cd[6]++; }
+        { if (env || modo) g_cd[6]++; }
 #endif
         if (pos >= 0x4000u && ativa) {
             const uint8_t next = aram[(uint16_t)(brr_end + brr_off + 1u)];
             const uint8_t data = aram[(uint16_t)(brr_end + brr_off)];
 #ifdef RNRR_CONTA_DSP
-            { g_cd[4]++; if (!env && !v->modo) g_cd[5]++; }
+            { g_cd[4]++; if (!env && !modo) g_cd[5]++; }
 #endif
             decodifica_brr(v, header, data, next);
             if (brr_off >= 7u) {
@@ -597,6 +602,7 @@ static inline __attribute__((always_inline)) void voz_ee_lote(DspRapido *d, unsi
     }
     v->pos_interp = pos;
     v->envelope = env;
+    v->modo = modo;
     v->brr_endereco = brr_end;
     v->brr_offset = brr_off;
     r[8] = (uint8_t)(envx >> 4u);
@@ -689,7 +695,9 @@ static void dspr_lote(DspRapido *d, unsigned m) {
 #ifdef RNRR_SOM_SPU2
         /* (v4l: no som exato a voz muda NAO pode vir por aqui: ela continua decodificando o BRR, e o
          * filtro do BRR do primeiro bloco depois do proximo key-on usa as 2 amostras anteriores do
-         * buffer; pular muda o som. Conferido: o PCM da corrida por roteiro muda.)
+         * buffer; pular muda o som. Conferido: o PCM da corrida por roteiro muda. No modo SPU2 o
+         * atalho continua valendo tambem para a voz muda do EE: ali o som ja nao e o do SNES bit a
+         * bit (v4a), e o resumo dos eventos e o CRC de referencia do SPU2 sao com ele.)
          * v4a: caminho curto para a voz que toca no SPU2 (aqui so o envelope e os eventos) e para a
          * voz muda (release com envelope 0: nada muda que se ouca ou que o jogo leia; o driver nunca
          * le ENVX, OUTX nem ENDX). So sem key-on/key-off da voz no lote e sem o reset do FLG. */
