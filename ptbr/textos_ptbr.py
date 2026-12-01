@@ -232,7 +232,7 @@ def tamanho_bloco(orig):
     for k in range(229):
         if orig[k] is None:
             continue
-        b = para_jogo(PTBR[k]) if k in PTBR else orig[k].replace('|', '\r').encode('latin1')
+        b = para_jogo(PTBR[k]) if k in PTBR else orig[k].replace('|', '\r').replace(',', VIRGULA_TEXTO).encode('latin1')
         vistas.add(b)
     return sum(len(b) + 1 for b in vistas)
 
@@ -282,7 +282,7 @@ def confere(orig, pt):
             elif len(x) > larg:
                 avisos.append('%d linha %d: %d caracteres, o maximo do original e %d: %r' % (k, i + 1, len(x), larg, x))
     for k, o in orig.items():
-        if o is not None and k not in pt and any(c in RESERVADOS or c == ',' for c in o):
+        if o is not None and k not in pt and any(c in RESERVADOS for c in o):   # a virgula o ptbr_rom troca
             erros.append('%d: fica em ingles mas tem simbolo que muda de desenho: %r' % (k, o))
     return erros, avisos
 

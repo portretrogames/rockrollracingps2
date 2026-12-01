@@ -66,12 +66,15 @@ int ptbr_rom(uint8_t *rom, size_t tam, int ligar) {
         if (v == 0u) { ini[k] = 0u; len[k] = 0u; continue; }
         if (k_ptbr_txt[k]) { s = (const uint8_t *)k_ptbr_txt[k]; l = (unsigned)strlen(k_ptbr_txt[k]); }
         else { s = g_orig + (v - T_TAB); l = (unsigned)strlen((const char *)s); }
-        for (j = 0; j < k; j++)   /* frase igual ja gravada: mesmo ponteiro */
-            if (len[j] == l && ini[j] && !memcmp(bloco + (ini[j] - T_INI), s, l)) break;
-        if (j < k) { ini[k] = ini[j]; len[k] = l; continue; }
         if (n + l + 1u > sizeof bloco) return 0;   /* nao coube: fica em ingles */
         memcpy(bloco + n, s, l);
         bloco[n + l] = 0u;
+        if (!k_ptbr_txt[k])   /* revisao: texto que fica em ingles usa a virgula dos textos (a da fonte vira ponto) */
+            for (j = 0; j < l; j++)
+                if (bloco[n + j] == ',') bloco[n + j] = (uint8_t)(PTBR_TILE_VIRGULA_TEXTO + 0x20u);
+        for (j = 0; j < k; j++)   /* frase igual ja gravada: mesmo ponteiro */
+            if (len[j] == l && ini[j] && !memcmp(bloco + (ini[j] - T_INI), bloco + n, l)) break;
+        if (j < k) { ini[k] = ini[j]; len[k] = l; continue; }
         ini[k] = T_INI + n; len[k] = l;
         n += l + 1u;
     }
