@@ -277,30 +277,38 @@ static int q_mede_laco(int feito, uint32_t t0, uint64_t som0, uint64_t somv0) {
 
 #include "quadro_descomp.inc"   /* v4f: descompressor e esperas das telas de transicao */
 
-/* Tenta um laco em C no PC atual. 1 = rodou (pelo menos uma volta). Este switch e a unica
- * lista dos PCs (o RNRR_CONFERE_ROTINAS passa por aqui tambem). */
+enum { ESPERA, MULT, COPIA, LOCUTOR, DESCOMP, ESPMEM, ATRASO };
+/* O laco em C de um PC: o tipo, ou -1. Esta e a unica lista dos PCs: o q_rotina_c, o
+ * RNRR_CONFERE_ROTINAS e os PCs onde o laco do 65816 para (quadro_cpu.inc) usam ela. */
+static inline int q_rotina_tipo(uint16_t pc, unsigned *k) {
+    *k = 0;
+    if (pc >= QD_INI && pc <= QD_FIM) return DESCOMP;   /* v4f: a regiao do descompressor */
+    switch (pc) {   /* quase nunca e um destes */
+    case 0xFC6Fu: return ESPERA;
+    case 0xFC9Eu: *k = 1; return ESPERA;
+    case 0x9DB5u: return MULT;
+    case 0xC759u: return COPIA;
+    case 0xC76Cu: *k = 1; return COPIA;
+    case 0xC781u: *k = 2; return COPIA;
+    case 0xC794u: *k = 3; return COPIA;
+    case 0xF614u: return ESPMEM;   /* v4f: banco 81 */
+    case 0xA3B9u: return ATRASO;   /* v4f */
+#ifdef Q_LOCUTOR
+    case 0xFC59u: return LOCUTOR;
+    case 0xFC9Bu: *k = 1; return LOCUTOR;
+#endif
+    default: return -1;
+    }
+}
+
+/* Tenta um laco em C no PC atual. 1 = rodou (pelo menos uma volta). */
 static inline int q_rotina_c(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento) {
     const unsigned mx = cpu->p & (JS_P_M | JS_P_X);
-    unsigned k = 0;
-    enum { ESPERA, MULT, COPIA, LOCUTOR, DESCOMP, ESPMEM, ATRASO };
+    unsigned k;
+    const int t = q_rotina_tipo(cpu->pc, &k);
     unsigned tipo;
-    if (cpu->pc >= QD_INI && cpu->pc <= QD_FIM) tipo = DESCOMP;   /* v4f: a regiao do descompressor */
-    else switch (cpu->pc) {   /* quase nunca e um destes */
-    case 0xFC6Fu: tipo = ESPERA; k = 0; break;
-    case 0xFC9Eu: tipo = ESPERA; k = 1; break;
-    case 0x9DB5u: tipo = MULT; k = 0; break;
-    case 0xC759u: tipo = COPIA; k = 0; break;
-    case 0xC76Cu: tipo = COPIA; k = 1; break;
-    case 0xC781u: tipo = COPIA; k = 2; break;
-    case 0xC794u: tipo = COPIA; k = 3; break;
-    case 0xF614u: tipo = ESPMEM; break;   /* v4f: banco 81 */
-    case 0xA3B9u: tipo = ATRASO; break;   /* v4f */
-#ifdef Q_LOCUTOR
-    case 0xFC59u: tipo = LOCUTOR; k = 0; break;
-    case 0xFC9Bu: tipo = LOCUTOR; k = 1; break;
-#endif
-    default: return 0;
-    }
+    if (t < 0) return 0;
+    tipo = (unsigned)t;
     if (cpu->e || cpu->pbr != (tipo == ESPMEM ? 0x81u : 0x80u)) return 0;
     if ((tipo == ESPERA || tipo == LOCUTOR) && mx != (JS_P_M | JS_P_X)) return 0;   /* espera e locutor: 8 bits */
     if ((tipo == MULT || tipo == COPIA) && mx != 0u) return 0;                       /* copia e multiplicacao: 16 */

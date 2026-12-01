@@ -448,3 +448,12 @@ Pedido do Guilherme: "Pode ir pra lógica do jogo".
 - Igual: PCM, imagem e resumo dos eventos (2F25EC2E/43755A65/6D247EC6 e F0AC15BC/22B6FE88/827847DE), `check.sh` (5D420C16/3F79536D e D53C3CC4/24E29C18) e o bench no PS2 (CA970171/CE1CD43B só a lógica).
 - Bancada (corrida, quadros 2400-2440, só a lógica): 11,20 → **8,45 ms por quadro**; ciclos do EE 3,30 → 2,49 milhões; instruções 2,60 → 1,99 milhões. No perfil, o laço do 65816 fica em 2,56 ms por quadro para ~5.800 instruções.
 - **Contadores do EE no bench:** a `contadores_liga` ligava a contagem antes de zerar os contadores. Um contador com valor velho perto de 0x7FFFFFFF passava do bit 31 nesse intervalo, e o bench travava às vezes no quadro em que liga (2399). Isso aconteceu duas vezes em 2440 quadros. Agora ela para, zera e só depois liga, com as interrupções desligadas no meio. É só ferramenta de medida: o ELF do jogo não usa os contadores.
+- Revisão do v4k (Antigravity + Codex), tudo corrigido:
+  - (ALTA) RMW com endereço na ROM lia o byte do lixo das escritas descartadas, não o da ROM. Agora vai pelo corpo da base; o jogo não faz isso, e a conferência não acusou.
+  - (ALTA/MÉDIA) Os operandos (até `code[3]`) eram lidos antes de saber o tamanho da instrução. Em $FFFD-$FFFF do último banco isso passava do fim da ROM, e nos outros bancos lia o banco seguinte. Agora os 3 últimos bytes de cada banco ficam com a base.
+  - (MÉDIA) O JSR (abs,X) calculava o destino depois de empilhar. Se a tabela estivesse na pilha, saltava para os bytes recém-escritos. Agora o destino é calculado antes.
+  - (MÉDIA) Os PCs onde o laço para eram uma lista copiada. Agora o bitmap sai das mesmas funções que decidem: o `q_rotina_tipo` (o switch dos laços em C, separado do `q_rotina_c`), o `Q_PC_ESPERA` e, com `RNRR_MEDE_PARTES`, o `q_med_entrada`/`q_med_saida`.
+  - (BAIXA) O `RNRR_CONFERE_CPU` agora compara também os ciclos.
+  - (BAIXA) O `RNRR_PERFIL_MODELO` agora conta também as instruções do laço.
+  - (BAIXA) O gerador usa um temporário com o PID no nome.
+  - Depois disso: 0 diferenças, com os ciclos, nos 40,1 M + 64,1 M; mesmos CRCs e resumos; `RNRR_PERFIL_MODELO` (PC) e `RNRR_MEDE_PARTES` (PS2) compilam.

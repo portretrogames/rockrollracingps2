@@ -151,17 +151,26 @@ static uint32_t q_med_t0;
 static uint8_t q_med_pausado;   /* nos eventos do quadro e fora do nucleo a rotina nao conta */
 #define Q_MED_SOM_FIM(v) do { const uint32_t d_ = med_agora() - (v); g_medida[MED_SOM] += d_; \
     g_medida_vezes[MED_SOM]++; if (g_medida_rotina >= 0 && !q_med_pausado) g_medida[MED_SOM_NAS_ROTINAS] += d_; } while (0)
-/* entrada e saida (o RTS, antes de rodar) das rotinas que falam com o processador de som */
+/* entrada e saida (o RTS, antes de rodar) das rotinas que falam com o processador de som; a
+ * unica lista dos PCs (o laco do 65816, quadro_cpu.inc, para nos mesmos) */
+static inline int q_med_entrada(uint16_t pc) {
+    return pc == 0xFC4Fu ? MED_FC4F : pc == 0xFC94u ? MED_FC94 : pc == 0xF9F6u ? MED_F9F6 : pc == 0xFA38u ? MED_FA38 : -1;
+}
+static inline int q_med_saida(int r, uint16_t pc) {
+    return (r == MED_FC4F && pc == 0xFC93u) || (r == MED_FC94 && pc == 0xFCADu) ||
+           (r == MED_F9F6 && (pc == 0xFA30u || pc == 0xFA37u)) || (r == MED_FA38 && pc == 0xFAE9u);
+}
+static inline int q_med_ponto(uint16_t pc) {
+    return q_med_entrada(pc) >= 0 || q_med_saida(MED_FC4F, pc) || q_med_saida(MED_FC94, pc) ||
+           q_med_saida(MED_F9F6, pc) || q_med_saida(MED_FA38, pc);
+}
 static inline void q_med_pc(uint16_t pc) {
     if (g_medida_rotina < 0) {
-        int r = pc == 0xFC4Fu ? MED_FC4F : pc == 0xFC94u ? MED_FC94 : pc == 0xF9F6u ? MED_F9F6
-              : pc == 0xFA38u ? MED_FA38 : -1;
+        const int r = q_med_entrada(pc);
         if (r >= 0) { g_medida_rotina = r; q_med_t0 = med_agora(); }
         return;
     }
-    if ((g_medida_rotina == MED_FC4F && pc == 0xFC93u) || (g_medida_rotina == MED_FC94 && pc == 0xFCADu) ||
-        (g_medida_rotina == MED_F9F6 && (pc == 0xFA30u || pc == 0xFA37u)) ||
-        (g_medida_rotina == MED_FA38 && pc == 0xFAE9u)) {
+    if (q_med_saida(g_medida_rotina, pc)) {
         g_medida[g_medida_rotina] += med_agora() - q_med_t0;
         g_medida_vezes[g_medida_rotina]++;
         g_medida_rotina = -1;
@@ -499,8 +508,9 @@ return 1;
 /* Laco de espera do quadro (80:BD06: LDA $0355 / CMP #2 / BEQ / JSR $F9F6 / BRA): se o
  * NMI ainda nao liberou e a fila de comandos de som esta vazia ($1A5C == $1A5E), nada
  * muda ate o proximo evento: pula para ele. */
+#define Q_PC_ESPERA 0xBD06u   /* o laco do 65816 (quadro_cpu.inc) para aqui tambem */
 static int q_espera(JSV10_2Machine *m) {
-    return m->cpu.pc == 0xBD06u && m->cpu.pbr == 0x80u && !m->cpu.e &&
+    return m->cpu.pc == Q_PC_ESPERA && m->cpu.pbr == 0x80u && !m->cpu.e &&
            ((m->cpu.dbr & 0x40u) == 0u || m->cpu.dbr == 0x7Eu) && m->wram[0x0355] != 2u &&   /* revisao v4f: LDA $0355 na WRAM */
            m->wram[0x1A5C] == m->wram[0x1A5E] && m->wram[0x1A5D] == m->wram[0x1A5F];
 }

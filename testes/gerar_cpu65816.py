@@ -217,9 +217,10 @@ def gera():
                 mask, sign = ("0xFFu", "0x80u") if w == "8" else ("0xFFFFu", "0x8000u")
                 lin, mais1 = ea(modo)
                 pe = "qc_pe0" if modo in BANCO0 else "qc_pe"
-                lin.append(f"uint8_t *q0 = {pe}(m, ea); if (!q0) NAO;")
+                # RMW na ROM (escrita para o lixo) vai pela base: o ponteiro de escrita nao serve para ler
+                lin.append(f"uint8_t *q0 = {pe}(m, ea); if (!q0 || q0 == &g_qc_lixo) NAO;")
                 if w == "16":
-                    lin.append(f"uint8_t *q1 = {pe}(m, {mais1}); if (!q1) NAO;")
+                    lin.append(f"uint8_t *q1 = {pe}(m, {mais1}); if (!q1 || q1 == &g_qc_lixo) NAO;")
                     lin.append("const uint16_t v = (uint16_t)(*q0 | (*q1 << 8));")
                 else:
                     lin.append("const uint16_t v = *q0;")
@@ -245,7 +246,7 @@ def main():
     saida = sys.argv[1]
     casos = gera()
     os.makedirs(os.path.dirname(os.path.abspath(saida)), exist_ok=True)
-    temp = saida + ".tmp"
+    temp = f"{saida}.{os.getpid()}.tmp"   # unico: duas geracoes ao mesmo tempo nao se atrapalham
     with open(temp, "w", encoding="utf-8") as f:
         f.write("/* gerado por testes/gerar_cpu65816.py - nao editar */\n")
         for op in sorted(casos):

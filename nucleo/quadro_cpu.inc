@@ -34,16 +34,15 @@ typedef struct { uint16_t a, x, y, d, s, pc; uint8_t dbr, pbr, p; } QC;
  * com RNRR_MEDE_PARTES, a entrada e a saida das rotinas medidas */
 static uint8_t g_qc_para[8192];
 static uint8_t g_qc_para_ok;
-static void qc_para_monta(void) {
-    static const uint16_t pcs[] = {0xFC6Fu, 0xFC9Eu, 0x9DB5u, 0xC759u, 0xC76Cu, 0xC781u, 0xC794u, 0xF614u, 0xA3B9u,
-                                   0xFC59u, 0xFC9Bu, 0xBD06u
+static void qc_para_monta(void) {   /* das mesmas funcoes que decidem (sem lista copiada) */
+    unsigned pc, k;
+    for (pc = 0x8000u; pc <= 0xFFFFu; pc++) {
+        int para = q_rotina_tipo((uint16_t)pc, &k) >= 0 || pc == Q_PC_ESPERA;
 #ifdef RNRR_MEDE_PARTES
-                                   , 0xFC4Fu, 0xFC93u, 0xFC94u, 0xFCADu, 0xF9F6u, 0xFA30u, 0xFA37u, 0xFA38u, 0xFAE9u
+        para |= q_med_ponto((uint16_t)pc);
 #endif
-    };
-    unsigned i;
-    for (i = 0; i < sizeof(pcs) / sizeof(pcs[0]); i++) g_qc_para[pcs[i] >> 3] |= (uint8_t)(1u << (pcs[i] & 7u));
-    for (i = QD_INI; i <= QD_FIM; i++) g_qc_para[i >> 3] |= (uint8_t)(1u << (i & 7u));
+        if (para) g_qc_para[pc >> 3] |= (uint8_t)(1u << (pc & 7u));
+    }
     g_qc_para_ok = 1;
 }
 #define QC_PARA(pc) (g_qc_para[(pc) >> 3] & (1u << ((pc) & 7u)))
@@ -148,7 +147,9 @@ static __attribute__((noinline)) unsigned q_cpu_laco(JSV10_2Machine *m, uint32_t
             rb = m->rom + ((uint32_t)(c.pbr & 0x1Fu) << 15);
         }
         pc = c.pc;
-        if (!(pc & 0x8000u) || QC_PARA(pc)) break;
+        /* os 3 ultimos bytes do banco ficam com a base: os operandos lidos abaixo (ate code[3])
+         * nao passam do banco nem do fim da ROM */
+        if (!(pc & 0x8000u) || pc > 0xFFFCu || QC_PARA(pc)) break;
         e = &tab[pc & 0x7FFFu];
         if ((e->mc & 15u) != (8u | (((unsigned)c.p >> 4) & 3u))) break;
         code = rb + (pc & 0x7FFFu);
@@ -186,9 +187,11 @@ static __attribute__((noinline)) unsigned q_cpu_laco(JSV10_2Machine *m, uint32_t
         case 0xFC: { const uint16_t r = (uint16_t)(pc + 2u);   /* JSR (abs,X): a tabela antes da pilha */
                      const uint8_t *t0 = qc_pl(m, ((uint32_t)c.pbr << 16) | (uint16_t)(w1 + c.x)),
                                    *t1 = qc_pl(m, ((uint32_t)c.pbr << 16) | (uint16_t)(w1 + c.x + 1u));
+                     uint16_t dest;
                      PILHA_ESC(2);
                      if (!t0 || !t1) NAO;
-                     PUSH_A(s0_, r >> 8); PUSH_A(s1_, r); c.pc = (uint16_t)(*t0 | (*t1 << 8)); goto feita; }
+                     dest = (uint16_t)(*t0 | (*t1 << 8));   /* antes de empilhar: a tabela pode estar na pilha */
+                     PUSH_A(s0_, r >> 8); PUSH_A(s1_, r); c.pc = dest; goto feita; }
         case 0x22: { const uint16_t r = (uint16_t)(pc + 3u); PILHA_ESC(3);
                      PUSH_A(s0_, c.pbr); PUSH_A(s1_, r >> 8); PUSH_A(s2_, r);
                      c.pbr = (uint8_t)(l1 >> 16); c.pc = (uint16_t)w1; tab = 0; goto feita; }
@@ -282,6 +285,9 @@ nao_e_daqui:
         break;
 feita:
         vc += e->ciclos[ms];
+#ifdef RNRR_PERFIL_MODELO
+        g_perfil_modelo[e->mc >> 4]++;   /* como no caminho da base */
+#endif
 #ifdef RNRR_PERFIL_PC
         { extern uint32_t *g_perfil_pc; if (g_perfil_pc) g_perfil_pc[((uint32_t)pbr0 << 16) | pc]++; }
 #endif
@@ -298,9 +304,9 @@ feita:
 
 #ifdef RNRR_CONFERE_CPU
 /* PC: cada instrucao que o laco faria roda nele, e desfeita, e roda pelo corpo da base; depois do
- * corpo compara a CPU inteira, o barramento aberto e as escritas (endereco, valor e ordem). */
+ * corpo compara a CPU inteira, o barramento aberto, os ciclos e as escritas (endereco, valor e ordem). */
 #include <stdio.h>
-static struct { int pend; JSCPU cpu; uint8_t ob, op; uint32_t pc24; unsigned nesc; uint32_t a[16]; uint8_t v[16];
+static struct { int pend; JSCPU cpu; uint8_t ob, op; uint32_t pc24, vc; unsigned nesc; uint32_t a[16]; uint8_t v[16];
                 unsigned long iguais, diferentes; } g_qcc;
 __attribute__((destructor)) static void q_confere_cpu_fim(void) {
     fprintf(stderr, "laco do 65816 conferido: %lu instrucoes iguais, %lu diferentes\n", g_qcc.iguais, g_qcc.diferentes);
@@ -314,7 +320,7 @@ static void q_confere_cpu_antes(JSV10_2Machine *m, uint32_t evento) {
     if (Q.nmi_pendente | Q.irq_linha) return;
     g_qc_nesc = 0;
     if (!q_cpu_laco(m, evento, 1u)) return;
-    g_qcc.cpu = m->cpu; g_qcc.ob = m->open_bus; g_qcc.nesc = g_qc_nesc;
+    g_qcc.cpu = m->cpu; g_qcc.ob = m->open_bus; g_qcc.nesc = g_qc_nesc; g_qcc.vc = Q.vclock;
     g_qcc.pc24 = ((uint32_t)antes.pbr << 16) | antes.pc;
     g_qcc.op = m->rom[((uint32_t)(antes.pbr & 0x1Fu) << 15) | (antes.pc & 0x7FFFu)];
     for (i = 0; i < g_qc_nesc && i < 16u; i++) { g_qcc.a[i] = g_qc_esc[i].a; g_qcc.v[i] = g_qc_esc[i].v; }
@@ -335,7 +341,7 @@ static void q_confere_cpu_depois(JSV10_2Machine *m) {
     g_qcc.pend = 0;
     igual = b->a == l->a && b->x == l->x && b->y == l->y && b->d == l->d && b->s == l->s && b->pc == l->pc &&
             b->dbr == l->dbr && b->pbr == l->pbr && b->p == l->p && b->e == l->e && m->open_bus == g_qcc.ob &&
-            js_conf_nesc == g_qcc.nesc;
+            js_conf_nesc == g_qcc.nesc && Q.vclock == g_qcc.vc;
     for (i = 0; igual && i < g_qcc.nesc && i < 16u; i++) igual = js_conf_esc[i].a == g_qcc.a[i] && js_conf_esc[i].v == g_qcc.v[i];
     if (igual) { g_qcc.iguais++; return; }
     if (g_qcc.diferentes++ < 40u) {
