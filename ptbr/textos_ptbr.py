@@ -23,27 +23,30 @@ ACENTOS = {
 }
 
 # Desenho das letras acentuadas (8x8): '1' = corpo da letra; a sombra (cor 2) sai sozinha um pixel
-# para a direita e para baixo, como na fonte do jogo. Acento fino nas linhas 0-1 e corpo em 6 linhas
-# (2-7: perde so a sombra de baixo); com 5 linhas a letra parecia minuscula. O C cedilha tem o corpo
-# em cima e a cedilha embaixo. (Escolhido entre 4 variantes na previa de 01/12/2026.)
+# para a direita e para baixo, como na fonte do jogo. Acento fino nas linhas 0-1 e corpo em 5 linhas
+# (2-6), com a base e a sombra (linha 7) nas mesmas linhas das outras letras. Antes o corpo ia ate a
+# linha 7 e a letra ficava uma linha abaixo das outras (o Guilherme viu no ULTIMA VOLTA); com o
+# acento colado num corpo de 6 linhas o ^ e o ~ quase sumiam (escolha dele, 01/12/2026). O C
+# cedilha tem o corpo em cima e a cedilha embaixo.
 _CORPO = {
-    'A': ['.11111..', '111...1.', '111...1.', '1111111.', '111...1.', '111...1.'],
-    'E': ['1111111.', '111.....', '111111..', '111.....', '111.....', '1111111.'],
-    'I': ['.111111.', '..111...', '..111...', '..111...', '..111...', '.111111.'],
-    'O': ['.11111..', '111...1.', '111...1.', '111...1.', '111...1.', '.11111..'],
-    'U': ['111...1.', '111...1.', '111...1.', '111...1.', '111...1.', '.11111..'],
+    'A': ['.11111..', '111...1.', '1111111.', '111...1.', '111...1.'],
+    'E': ['1111111.', '111.....', '111111..', '111.....', '1111111.'],
+    'I': ['.111111.', '..111...', '..111...', '..111...', '.111111.'],
+    'O': ['.11111..', '111...1.', '111...1.', '111...1.', '.11111..'],
+    'U': ['111...1.', '111...1.', '111...1.', '111...1.', '.11111..'],
 }
 _ACENTO = {
     'agudo': ['.....1..', '....1...'], 'grave': ['..1.....', '...1....'],
     'circ': ['...1....', '..1.1...'], 'til': ['..1..1..', '.1.11...'],
 }
+_FIM = ['........']   # linha 7: so a sombra da linha 6
 GLIFOS = {
-    'Á': _ACENTO['agudo'] + _CORPO['A'], 'À': _ACENTO['grave'] + _CORPO['A'],
-    'Â': _ACENTO['circ'] + _CORPO['A'], 'Ã': _ACENTO['til'] + _CORPO['A'],
-    'É': _ACENTO['agudo'] + _CORPO['E'], 'Ê': _ACENTO['circ'] + _CORPO['E'],
-    'Í': _ACENTO['agudo'] + _CORPO['I'],
-    'Ó': _ACENTO['agudo'] + _CORPO['O'], 'Ô': _ACENTO['circ'] + _CORPO['O'], 'Õ': _ACENTO['til'] + _CORPO['O'],
-    'Ú': _ACENTO['agudo'] + _CORPO['U'],
+    'Á': _ACENTO['agudo'] + _CORPO['A'] + _FIM, 'À': _ACENTO['grave'] + _CORPO['A'] + _FIM,
+    'Â': _ACENTO['circ'] + _CORPO['A'] + _FIM, 'Ã': _ACENTO['til'] + _CORPO['A'] + _FIM,
+    'É': _ACENTO['agudo'] + _CORPO['E'] + _FIM, 'Ê': _ACENTO['circ'] + _CORPO['E'] + _FIM,
+    'Í': _ACENTO['agudo'] + _CORPO['I'] + _FIM,
+    'Ó': _ACENTO['agudo'] + _CORPO['O'] + _FIM, 'Ô': _ACENTO['circ'] + _CORPO['O'] + _FIM, 'Õ': _ACENTO['til'] + _CORPO['O'] + _FIM,
+    'Ú': _ACENTO['agudo'] + _CORPO['U'] + _FIM,
     'Ç': ['.11111..', '111...1.', '111.....', '111.....', '111...1.', '.11111..', '...11...', '..11....'],
 }
 
