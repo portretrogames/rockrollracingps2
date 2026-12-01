@@ -168,7 +168,7 @@ PTBR = {
     114: 'SENHA',
     131: 'PONTOS:',
     132: 'PRÊMIO',   # no 2o lugar o valor vem na coluna 6: com os dois-pontos encostava (como o PRECO)
-    133: 'PONTOS',
+    133: '  PTS',   # titulo encostado na borda direita do quadro: 5 colunas (PONTOS saia para fora)
     134: 'SENHA INVÁLIDA!',
     137: 'TEMPO:',
     143: ' VER EQUIPAMENTO  ',
