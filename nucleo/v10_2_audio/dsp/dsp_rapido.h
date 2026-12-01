@@ -77,6 +77,10 @@ uint8_t dspr_le(const DspRapido *d, uint8_t reg);         /* SPC700 le $F3 (reg 
 void dspr_amostra(DspRapido *d);                          /* uma amostra (= 32 ciclos do DSP) */
 void dspr_amostras(DspRapido *d, unsigned n);             /* v3r: n amostras (lote por voz quando da) */
 size_t dspr_pcm_disponivel(const DspRapido *d);
+#ifdef RNRR_SOM_SPU2
+/* v4j: 1 se as amostras que faltam nao leem a ARAM nem dependem de quando rodam (veja dsp_rapido.c) */
+int dspr_pode_atrasar(const DspRapido *d);
+#endif
 size_t dspr_pcm_le(DspRapido *d, int16_t *estereo, size_t max_quadros); /* L,R intercalados */
 
 #ifdef __cplusplus

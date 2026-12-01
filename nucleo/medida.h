@@ -26,6 +26,7 @@ enum { MED_FC4F = 0, MED_FC94, MED_F9F6, MED_FA38,   /* rotinas do 65816 (ordem 
                                                       entrega das amostras; com RNRR_DSP_EXATO o DSP anda dentro
                                                       do SPC700 e conta nele (o port nao usa) */
        MED_DSP_CURTA, MED_DSP_INTEIRA, MED_DSP_ECO,  /* v4h: dentro do DSP: vozes no SPU2/mudas, vozes inteiras, eco e mistura */
+       MED_DSP_LOTE, MED_DSP_CTX,                   /* v4j: o lote inteiro (vezes = lotes) e o estado global por amostra */
        MED_N };
 extern uint32_t g_medida[MED_N];
 extern uint32_t g_medida_vezes[MED_N];

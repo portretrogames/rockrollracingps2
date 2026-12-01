@@ -515,12 +515,17 @@ int main(int argc, char **argv) {
 #endif
 #ifdef RNRR_CONTA_DSP
     { extern void dspr_conta_imprime(void); dspr_conta_imprime(); }
+    { extern unsigned long g_cd_le[128]; unsigned i; printf("DSP leituras:"); for (i = 0; i < 128u; i++) if (g_cd_le[i]) printf(" %02X=%lu", i, g_cd_le[i]); printf("\n"); }
 #endif
 #ifdef RNRR_SOM_SPU2
     printf("spu2: amostras %u (%u bytes ADPCM), key-on no SPU2 %u, no EE %u, eventos %u, descartados %u, ram cheia %u, erros %u\n",
            (unsigned)spu2_stats.amostras, (unsigned)spu2_stats.bytes_adpcm, (unsigned)spu2_stats.key_ons_spu2,
            (unsigned)spu2_stats.key_ons_ee, (unsigned)spu2_stats.eventos, (unsigned)spu2_stats.descartados,
            (unsigned)spu2_stats.ram_cheia, (unsigned)spu2_stats.erros);
+    {   /* v4j: o resumo e feito na saida da fila: o resto dela entra tambem */
+        static Spu2Evento resto[SPU2_MAX_EVENTOS];
+        while (spu2_som_eventos(resto, SPU2_MAX_EVENTOS)) {}
+    }
     printf("spu2: resumo dos eventos %08X\n", (unsigned)spu2_stats.hash);
     printf("spu2: volume maximo %04X, eventos por faixa de 0x800:", (unsigned)spu2_stats.vol_max);
     for (int k = 0; k < 8; k++) printf(" %u", (unsigned)spu2_stats.vol_hist[k]);

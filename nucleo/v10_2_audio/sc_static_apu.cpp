@@ -370,7 +370,37 @@ extern "C" void sc_static_sdsp_advance(uint32_t cycles){
 #endif
   if(result!=JS_STOP_NONE){g_sdsp_static_failed=1u;g_sdsp_fail_reason=(uint32_t)result;g_sdsp_fail_phase=js_dsp_v10_33_phase(&g_dsp);}
 }
+#ifdef RNRR_CONTA_DSP
+extern "C" unsigned long g_cd_le[128];
+unsigned long g_cd_le[128];
+extern "C" unsigned long g_cd[24];
+#endif
+#if defined(RNRR_DSP_AMOSTRA)&&defined(RNRR_SMP_RAPIDO)&&defined(RNRR_SOM_SPU2)&&!defined(RNRR_DSP_SEM_ATRASO)
+/* v4j: o SPC700 le e escreve os registradores do DSP ~110 vezes por passo, e cada vez o DSP
+ * andava antes (lotes de 1 amostra em 60% das vezes); o driver so le registradores que o DSP nao
+ * muda (volume, pitch, SRCN, GAIN, MVOL, KOF) e 90% das escritas repetem o valor. Quando o DSP
+ * pode ficar para depois (dspr_pode_atrasar), essas leituras e escritas nao o fazem andar: so o
+ * relogio do SPU2 (paginas da ARAM escritas) vai para onde iria, para as escritas do SPC700 na
+ * ARAM terem a mesma marca. -DRNRR_DSP_SEM_ATRASO volta ao de antes. */
+#define RNRR_DSP_ATRASO 1
+static bool dsp_atrasa(){
+  if(!dspr_pode_atrasar(&g_dspr))return false;
+  const uint32_t p=g_dsp_pendente+(SC_STATIC_SNES::smp.ciclos-g_dsp_ciclos);
+  spu2_som_tempo(g_dspr.amostra+p/32u);
+#ifdef RNRR_CONTA_DSP
+  g_cd[22]++;
+#endif
+  return true;
+}
+static inline bool dsp_registrador_do_dsp(uint8_t a){a&=0x7fu;return (a&0x0fu)==0x08u||(a&0x0fu)==0x09u||a==0x7cu;}
+#endif
 extern "C" uint8_t sc_static_sdsp_read(uint8_t address){
+#ifdef RNRR_CONTA_DSP
+  g_cd_le[address&0x7fu]++;
+#endif
+#ifdef RNRR_DSP_ATRASO
+  if(dsp_registrador_do_dsp(address)||!dsp_atrasa())
+#endif
   dsp_em_dia();
 #ifdef RNRR_DSP_AMOSTRA
   return dspr_le(&g_dspr,(uint8_t)(address&0x7fu));
@@ -379,6 +409,13 @@ extern "C" uint8_t sc_static_sdsp_read(uint8_t address){
   if(result!=JS_STOP_NONE){g_sdsp_static_failed=1u;g_sdsp_fail_reason=(uint32_t)result;g_sdsp_fail_phase=js_dsp_v10_33_phase(&g_dsp);}return value;
 }
 extern "C" void sc_static_sdsp_write(uint8_t address,uint8_t value){
+#if defined(RNRR_CONTA_DSP)&&defined(RNRR_DSP_AMOSTRA)
+  g_cd[20]++; if(dspr_le(&g_dspr,address)==value&&(address&0x7fu)!=0x4cu&&(address&0x7fu)!=0x7cu)g_cd[21]++;
+#endif
+#ifdef RNRR_DSP_ATRASO
+  /* o mesmo valor (fora KON, que dispara de novo, e os que o DSP muda): nada muda no DSP */
+  if(!dsp_registrador_do_dsp(address)&&(address&0x7fu)!=0x4cu&&dspr_le(&g_dspr,address)==value&&dsp_atrasa())return;
+#endif
   dsp_em_dia();
 #ifdef RNRR_DSP_AMOSTRA
   dspr_escreve(&g_dspr,(uint8_t)(address&0x7fu),value);return;

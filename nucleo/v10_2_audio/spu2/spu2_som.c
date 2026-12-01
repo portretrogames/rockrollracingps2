@@ -78,13 +78,6 @@ static void poe_evento(uint32_t tempo, uint8_t tipo, unsigned voz, uint16_t valo
     g_ev_n++;
     spu2_stats.eventos++;
 #ifndef _EE
-    {   /* v4h: resumo dos eventos (so no PC: conferencia) */
-        const uint32_t k[5] = {tempo, tipo, (uint32_t)voz, valor, extra};
-        uint32_t h = spu2_stats.hash ? spu2_stats.hash : 2166136261u;
-        unsigned i, b;
-        for (i = 0; i < 5u; i++) for (b = 0; b < 4u; b++) { h ^= (k[i] >> (8u * b)) & 0xffu; h *= 16777619u; }
-        spu2_stats.hash = h;
-    }
 #ifdef RNRR_EVENTOS_ARQ
     {   /* diagnostico (PC): RNRR_EV=arquivo grava os eventos em texto */
         static FILE *f; static int aberto;
@@ -232,5 +225,18 @@ unsigned spu2_som_eventos(Spu2Evento *saida, unsigned max) {
         while (j > 0 && (int32_t)(saida[j - 1].tempo - e.tempo) > 0) { saida[j] = saida[j - 1]; j--; }
         saida[j] = e;
     }
+#ifndef _EE
+    {   /* v4h: resumo dos eventos (so no PC: conferencia). v4j: na ordem em que saem (por tempo), nao
+         * na ordem em que o lote por voz os poe na fila (que muda com o tamanho dos lotes) */
+        unsigned q;
+        for (q = 0; q < n; q++) {
+            const uint32_t k[5] = {saida[q].tempo, saida[q].tipo, (uint32_t)saida[q].voz, saida[q].valor, saida[q].extra};
+            uint32_t h = spu2_stats.hash ? spu2_stats.hash : 2166136261u;
+            unsigned i, b;
+            for (i = 0; i < 5u; i++) for (b = 0; b < 4u; b++) { h ^= (k[i] >> (8u * b)) & 0xffu; h *= 16777619u; }
+            spu2_stats.hash = h;
+        }
+    }
+#endif
     return n;
 }
