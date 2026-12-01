@@ -155,15 +155,16 @@ PTBR = {
     104: '1 GARRAFA        ',
     105: 'JOGO NOVO||SENHA',
     107: 'DIGITE A SENHA',
-    108: 'OPÇÕES|||MÚSICA||SOM||LOCUTOR||SAIR',
-    109: 'NÃO',
-    110: 'SIM',
+    108: 'OPÇÕES|||MÚSICA||SOM||VOZ||SAIR',   # o valor vai na coluna 6: rotulo de ate 6 letras
+    109: ' NÃO',   # espaco antes: MÚSICA tem 6 letras e o valor e escrito logo depois (coluna 6)
+    110: ' SIM',
+    # dificuldade: ate 7 letras (o SENHA das opcoes vem na coluna 8); escolha do Guilherme, 01/12/2026
     111: 'NOVATO',
-    112: 'VETERANO',
-    113: 'GUERREIRO',
+    112: 'CASCUDO',
+    113: 'FERA',
     114: 'SENHA',
     131: 'PONTOS:',
-    132: 'PRÊMIO:',
+    132: 'PRÊMIO',   # no 2o lugar o valor vem na coluna 6: com os dois-pontos encostava (como o PRECO)
     133: 'PONTOS',
     134: 'SENHA INVÁLIDA!',
     137: 'TEMPO:',
@@ -198,7 +199,7 @@ PTBR = {
     173: '   TÃO GROSSA QUE|   SE TOMA DE|   GARFO',
     174: '     BOA NOITE',
     176: 'PARABÉNS AO|NOVATO DO ANO|DESTA|TEMPORADA',
-    177: 'MAS PRA UM DESAFIO|DE VERDADE, ENCARE|A LIGA DOS|VETERANOS',
+    177: 'MAS PRA UM DESAFIO|DE VERDADE, ENCARE|A LIGA DOS|CASCUDOS',
     178: '  OLHA SÓ ESSA|  TRETA SOBRE RODAS|  EM DRAKONIS',
     179: 'AGORA, LATARIA|AMASSADA EM BOGMIRE',
     180: '...E AÇÃO PEGANDO|FOGO EM NEW MOJAVE',
@@ -237,6 +238,11 @@ def tamanho_bloco(orig):
     return sum(len(b) + 1 for b in vistas)
 
 
+# Campos com preenchimento que podem mudar de largura (conferido na tela): o SIM/NAO das opcoes
+# vai de 3 para 4 (os dois do mesmo tamanho, e o quadro tem lugar a direita).
+LARGURA_LIVRE = {109, 110}
+
+
 def le_originais(rom):
     if len(rom) != 0x100000:
         sys.exit('ROM com %d bytes; esperado 1.048.576 (USA, sem cabecalho)' % len(rom))
@@ -273,7 +279,7 @@ def confere(orig, pt):
                 erros.append('%d: o simbolo %r tem outro desenho em portugues' % (k, c))
         lo, lt = o.split('|'), t.split('|')
         larg = max(len(x) for x in lo)
-        fixo = [x != x.rstrip(' ') for x in lo]   # linha com preenchimento: apaga o texto anterior
+        fixo = [x != x.rstrip(' ') and k not in LARGURA_LIVRE for x in lo]   # preenchimento: apaga o anterior
         if any(fixo) and len(lo) != len(lt):
             erros.append('%d: o original tem campos fixos e %d linhas; a traducao tem %d' % (k, len(lo), len(lt)))
         for i, x in enumerate(lt):

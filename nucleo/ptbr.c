@@ -146,6 +146,45 @@ static void troca(JSV10_2Ppu *p, unsigned base, unsigned k) {
     escreve(p, base, k_orig[k].tile, k_ptbr_glifo[g_idx[k]].g);
 }
 
+/* "LAPS" do canto da corrida: nao vem da tabela de textos (sai de um mapa de tiles comprimido),
+ * mas usa a mesma fonte na BG3. A cada quadro o mapa da BG3 e varrido; onde houver L A P S com o
+ * mesmo atributo e as duas colunas da esquerda vazias, vira VOLTAS (o numero fica onde estava). */
+static void troca_laps(JSV10_2Ppu *p) {
+    static const uint8_t laps[4] = {0x2C, 0x21, 0x30, 0x33};                 /* L A P S */
+    static const uint8_t voltas[6] = {0x36, 0x2F, 0x2C, 0x34, 0x21, 0x33};   /* V O L T A S */
+    const unsigned sc = p->registers[0x09];
+    const unsigned base = (sc & 0xFCu) << 9, telas = 1u + (sc & 1u) + ((sc >> 1) & 1u) + ((sc & 3u) == 3u);
+    unsigned i, j;
+    for (i = 2; i + 4u <= telas * 1024u; i++) {
+        const uint8_t *w = p->vram + ((base + 2u * i) & 0xFFFFu);
+        if (w[0] != laps[0] || (i & 31u) < 2u || (i & 31u) > 28u) continue;
+        {
+            const uint8_t at = w[1];   /* atributo (paleta, prioridade) do L */
+            int ok = 1;
+            for (j = 0; j < 4u && ok; j++) {
+                const uint8_t *x = p->vram + ((base + 2u * (i + j)) & 0xFFFFu);
+                ok = x[0] == laps[j] && x[1] == w[1];
+            }
+            for (j = 1; j <= 2u && ok; j++) {   /* as duas colunas da esquerda: tile 0 */
+                const uint8_t *x = p->vram + ((base + 2u * (i - j)) & 0xFFFFu);
+                ok = x[0] == 0u && (x[1] & 3u) == 0u;
+            }
+            if (!ok) continue;
+            for (j = 0; j < 6u; j++) {
+                const unsigned b = (base + 2u * (i - 2u + j)) & 0xFFFFu;
+                if (p->vram[b] != voltas[j]) {
+                    if (p->ps2_gs) p->ps2_gs->antes_vram(p->ps2_gs_ctx, p, (uint16_t)b);
+                    p->vram[b] = voltas[j]; p->vram_known[b] = 1u;
+                }
+                if (p->vram[b + 1u] != at) {
+                    if (p->ps2_gs) p->ps2_gs->antes_vram(p->ps2_gs_ctx, p, (uint16_t)(b + 1u));
+                    p->vram[b + 1u] = at; p->vram_known[b + 1u] = 1u;
+                }
+            }
+        }
+    }
+}
+
 /* revisao (custo): a cada quadro, 16 bases. O "A" passa antes por uma conta barata (soma dos 16
  * bytes = 1551); o CRC so roda se ela bater. Num simbolo ja trocado (o glifo novo inteiro esta la)
  * nao se calcula CRC. */
@@ -153,6 +192,7 @@ static void troca(JSV10_2Ppu *p, unsigned base, unsigned k) {
 void ptbr_glifos(JSV10_2Ppu *p) {
     unsigned base, k, i, soma;
     if (!g_idx_ok) return;
+    troca_laps(p);
     for (base = 0; base < 0x10000u; base += 0x1000u) {
         const uint8_t *a = p->vram + base + 0x21u * 16u;
         for (soma = 0, i = 0; i < 16u; i++) soma += a[i];
