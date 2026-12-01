@@ -20,6 +20,12 @@
 #ifdef RNRR_SOM_SPU2
 #include "../spu2/spu2_som.h"
 #endif
+/* v4l: a voz toca no SPU2? (no som exato, sem o SPU2, nunca) */
+#ifdef RNRR_SOM_SPU2
+#define DSPR_NO_SPU2(d, bit) (((d)->spu2_vozes & (bit)) != 0)
+#else
+#define DSPR_NO_SPU2(d, bit) 0
+#endif
 #ifdef RNRR_CONTA_DSP
 unsigned long g_cd[24];   /* contadores do diagnostico (dspr_conta_imprime) */
 #endif
@@ -494,8 +500,9 @@ void dspr_amostra(DspRapido *d) {
     d->g.dir = d->regs[0x5d];
 }
 
-#if defined(RNRR_SOM_SPU2) && !defined(RNRR_DSP_CTX_ANTIGO) && !defined(RNRR_DSP_VOZ_EE_ANTIGA)
+#if !defined(RNRR_DSP_CTX_ANTIGO) && !defined(RNRR_DSP_VOZ_EE_ANTIGA)
 #define RNRR_DSP_VOZ_EE 1
+/* v4l: tambem no som exato (sem o SPU2), onde todas as vozes que tocam sao "do EE". */
 /* v4j: a voz que toca no EE (o locutor) num lote sem nada que mude o caminho dela: sem key-on
  * pendente nem KON no lote (KOFF sim), sem o reset do FLG, fora do SPU2, sem ruido e sem modulacao de
  * pitch. E o calcula_voz com esses ramos tirados, o ENVX/OUTX/ENDX escritos no fim do lote (ninguem
@@ -505,7 +512,7 @@ void dspr_amostra(DspRapido *d) {
 static int voz_ee_estavel(const DspRapido *d, unsigned i, const DsprGlobal *ctx, uint8_t konmask) {
     const uint8_t bit = (uint8_t)(1u << i), *rg = d->regs;
     const DsprVoz *v = &d->voz[i];
-    return !v->key_on_atraso && !(konmask & bit) && !(rg[0x6c] & 0x80u) && !(d->spu2_vozes & bit) &&
+    return !v->key_on_atraso && !(konmask & bit) && !(rg[0x6c] & 0x80u) && !DSPR_NO_SPU2(d, bit) &&
            !((ctx[0].ruido_on | rg[0x3d]) & bit) && (i == 0u || !((ctx[0].pmon | (rg[0x2d] & 0xfeu)) & bit));
 }
 static inline __attribute__((always_inline)) void voz_ee_lote(DspRapido *d, unsigned i, const DsprGlobal *ctx,
@@ -517,56 +524,67 @@ static inline __attribute__((always_inline)) void voz_ee_lote(DspRapido *d, unsi
     const uint8_t bit = (uint8_t)(1u << i), adsr1 = r[5];
     const uint16_t pitch = (uint16_t)(r[2] | ((r[3] & 0x3fu) << 8u));
     const int32_t vl = (int8_t)r[0], vr = (int8_t)r[1];
+    const unsigned ativa = v->ativa;
+    /* v4l: o estado da voz em variaveis locais. As leituras da ARAM (uint8_t, que pode apontar para
+     * qualquer coisa) obrigavam o compilador a reler os campos da voz da memoria a cada amostra. A voz
+     * so e lida/escrita pelas funcoes chamadas (envelope e BRR) com os campos postos em dia antes. */
+    uint32_t pos = v->pos_interp;
+    int32_t env = v->envelope;
+    uint16_t brr_end = v->brr_endereco, brr_off = v->brr_offset;
     uint8_t looped = 0u;
-    int32_t sv = 0, envx = v->envelope;
+    int32_t sv = 0, envx = env;
     int valido = 0, estavel = 0;
     unsigned ate_c = 0u, s;
     for (s = 0; s < m; s++) {
         const DsprGlobal *c = i ? &ctx[s] : (s ? &ctx[s + 1] : pos0);
-        const uint8_t header = aram[v->brr_endereco];
-        envx = v->envelope;
+        const uint8_t header = aram[brr_end];
+        envx = env;
 #ifdef RNRR_CONTA_DSP
-        { g_cd[0]++; if (!v->envelope) g_cd[1]++; }
+        { g_cd[0]++; if (!env) g_cd[1]++; }
 #endif
-        if (v->envelope) {
-            const int32_t out = gaussiana4(v->buffer, v->buffer_pos, v->pos_interp);
-            sv = ((out * v->envelope) >> 11) & ~1;
+        if (env) {
+            const int32_t out = gaussiana4(v->buffer, v->buffer_pos, pos);
+            sv = ((out * env) >> 11) & ~1;
         } else sv = 0;
         cur[s] = sv;
-        if ((header & 3u) == 1u) { v->modo = 0u; v->envelope = 0; valido = 0; }
+        if ((header & 3u) == 1u) { v->modo = 0u; env = 0; valido = 0; }
         if (c->cada_duas && (c->key_off & bit)) { v->modo = 0u; valido = 0; }   /* KOFF (KON nao ha no lote) */
         if (v->modo != 0u) {
             if (!valido) {
                 EnvConta o;
+                v->envelope = env;
                 envelope_conta(v, r, adsr1, &o);
                 estavel = o.modo == v->modo && o.anterior == v->envelope_anterior;
-                if (estavel) ate_c = o.env == v->envelope ? 0xffffu : ate_disparo(c->contador, o.taxa);
+                if (estavel) ate_c = o.env == env ? 0xffffu : ate_disparo(c->contador, o.taxa);
                 valido = 1;
             }
             if (estavel && ate_c != 0u) { if (ate_c != 0xffffu) ate_c--; }
-            else { processa_envelope(c->contador, v, r, adsr1); valido = 0; }
-        } else processa_envelope(c->contador, v, r, adsr1);
+            else { v->envelope = env; processa_envelope(c->contador, v, r, adsr1); env = v->envelope; valido = 0; }
+        } else {   /* release: o mesmo do processa_envelope com modo 0 */
+            const int32_t e = env - 8;
+            env = e < 0 ? 0 : e;
+        }
 #ifdef RNRR_CONTA_DSP
-        { if (v->envelope || v->modo) g_cd[6]++; }
+        { if (env || v->modo) g_cd[6]++; }
 #endif
-        if (v->pos_interp >= 0x4000u && v->ativa) {
-            const uint8_t next = aram[(uint16_t)(v->brr_endereco + v->brr_offset + 1u)];
-            const uint8_t data = aram[(uint16_t)(v->brr_endereco + v->brr_offset)];
+        if (pos >= 0x4000u && ativa) {
+            const uint8_t next = aram[(uint16_t)(brr_end + brr_off + 1u)];
+            const uint8_t data = aram[(uint16_t)(brr_end + brr_off)];
 #ifdef RNRR_CONTA_DSP
-            { g_cd[4]++; if (!v->envelope && !v->modo) g_cd[5]++; }
+            { g_cd[4]++; if (!env && !v->modo) g_cd[5]++; }
 #endif
             decodifica_brr(v, header, data, next);
-            if (v->brr_offset >= 7u) {
+            if (brr_off >= 7u) {
                 if (header & 1u) {
                     const uint16_t a = (uint16_t)(((uint16_t)c->dir << 8u) + (uint16_t)r[4] * 4u + 2u);
-                    v->brr_endereco = (uint16_t)((uint16_t)aram[a] | ((uint16_t)aram[(uint16_t)(a + 1u)] << 8u));
+                    brr_end = (uint16_t)((uint16_t)aram[a] | ((uint16_t)aram[(uint16_t)(a + 1u)] << 8u));
                     looped = bit;
-                } else v->brr_endereco = (uint16_t)(v->brr_endereco + 9u);
-                v->brr_offset = 1u;
-            } else v->brr_offset = (uint16_t)(v->brr_offset + 2u);
+                } else brr_end = (uint16_t)(brr_end + 9u);
+                brr_off = 1u;
+            } else brr_off = (uint16_t)(brr_off + 2u);
         }
-        v->pos_interp = (v->pos_interp & 0x3fffu) + pitch;
-        if (v->pos_interp > 0x7fffu) v->pos_interp = 0x7fffu;
+        pos = (pos & 0x3fffu) + pitch;
+        if (pos > 0x7fffu) pos = 0x7fffu;
         if (sv) {
             int32_t *mx = mix[s + soma], *ec = eco[s + soma];
             int32_t x = (sv * vl) >> 7;
@@ -577,6 +595,10 @@ static inline __attribute__((always_inline)) void voz_ee_lote(DspRapido *d, unsi
             if (c->eon & bit) ec[1] = clamp16(ec[1] + x);
         }
     }
+    v->pos_interp = pos;
+    v->envelope = env;
+    v->brr_endereco = brr_end;
+    v->brr_offset = brr_off;
     r[8] = (uint8_t)(envx >> 4u);
     r[9] = (uint8_t)((uint32_t)sv >> 8u);
     d->regs[0x7c] = (uint8_t)(d->regs[0x7c] | looped);
@@ -665,14 +687,17 @@ static void dspr_lote(DspRapido *d, unsigned m) {
     for (i = 0; i < DSPR_VOZES; i++) {
         const unsigned soma = i ? 0u : 1u;
 #ifdef RNRR_SOM_SPU2
-        /* v4a: caminho curto para a voz que toca no SPU2 (aqui so o envelope e os eventos) e para a
+        /* (v4l: no som exato a voz muda NAO pode vir por aqui: ela continua decodificando o BRR, e o
+         * filtro do BRR do primeiro bloco depois do proximo key-on usa as 2 amostras anteriores do
+         * buffer; pular muda o som. Conferido: o PCM da corrida por roteiro muda.)
+         * v4a: caminho curto para a voz que toca no SPU2 (aqui so o envelope e os eventos) e para a
          * voz muda (release com envelope 0: nada muda que se ouca ou que o jogo leia; o driver nunca
          * le ENVX, OUTX nem ENDX). So sem key-on/key-off da voz no lote e sem o reset do FLG. */
         {
             const uint8_t bit = (uint8_t)(1u << i);
             DsprVoz *v = &d->voz[i];
             int curta = !v->key_on_atraso && !(d->regs[0x6c] & 0x80u) &&
-                        ((d->spu2_vozes & bit) || (v->envelope == 0 && v->modo == 0u));
+                        (DSPR_NO_SPU2(d, bit) || (v->envelope == 0 && v->modo == 0u));
 #ifndef RNRR_DSP_CTX_ANTIGO
             if (kmask & bit) curta = 0;   /* (pos0 tem os KON/KOFF de ctx[1]) */
 #else
@@ -682,7 +707,7 @@ static void dspr_lote(DspRapido *d, unsigned m) {
 #endif
             if (curta) {
                 uint8_t *r = d->regs + (i << 4u);
-                const int no_spu2 = (d->spu2_vozes & bit) != 0;
+                const int no_spu2 = DSPR_NO_SPU2(d, bit);
                 MED_INI(tmc);
 #ifndef RNRR_DSP_ENVELOPE_TODA_AMOSTRA
                 /* v4h: o envelope so muda quando o contador dispara a taxa (ou o modo muda): com o
