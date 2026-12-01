@@ -468,3 +468,9 @@ Pedido do Guilherme: "Pode ir pra lógica do jogo".
   - 2P (tela dividida, os dois acelerando): TELA 60 em quase todos os segundos, com 10,7-12,5 ms. Em 2 segundos deu TELA 58 (14,0-14,7 ms, 2 pulos). No v4j eram TELA 44-58, 12,8-16,6 ms e até 16 pulos.
   - Som sem faltas e 60 passos por segundo nos dois.
   - O caminho para o 2P no console é: título → START → NEW GAME → **DOWN + X no menu 1/2 PLAYER** (aparece logo depois do NEW GAME e some sozinho) → dificuldade → X nas lojas dos dois controles → START RACE nos dois.
+- Som exato com o v4k (`SOM_EXATO=1`, DSP do SNES inteiro no EE, sem o SPU2), console, corrida em Chem VI, os jogadores acelerando:
+  - 1P: TELA 60 em quase todos os segundos, com 11,0-14,4 ms. Um segundo com 1 pulo.
+  - 2P: TELA 60 em ~80% dos segundos, com 12,4-15,7 ms. No resto 55-59 (até 5 pulos), nunca abaixo de 55.
+  - A fila do som nunca esvaziou.
+  - Comparado com o SPU2 (v4k): +2-3 ms por passo. Bem acima do v4j com SPU2 no 2P (44-58).
+  - Ficou como ELF à parte (`APPS/RNRR/RNRR_SOM_EXATO.ELF`) para o Guilherme decidir o padrão.
