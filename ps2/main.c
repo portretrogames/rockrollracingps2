@@ -185,7 +185,8 @@ static bool start_audio(void) {
   audio_capacity = audsrv_available();  /* buffer vazio = sua capacidade */
   /* Dois quadros normais, como no Mario. O buffer do audsrv a 32 kHz estereo
      tem 13.640 bytes (10 x feed_size, audsrv.c), mas o set_format comeca com a
-     leitura no meio: o primeiro audsrv_available da 6.820. Exigir
+     leitura no meio: o primeiro audsrv_available da 6.820 (v4l: a 48 kHz, no som
+     exato, sao 20.480 e 10.240; o passo manda ~3.200 bytes). Exigir
      RNRR_MAX_AMOSTRAS * 8 (16 KB) deixava o jogo sempre sem som. Os quadros raros
      com o dobro de som vao inteiros se couberem, ou ficam de fora. */
   return audio_capacity >= RNRR_AMOSTRAS * 4 * 2;

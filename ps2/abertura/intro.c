@@ -22,7 +22,15 @@
 
 #define W 320
 #define H 224
-#define RATE 32000           /* o formato que main.c ja configurou no audsrv */
+/* RATE: a taxa que main.c configurou no audsrv (a vinheta vai direto a ele). v4l: no som exato o
+   audsrv esta a 48 kHz; no SPU2 continua a 32 kHz. O bip dos menus e outra coisa: ele vai junto com
+   o som do jogo por rnrr_som_menu (32 kHz, convertido em main.c), por isso usa BLIP_RATE. */
+#ifdef RNRR_SOM_SPU2
+#define RATE 32000
+#else
+#define RATE 48000
+#endif
+#define BLIP_RATE 32000
 
 extern unsigned char msx[];  /* fonte 8x8 da libdebug do PS2SDK (scr_printf) */
 
@@ -308,13 +316,13 @@ static void present(GSGLOBAL *gs, GSTEXTURE *tex, bool p480, int bright) {
    IOP le o buffer circular sem parar e, se nada novo chega, toca de novo o
    que ficou nele (o bip repetia a cada 0,1 s). rnrr_som_menu() manda o bip
    junto com o silencio de cada quadro dos menus. */
-#define BLIP_FRAMES (RATE / 25)
+#define BLIP_FRAMES (BLIP_RATE / 25)
 static int16_t blip_buf[BLIP_FRAMES];
 static int blip_pos = BLIP_FRAMES;  /* amostras do bip que ja tocaram */
 void rnrr_blip(bool audio_ok) {
   if (!audio_ok) return;
   if (!blip_buf[1]) {
-    float a = 2 * 3.14159265f * 880.0f / RATE;
+    float a = 2 * 3.14159265f * 880.0f / BLIP_RATE;
     for (int i = 0; i < BLIP_FRAMES; i++) {
       float env = 1.0f - (float)i / BLIP_FRAMES;
       blip_buf[i] = (int16_t)(sinf(a * i) * env * env * 0.18f * 32767);

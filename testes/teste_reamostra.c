@@ -16,7 +16,9 @@ int main(int argc, char **argv) {
     if (argc != 3) { fprintf(stderr, "uso: %s entrada32k.raw saida48k.raw\n", argv[0]); return 2; }
     f = fopen(argv[1], "rb");
     if (!f) { perror(argv[1]); return 1; }
-    fseek(f, 0, SEEK_END); tam = ftell(f); fseek(f, 0, SEEK_SET);
+    if (fseek(f, 0, SEEK_END) || (tam = ftell(f)) <= 0 || tam % 4 || fseek(f, 0, SEEK_SET)) {
+        fprintf(stderr, "%s: tamanho invalido (precisa ser PCM estereo de 16 bits)\n", argv[1]); return 1;
+    }
     n = (unsigned)(tam / 4);
     in = malloc((size_t)n * 4u); o1 = malloc(((size_t)n * 3u / 2u + 4u) * 4u); o2 = malloc(((size_t)n * 3u / 2u + 4u) * 4u);
     if (!in || !o1 || !o2 || fread(in, 4, n, f) != n) { fprintf(stderr, "leitura\n"); return 1; }
@@ -31,8 +33,8 @@ int main(int argc, char **argv) {
     m2 = ream_converte(&b, in, n, o2);
     if (m1 != m2 || memcmp(o1, o2, (size_t)m1 * 4u)) { fprintf(stderr, "ERRO: em pedacos difere de tudo de uma vez\n"); return 1; }
     f = fopen(argv[2], "wb");
-    if (!f || fwrite(o1, 4, m1, f) != m1) { perror(argv[2]); return 1; }
-    fclose(f);
+    if (!f || fwrite(o1, 4, m1, f) != m1 || fclose(f)) { perror(argv[2]); return 1; }
+    free(in); free(o1); free(o2);
     printf("%u amostras de 32 kHz -> %u de 48 kHz (em pedacos = tudo de uma vez)\n", n, m1);
     return 0;
 }
