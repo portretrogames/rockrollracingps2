@@ -33,7 +33,7 @@ static struct {
     uint8_t obj_gs[GS_LINHAS];    /* linha com os OBJ pelos sprites do GS */
     int m1_y0, m1_y1;             /* linhas com OBJ por sprites ainda nao enviadas (y0 > y1: nenhuma) */
     uint32_t z_gs;                /* Z usados pelos sprites */
-    GsObjCel cel[4096];
+    GsObjCel cel[128 * 64 * 2];   /* revisao: o maximo (128 OBJ de 64x64, duas vezes na volta do topo) */
     int obj_gs_liga;
 } G;
 
@@ -129,7 +129,12 @@ static unsigned celulas(int y0, int y1) {
             for (ty = 0; ty < th; ty++) {
                 const int cy = yb + (int)(ty << 3);
                 const unsigned my = o->vf ? th - 1u - ty : ty, linha = (((o->chr >> 4) + my) & 15u) << 4;
+                int yy, alguma = 0;
                 if (cy > y1 || cy + 8 <= y0) continue;
+                /* revisao: so a linha de tiles que cobre alguma linha pelos sprites (as outras do
+                 * lote sao refeitas no fim): menos trabalho e nada das linhas que passam do limite */
+                for (yy = cy < y0 ? y0 : cy; yy < cy + 8 && yy <= y1; yy++) if (G.obj_gs[yy] == 1u) { alguma = 1; break; }
+                if (!alguma) continue;
                 for (tx = 0; tx < tw; tx++) {
                     const int cx8 = o->x + (int)(tx << 3);
                     const unsigned mx = o->hf ? tw - 1u - tx : tx;
@@ -141,6 +146,7 @@ static unsigned celulas(int y0, int y1) {
                     c->x = (int16_t)cx8; c->y = (int16_t)cy;
                     c->tile = (uint16_t)(((ad * 2u) & 0xffffu) >> 5);
                     c->pal = o->pal; c->z = (uint8_t)(G.zref[o->pri & 3u] >> 24); c->hf = o->hf; c->vf = o->vf;
+                    G.z_gs |= 1u << (c->z & 31u);   /* revisao: so os Z das celulas emitidas */
                 }
             }
         }
@@ -199,6 +205,7 @@ static void g_linha_d(void *ctx, JSV10_2Ppu *p, unsigned raster_y, unsigned y, i
         }
         if (usa) {
             ox0 = 1u; ox1 = 0u;                    /* nenhum OBJ pelo caminho da linha */
+            p->range_over = 0u; p->time_over = 0u; /* revisao: como o obj_linha_x (linha sem sobra) */
             G.obj_gs[y] = 2u;                      /* plano usado (2: sem OBJ a mostrar; 1: com) */
         } else {
             MED_INI(tm);
@@ -238,7 +245,6 @@ obj:
         G.info.linhas_obj_gs++;
         if ((int)y < G.m1_y0) G.m1_y0 = (int)y;
         if ((int)y > G.m1_y1) G.m1_y1 = (int)y;
-        for (l = 0; l < 4u; l++) G.z_gs |= 1u << ((G.zref[l] >> 24) & 31u);
         return;
     }
     if (ox0 > ox1) return;                      /* nenhum OBJ na linha */

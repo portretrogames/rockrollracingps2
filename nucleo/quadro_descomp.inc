@@ -27,13 +27,21 @@ static uint8_t q_cic_ctx(uint8_t banco, uint16_t pc, unsigned ctx, unsigned ms) 
 /* escrita de hardware dos lacos (na conferencia vai para um registro em vez do PPU) */
 #ifdef RNRR_CONFERE_ROTINAS
 typedef struct { uint32_t a, vclock; uint8_t v; } QEscHw;
-static struct { int logando, original; QEscHw c[512], o[512]; unsigned nc, no; } g_hw;
+static struct { int logando, original; QEscHw c[512], o[512]; unsigned nc, no; uint32_t hc, ho; } g_hw;
+/* revisao: resumo (FNV-1a) de todas as escritas, alem das 512 primeiras guardadas */
+static inline uint32_t q_hw_hash(uint32_t h, uint32_t a, uint8_t v, uint32_t vc) {
+    const uint32_t k[3] = {a, v, vc};
+    unsigned i, b;
+    for (i = 0; i < 3u; i++) for (b = 0; b < 4u; b++) { h ^= (k[i] >> (8u * b)) & 0xffu; h *= 16777619u; }
+    return h;
+}
 #endif
 static inline void q_hw_escreve(JSV10_2Machine *m, uint32_t a, uint8_t v) {
 #ifdef RNRR_CONFERE_ROTINAS
     if (g_hw.logando) {
         if (g_hw.nc < 512u) { g_hw.c[g_hw.nc].a = a; g_hw.c[g_hw.nc].v = v; g_hw.c[g_hw.nc].vclock = Q.vclock; }
         g_hw.nc++;
+        g_hw.hc = q_hw_hash(g_hw.hc, a, v, Q.vclock);
         m->open_bus = v;
         return;
     }

@@ -345,9 +345,9 @@ static void q_confere_entra(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento) {
     /* a espera do som mexe no SPC700 (nao da para desfazer): conferida pelo CRC do som */
     if (cpu->pc == 0xFC6Fu || cpu->pc == 0xFC9Eu || cpu->pc == 0xFC59u || cpu->pc == 0xFC9Bu) return;   /* e a voz do locutor (v4b) */
     memcpy(g_cr_antes, m->wram, sizeof(g_cr_antes));
-    g_hw.logando = 1; g_hw.nc = 0;   /* v4f: escritas de hardware do C vao para o registro */
+    g_hw.logando = 1; g_hw.nc = 0; g_hw.hc = 2166136261u;   /* v4f: escritas de hardware do C vao para o registro */
     if (!q_rotina_c(m, cpu, evento)) { g_hw.logando = 0; return; }
-    g_hw.logando = 0; g_hw.original = 1; g_hw.no = 0;
+    g_hw.logando = 0; g_hw.original = 1; g_hw.no = 0; g_hw.ho = 2166136261u;
     g_cr.cpu = *cpu; g_cr.ob = m->open_bus; g_cr.vclock = Q.vclock; g_cr.instr = Q.info.instrucoes;
     memcpy(g_cr.wram, m->wram, sizeof(g_cr.wram));
     g_cr.pc_ini = antes.pc;
@@ -366,7 +366,7 @@ static void q_confere_sai(JSV10_2Machine *m, const JSCPU *cpu) {
           g_cr.vclock != Q.vclock || g_cr.ob != m->open_bus;
     {   /* v4f: escritas de hardware iguais (endereco, valor e vclock) */
         unsigned i, nn = g_hw.nc < 512u ? g_hw.nc : 512u;
-        if (g_hw.nc != g_hw.no) { dif = 1; printf("LACO 80:%04X: %u escritas de hardware no C, %u nas originais\n", g_cr.pc_ini, g_hw.nc, g_hw.no); }
+        if (g_hw.nc != g_hw.no || g_hw.hc != g_hw.ho) { dif = 1; printf("LACO %04X: %u escritas de hardware no C, %u nas originais (resumo %08X / %08X)\n", g_cr.pc_ini, g_hw.nc, g_hw.no, (unsigned)g_hw.hc, (unsigned)g_hw.ho); }
         else for (i = 0; i < nn; i++)
             if (g_hw.c[i].a != g_hw.o[i].a || g_hw.c[i].v != g_hw.o[i].v || g_hw.c[i].vclock != g_hw.o[i].vclock) {
                 dif = 1; printf("LACO 80:%04X: escrita %u difere: C %06X=%02X em %u, original %06X=%02X em %u\n", g_cr.pc_ini, i,
@@ -390,6 +390,7 @@ static void q_hw_registra(uint32_t a, uint8_t v) {
     if (!g_cr.ativo || !g_hw.original) return;
     if (g_hw.no < 512u) { g_hw.o[g_hw.no].a = a; g_hw.o[g_hw.no].v = v; g_hw.o[g_hw.no].vclock = Q.vclock; }
     g_hw.no++;
+    g_hw.ho = q_hw_hash(g_hw.ho, a, v, Q.vclock);
 }
 
 unsigned long js_quadro_rotinas_resumo(void) {
