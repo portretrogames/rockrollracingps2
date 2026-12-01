@@ -463,3 +463,8 @@ Pedido do Guilherme: "Pode ir pra lógica do jogo".
   - (BAIXA) O enum dos laços em C ganhou o prefixo `QR_`.
   - (BAIXA) Com `RNRR_CONFERE_CPU`, o `RNRR_PERFIL_MODELO` não conta duas vezes.
   - Mesmos CRCs e resumos; `check.sh` igual.
+- Console (jogo de verdade, `RNRR_PERF_LOG`, corrida em Chem VI):
+  - 1P acelerando: TELA 60 o tempo todo, 0 pulos, 8,4-11,4 ms por quadro desenhado. No v4j eram TELA 53-59, 11,6-15,1 ms e 1-7 pulos por segundo.
+  - 2P (tela dividida, os dois acelerando): TELA 60 em quase todos os segundos, com 10,7-12,5 ms. Em 2 segundos deu TELA 58 (14,0-14,7 ms, 2 pulos). No v4j eram TELA 44-58, 12,8-16,6 ms e até 16 pulos.
+  - Som sem faltas e 60 passos por segundo nos dois.
+  - O caminho para o 2P no console é: título → START → NEW GAME → **DOWN + X no menu 1/2 PLAYER** (aparece logo depois do NEW GAME e some sozinho) → dificuldade → X nas lojas dos dois controles → START RACE nos dois.
