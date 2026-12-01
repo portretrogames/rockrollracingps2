@@ -375,7 +375,7 @@ extern "C" unsigned long g_cd_le[128];
 unsigned long g_cd_le[128];
 extern "C" unsigned long g_cd[24];
 #endif
-#if defined(RNRR_DSP_AMOSTRA)&&defined(RNRR_SMP_RAPIDO)&&defined(RNRR_SOM_SPU2)&&!defined(RNRR_DSP_SEM_ATRASO)
+#if defined(RNRR_DSP_AMOSTRA)&&defined(RNRR_SMP_RAPIDO)&&defined(RNRR_SOM_SPU2)&&!defined(RNRR_DSP_SEM_ATRASO)&&!defined(RNRR_CONFERIR)&&!defined(RNRR_DSP_EXATO)
 /* v4j: o SPC700 le e escreve os registradores do DSP ~110 vezes por passo, e cada vez o DSP
  * andava antes (lotes de 1 amostra em 60% das vezes); o driver so le registradores que o DSP nao
  * muda (volume, pitch, SRCN, GAIN, MVOL, KOF) e 90% das escritas repetem o valor. Quando o DSP

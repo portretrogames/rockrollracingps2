@@ -433,6 +433,7 @@ uint8_t dspr_le(const DspRapido *d, uint8_t reg) { return d->regs[reg & 0x7fu]; 
 
 /* O estado global avancado no meio da amostra (entre a voz 7 e a voz 0): latches, KON/KOFF a
  * cada duas amostras, contador do envelope e ruido. Depende so dos registradores. */
+/* (v4j: o lote tem uma copia disto sem a divisao, em dspr_lote: mudou um, mude o outro) */
 static void avanca_global(DsprGlobal *g, const uint8_t *regs) {
     /* latches lidos a cada amostra (DIR so depois da voz 0, que ainda usa o anterior) */
     g->pmon = (uint8_t)(regs[0x2d] & 0xfeu);
@@ -494,7 +495,9 @@ void dspr_amostra(DspRapido *d) {
  * amostra por amostra. Resultado igual ao caminho amostra a amostra. */
 static void dspr_lote(DspRapido *d, unsigned m) {
     DsprGlobal *ctx = d->lote.ctx, pos0;
+#ifndef RNRR_DSP_CTX_ANTIGO
     uint8_t kmask;   /* KON/KOFF de ctx[0..m] (a voz com o bit nao vai pelo caminho curto) */
+#endif
     int32_t (*mix)[2] = d->lote.mix, (*eco)[2] = d->lote.eco;
     int32_t *ant = d->lote.sa, *cur = d->lote.sb, *t, saida0_ultima = d->saida_voz;
     unsigned s, i;
@@ -507,7 +510,7 @@ static void dspr_lote(DspRapido *d, unsigned m) {
     ctx[0] = d->g;
 #ifndef RNRR_DSP_CTX_ANTIGO
     {
-        /* v4j: o mesmo do avanca_global amostra por amostra, com os registradores parados no lote:
+        /* v4j: o mesmo do avanca_global amostra por amostra (mudou um, mude o outro), com os registradores parados no lote:
          * a taxa do ruido (FLG) e fixa, entao o disparo do contador vem de uma contagem regressiva
          * (contador + o_) mod periodo (o periodo divide 0x7800: a volta do contador nao muda nada),
          * sem a divisao por 3 ou 5 de toda amostra. kmask junta os KON/KOFF que as vozes veem. */
@@ -547,7 +550,6 @@ static void dspr_lote(DspRapido *d, unsigned m) {
         if (!s) pos0 = ctx[1];
         ctx[s + 1].dir = d->regs[0x5d];
     }
-    kmask = 0xffu;
 #endif
     mix[0][0] = d->mix[0]; mix[0][1] = d->mix[1];
     eco[0][0] = d->eco_saida[0]; eco[0][1] = d->eco_saida[1];
@@ -771,16 +773,18 @@ void dspr_amostras(DspRapido *d, unsigned n) {
 #ifdef RNRR_SOM_SPU2
 /* v4j: o DSP pode ficar para depois (o SPC700 le um registrador que o DSP nao muda, ou escreve o
  * mesmo valor) sem mudar nada do que sai, se as amostras que faltam rodam igual em qualquer
- * momento: todas as vozes no SPU2 ou mudas (a ARAM que elas leem so anda o endereco do BRR, que
- * nao sai em nada: o key-on recomeca; com KOFF elas vao pelo caminho inteiro, que le a ARAM, mas so
- * para isso), sem key-on pendente (o key-on le a ARAM e as paginas recem-escritas), sem o reset do
- * FLG, eco sem escrita e sem som (EVOL/EFB 0: o historico do eco, lido da ARAM, so entra no FIR).
- * Qualquer mudanca disso passa por uma escrita com valor novo, que faz o DSP andar antes. */
+ * momento: todas as vozes no SPU2 ou mudas pelo caminho curto (sem leitura da ARAM), sem KOFF (a
+ * voz com KOFF vai pelo caminho inteiro, que le o cabecalho BRR e muda o ENDX), sem key-on
+ * pendente (o key-on le a ARAM e as paginas recem-escritas), sem o reset do FLG, eco sem escrita e
+ * sem som (EVOL/EFB 0). Qualquer mudanca disso passa por uma escrita com valor novo, que faz o DSP
+ * andar antes. Unico ponto que nao fica igual: o historico do eco (8 amostras, lido da ARAM no fim
+ * do lote) so entra no FIR se EVOL/EFB forem ligados; ligados, as 8 primeiras amostras do eco
+ * podem ler a ARAM de outro instante (o jogo nunca liga o eco: medido). */
 int dspr_pode_atrasar(const DspRapido *d) {
     const uint8_t *r = d->regs;
     unsigned i;
-    if (!(r[0x6c] & 0x20u) || (r[0x6c] & 0x80u) || r[0x2c] || r[0x3c] || r[0x0d] ||
-        d->g.novo_key_on || d->g.key_on) return 0;
+    if (!(r[0x6c] & 0x20u) || (r[0x6c] & 0x80u) || r[0x2c] || r[0x3c] || r[0x0d] || r[0x5c] ||
+        d->g.novo_key_on || d->g.key_on || d->g.key_off) return 0;
     for (i = 0; i < DSPR_VOZES; i++) {
         const DsprVoz *v = &d->voz[i];
         if (v->key_on_atraso || (!(d->spu2_vozes & (1u << i)) && (v->envelope != 0 || v->modo != 0u))) return 0;
