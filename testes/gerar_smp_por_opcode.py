@@ -37,6 +37,9 @@ def main():
         if len(cs) != 1:
             raise SystemExit(f"opcode {op:#04x} tem {len(cs)} corpos diferentes: nao da para juntar")
     os.makedirs(os.path.dirname(os.path.abspath(saida)), exist_ok=True)
+    # o laco primeiro: se ele falhar, nenhum dos dois arquivos troca (v4i)
+    laco = os.path.join(os.path.dirname(os.path.abspath(saida)), "smp_laco.inc")
+    temp_laco = escreve_laco({op: next(iter(cs)) for op, cs in por_op.items()}, laco)
     temp = saida + ".tmp"
     with open(temp, "w", encoding="utf-8") as f:
         f.write("/* gerado por testes/gerar_smp_por_opcode.py dos corpos da base - nao editar */\n")
@@ -44,10 +47,9 @@ def main():
         for op in sorted(por_op):
             f.write(f"case 0x{op:02x}u: {{\n  {next(iter(por_op[op]))}\n}}\n")
         f.write("default: sc_aot_fail(3u,current_static_pc,0xffu,guard_byte); break;\n")
-    os.replace(temp, saida)  # so troca o arquivo quando ele esta inteiro
-    print(f"SPC700: {len(corpos)} enderecos -> {len(por_op)} opcodes em {saida}")
-    escreve_laco({op: next(iter(cs)) for op, cs in por_op.items()},
-                 os.path.join(os.path.dirname(os.path.abspath(saida)), "smp_laco.inc"))
+    os.replace(temp, saida)      # so troca os arquivos quando os dois estao inteiros; o laco por
+    os.replace(temp_laco, laco)  # ultimo (o build refaz se ele for mais velho que o outro)
+    print(f"SPC700: {len(corpos)} enderecos -> {len(por_op)} opcodes em {saida} e {laco}")
     return 0
 
 
@@ -82,7 +84,8 @@ def escreve_laco(corpos, saida):
     """v4i: smp_laco.inc para o laco do SPC700 (nucleo/v10_2_audio/smp/laco.cpp): os mesmos
     corpos, com os passos dos opcodes de varios passos em seguida. Entre um passo e o outro,
     RL_PASSO(n) faz a parada do enter (fim da sincronizacao ou laco ocioso em 0457) com o
-    opcode_cycle do passo feito, e o op_step faz o resto como antes."""
+    opcode_cycle do passo feito, e o op_step faz o resto como antes. Grava num temporario e
+    devolve o nome dele (main troca os dois arquivos juntos)."""
     temp = saida + ".tmp"
     with open(temp, "w", encoding="utf-8") as f:
         f.write("/* gerado por testes/gerar_smp_por_opcode.py dos corpos da base - nao editar */\n")
@@ -101,7 +104,7 @@ def escreve_laco(corpos, saida):
                 corpo = "\n  ".join(linhas)
             f.write(f"case 0x{op:02x}u: {{\n  {corpo}\n}}\n")
         f.write("default: sc_aot_fail(3u,current_static_pc,0xffu,guard_byte); break;\n")
-    os.replace(temp, saida)
+    return temp
 
 
 if __name__ == "__main__":

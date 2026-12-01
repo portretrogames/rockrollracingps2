@@ -16,8 +16,8 @@
  *  - o laco ocioso (0457) volta para o enter, que tenta o rnrr_ocioso como antes; o mesmo se
  *    um opcode de varios passos chega em 0457 no meio (o enter faria a mesma tentativa);
  *  - com rastreio ligado nao entra (o op_step chama as funcoes de rastreio).
- * -DRNRR_SEM_SMP_LACO desliga. */
-#if defined(RNRR_SMP_RAPIDO) && !defined(RNRR_SEM_SMP_LACO)
+ * -DRNRR_SEM_SMP_LACO desliga (e o -DRNRR_SMP_POR_PC, que volta ao despacho por endereco). */
+#if defined(RNRR_SMP_RAPIDO) && !defined(RNRR_SEM_SMP_LACO) && !defined(RNRR_SMP_POR_PC)
 #define RNRR_SMP_LACO 1
 
 static alwaysinline unsigned rl_io_n() { return 1u; }
@@ -93,10 +93,8 @@ static alwaysinline uint8 rl_ror(SMP::Flags &p, uint8 x) {
 #endif
 
 #ifdef RNRR_CONTA_LACO
-/* PC: quantas instrucoes o laco fez e quantas chamadas (impresso no fim do programa) */
-}
-#include <cstdio>
-namespace SC_STATIC_SNES {
+/* PC: quantas instrucoes o laco fez e quantas chamadas (impresso no fim do programa;
+ * o <cstdio> vem do smp.cpp) */
 static struct ContaLaco { unsigned long long instr = 0, chamadas = 0, vazias = 0, meio = 0, faixa[6] = {0};
   ~ContaLaco() { std::fprintf(stderr, "laco do SPC700: %llu instrucoes em %llu chamadas (%llu vazias, %llu paradas no meio de um opcode)\n",
                               instr, chamadas, vazias, meio);
@@ -169,9 +167,9 @@ bool SMP::rnrr_laco() {
 #define op_rol(x) rl_rol(regs.p, x)
 #define op_ror(x) rl_ror(regs.p, x)
 /* entre dois passos de um opcode de varios passos, a parada do enter: no fim da sincronizacao
- * (ou com o som parado: sc_aot_fail zera o clock) e no laco ocioso (o enter tenta o
+ * (ou com o som parado) e no laco ocioso (o enter tenta o
  * rnrr_ocioso em 0457 mesmo no meio de um opcode); o op_step faz o resto como antes */
-#define RL_PASSO(n_) do { if (clock + (int32)cic >= 0 || regs.pc == 0x0457u) { opcode_cycle = (n_); RL_CONTA_MEIO(); goto meio; } } while (0)
+#define RL_PASSO(n_) do { if (clock + (int32)cic >= 0 || regs.pc == 0x0457u || sc_aot_failed_value) { opcode_cycle = (n_); RL_CONTA_MEIO(); goto meio; } } while (0)
 
   for (;;) {
     const uint16 pc0 = regs.pc;
@@ -189,7 +187,16 @@ bool SMP::rnrr_laco() {
     current_static_pc = pc0; guard_byte = op;
     sc_pc_atual = pc0; if (pc0 == SC_PROGRAMA_INICIO) sc_programa_iniciado = 1u;
     switch (op) {
+/* um corpo que chame o acesso do objeto direto (clock/regs do objeto atrasados aqui) nao compila */
+#define op_read(...) RL_PROIBIDO_op_read
+#define op_write(...) RL_PROIBIDO_op_write
+#define op_read_discard(...) RL_PROIBIDO_op_read_discard
+#define tick(...) RL_PROIBIDO_tick
       #include "smp_laco.inc"
+#undef op_read
+#undef op_write
+#undef op_read_discard
+#undef tick
     }
     if (sc_aot_failed_value) break;
   }

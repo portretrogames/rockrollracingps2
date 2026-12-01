@@ -1,5 +1,8 @@
 #include "../static_snes.hpp"
 #define SMP_CPP
+#ifdef RNRR_CONTA_LACO
+#include <cstdio>   /* contas do laco do SPC700 (laco.cpp) */
+#endif
 #ifdef RNRR_PERFIL_SPC
 extern "C" uint32_t g_perfil_spc[65536];
 #endif

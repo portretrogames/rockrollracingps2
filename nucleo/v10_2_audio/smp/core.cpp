@@ -4,7 +4,11 @@
 #include "../sc_static_apu.h"
 #ifdef RNRR_SMP_RAPIDO
 /* v4h: os acessos do SPC700 em linha no corpo de cada opcode (eram chamadas) */
+#ifdef RNRR_SMP_POR_PC
+#define SMP_EM_LINHA   /* v4i: os corpos por endereco (outros arquivos) chamam os acessos */
+#else
 #define SMP_EM_LINHA alwaysinline
+#endif
 alwaysinline void SMP::tick() { clock++; ciclos++; }
 alwaysinline void SMP::tick(unsigned clocks) { clock += clocks; ciclos += clocks; }
 void SMP::timers_em_dia() {
