@@ -279,6 +279,9 @@ static void video_abre(int modo, bool compat) {
     dma_ready = true;
   }
   if (gs) {
+#ifdef RNRR_QUADRO
+    gs_ps2_devolve();   /* v4l: o envio do desenho ao GS termina antes */
+#endif
     gsKit_vram_clear(gs);
     gsKit_deinit_global(gs);
   }
@@ -440,6 +443,9 @@ static bool flip_espera(void) {
 }
 
 static void present(void) {
+#ifdef RNRR_QUADRO
+  gs_ps2_devolve();   /* v4l: o envio do quadro ao GS termina e o gsKit volta (antes de qualquer gsKit) */
+#endif
   if (flip_id >= 0 && flip_trocar) {   /* a imagem anterior ja foi para a TV? */
     const uint32_t w = cpu_ticks();
     if (flip_espera()) {
@@ -460,6 +466,9 @@ static void present(void) {
     gs_desenho = false;
     rnrr_jogo_gs(NULL);
   }
+#endif
+#ifdef RNRR_QUADRO
+  gs_ps2_devolve();   /* v4l: os avisos (gs_ps2_sobe_ret) tambem saem sem esperar */
 #endif
   if (!gs_desenho) SyncDCache(pixels, pixels + RNRR_LARGURA * RNRR_ALTURA);
   gs->PrimAlphaEnable = GS_SETTING_OFF;
@@ -599,9 +608,9 @@ static void perf_step(bool draw, uint32_t ticks) {
              (unsigned)(g_medida_vezes[MED_DSP] / 60u), (unsigned)(g_medida_vezes[MED_DSP_LOTE] / 60u),
              MED_MS(MED_CPP(MED_DSP_LOTE)), MED_MS(MED_CPP(MED_DSP_CTX)));
       printf("RNRR medida desenho: LINHAS %u.%02u (OBJ DA LINHA %u.%02u, COPIA OBJ %u.%02u)"
-             " - TILES %u.%02u - FIM %u.%02u MS/IMAGEM\n",
+             " - TILES %u.%02u - FIM %u.%02u (ESPERA DO GIF %u.%02u) MS/IMAGEM\n",
              MED_MS(MED_CPD(MED_LINHA)), MED_MS(MED_CPD(MED_OBJ_LINHA)), MED_MS(MED_CPD(MED_OBJ_COPIA)),
-             MED_MS(MED_CPD(MED_PENDENTES)), MED_MS(MED_CPD(MED_FIM_QUADRO)));
+             MED_MS(MED_CPD(MED_PENDENTES)), MED_MS(MED_CPD(MED_FIM_QUADRO)), MED_MS(MED_CPD(MED_GIF_ESPERA)));
 #undef MED_CPP
 #undef MED_CPD
 #undef MED_MS
@@ -619,7 +628,9 @@ static void perf_step(bool draw, uint32_t ticks) {
 }
 
 static void ritmo_entregue(int amostras);   /* v3y: ritmo pelo som (mais abaixo) */
-static void ritmo_acerta(unsigned fila);    /* v4e */
+#ifdef RNRR_SOM_SPU2
+static void ritmo_acerta(unsigned fila);    /* v4e (so com o SPU2: o nivel vem no RPC dos eventos) */
+#endif
 
 /* v3y: entrega o som do passo ao audsrv sem jogar nada fora: em pedacos de ate 4 KB, esperando
    lugar no anel (o ritmo do laco o mantem perto do alvo, entao quase nunca espera). A espera tem
@@ -833,10 +844,12 @@ static int ritmo_passos_a_pular(void) {
 /* O que cada passo entregou: as amostras de som (com som) ou o tempo de um passo (sem). */
 /* v4e: o nivel real do anel do audsrv (amostras; confiavel agora que o leitor para quando falta
    som) acerta a estimativa, que descia enquanto o IOP segurava som num bloco em silencio. */
+#ifdef RNRR_SOM_SPU2
 static void ritmo_acerta(unsigned fila) {
   ritmo_nivel();
   ritmo_nivel_ticks = fila >= RITMO_MAX_TICKS / RITMO_TICKS_AMOSTRA ? RITMO_MAX_TICKS : fila * RITMO_TICKS_AMOSTRA;
 }
+#endif
 static void ritmo_entregue(int amostras) {
   static unsigned sem_som_aceito;   /* passos seguidos sem o audsrv aceitar nada */
   if (sound) {

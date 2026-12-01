@@ -201,7 +201,18 @@ static void g_linha_d(void *ctx, JSV10_2Ppu *p, unsigned raster_y, unsigned y, i
         if (usa) {
             for (l = 0; l < 4u; l++) zl[l] = (uint32_t)(js_v10_2_ppu_prio_obj(p, mode, l) & 0xffu) << 24;
             if (!G.oq_chave) { memcpy(&G.oq, q, sizeof(G.oq)); G.oq_chave = q->chave; memcpy(G.zref, zl, sizeof(zl)); }
-            else if (G.oq_chave != q->chave || memcmp(G.zref, zl, sizeof(zl))) usa = 0;
+            else if (G.oq_chave != q->chave || memcmp(G.zref, zl, sizeof(zl))) {
+#ifndef RNRR_OBJ_PLANO_UNICO
+                /* v4l: o plano mudou no meio do quadro (2 jogadores: cada metade da tela tem os seus
+                 * OBJ). Os OBJ das linhas do plano anterior saem agora, com a VRAM e a CGRAM delas (se
+                 * alguma tivesse mudado, o lote ja teria saido), e o plano novo vale daqui para baixo.
+                 * Antes as linhas do segundo plano iam linha a linha. -DRNRR_OBJ_PLANO_UNICO volta. */
+                desenha_pendentes(p);
+                memcpy(&G.oq, q, sizeof(G.oq)); G.oq_chave = q->chave; memcpy(G.zref, zl, sizeof(zl));
+#else
+                usa = 0;
+#endif
+            }
         }
         if (usa) {
             ox0 = 1u; ox1 = 0u;                    /* nenhum OBJ pelo caminho da linha */

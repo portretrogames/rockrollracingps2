@@ -12,6 +12,7 @@
 #include <string.h>
 #include <kernel.h>
 #include "gs_ps2.h"
+#include "medida.h"   /* v4l: -DRNRR_MEDE_PARTES mede a espera do canal do GIF */
 /* o gsKit (dmaKit) e o ps2sdk definem os mesmos numeros de canal */
 #undef DMA_CHANNEL_VIF0
 #undef DMA_CHANNEL_VIF1
@@ -52,9 +53,14 @@ enum { ATST_EQUAL = 4, ATST_GREATER = 6, ZTST_ALWAYS = 1, ZTST_GREATER = 3 };
 #define UV(u, v) ((u64x)((u) & 0x3fff) | ((u64x)((v) & 0x3fff) << 16))
 #define SCISSOR(x0, x1, y0, y1) ((u64x)(x0) | ((u64x)(x1) << 16) | ((u64x)(y0) << 32) | ((u64x)(y1) << 48))
 
-/* pacote do GIF */
+/* pacote do GIF. v4l: dois pacotes alternados: um vai ao GIF pela DMA enquanto o EE monta o
+ * outro (antes o EE esperava a DMA terminar a cada envio: ~0,4 ms por imagem no 2P). */
 enum { PAC_QW = 49152 };
-static u64x g_pac[PAC_QW * 2] __attribute__((aligned(64)));
+static u64x g_pacs[2][PAC_QW * 2] __attribute__((aligned(64)));
+static u64x *g_pac = g_pacs[0];
+static unsigned g_pac_i;      /* o pacote que esta sendo montado */
+static bool g_em_voo;         /* um envio pode ainda estar na DMA */
+static bool g_devolver;       /* falta devolver o contexto ao gsKit (gs_ps2_devolve) */
 static unsigned g_n;          /* em u64 */
 static unsigned g_ad;         /* inicio do bloco A+D aberto (+1), 0 = nenhum */
 static bool g_falhou;
@@ -96,13 +102,21 @@ static void envia(void) {
     if (!g_n) return;
     g_pac[g_n++] = TAG(0, 1, 0, 0); g_pac[g_n++] = 0;   /* fim do pacote (EOP) */
     FlushCache(0);
-    /* espera limitada (~1 s): se o GIF nao andar, o desenho volta ao software (main.c) */
-    if (dma_channel_wait(DMA_CHANNEL_GIF, 100000000) < 0 ||
-        dma_channel_send_normal(DMA_CHANNEL_GIF, g_pac, (int)(g_n / 2u), 0, 0) < 0 ||
-        dma_channel_wait(DMA_CHANNEL_GIF, 100000000) < 0) {
-        if (!g_falhou) printf("RNRR GS: o canal do GIF nao respondeu; desenho volta ao EE\n");
-        g_falhou = true;
+    /* espera limitada (~1 s) pelo envio anterior: se o GIF nao andar, o desenho volta ao software
+     * (main.c). v4l: sem esperar este envio terminar (o proximo pacote e o outro buffer). */
+    {
+        int ok;
+        MED_INI(tme);
+        ok = dma_channel_wait(DMA_CHANNEL_GIF, 100000000) >= 0 &&
+             dma_channel_send_normal(DMA_CHANNEL_GIF, g_pac, (int)(g_n / 2u), 0, 0) >= 0;
+        MED_FIM(MED_GIF_ESPERA, tme);
+        if (!ok) {
+            if (!g_falhou) printf("RNRR GS: o canal do GIF nao respondeu; desenho volta ao EE\n");
+            g_falhou = true;
+        } else g_em_voo = true;
     }
+    g_pac_i ^= 1u;
+    g_pac = g_pacs[g_pac_i];
     g_n = 0;
 }
 /* O gsKit alterna os dois contextos do GS a cada troca de tela: depois do nosso
@@ -123,10 +137,27 @@ static void restaura_gskit(void) {
     fecha_ad();
 }
 static void envia(void);
+/* v4l: o contexto volta ao gsKit (gsKit_setactive, que tambem manda pelo GIF) so no gs_ps2_devolve,
+ * antes de o main.c usar o gsKit: assim o envio do quadro corre na DMA enquanto o jogo segue. */
 static void envia_e_devolve(void) {
     restaura_gskit();
     envia();
-    if (!g_falhou) gsKit_setactive(g_gs);   /* revisao v4f: com o GIF parado o gsKit esperaria sem prazo */
+    g_devolver = true;
+}
+void gs_ps2_devolve(void) {
+    if (g_em_voo) {
+        MED_INI(tme);
+        if (!g_falhou && dma_channel_wait(DMA_CHANNEL_GIF, 100000000) < 0) {
+            printf("RNRR GS: o canal do GIF nao respondeu; desenho volta ao EE\n");
+            g_falhou = true;
+        }
+        MED_FIM(MED_GIF_ESPERA, tme);
+        g_em_voo = false;
+    }
+    if (g_devolver) {
+        g_devolver = false;
+        if (!g_falhou) gsKit_setactive(g_gs);   /* revisao v4f: com o GIF parado o gsKit esperaria sem prazo */
+    }
 }
 static void cabe(unsigned qw) { if (g_n / 2u + qw + 16u > PAC_QW) envia(); }
 static void ad(unsigned reg, u64x v) {
@@ -183,6 +214,7 @@ bool gs_ps2_prepara(GSGLOBAL *gs, uint32_t alvo) {
     S.ntl = 0; S.faixa_aberta = false;
     memset(S.soft, 0, sizeof(S.soft));
     g_n = 0; g_ad = 0;
+    g_em_voo = false; g_devolver = false;
     S.pronto = true;
     printf("RNRR GS: alvo %lx z %lx c2 %lx c4 %lx c8 %lx clut %lx obj %lx fim %lx (VRAM do gsKit ate %lx)\n",
            (unsigned long)S.alvo, (unsigned long)S.z, (unsigned long)S.c2, (unsigned long)S.c4, (unsigned long)S.c8,

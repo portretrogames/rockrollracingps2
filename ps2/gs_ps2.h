@@ -18,6 +18,8 @@ const GsAlvo *gs_ps2_alvo(void);
 bool gs_ps2_pronto(void);
 /* Refaz caches e CLUTs no proximo lote (a VRAM do SNES mudou sem o gancho ligado). */
 void gs_ps2_tudo_sujo(void);
+/* v4l: espera o envio do desenho ao GS e devolve o contexto ao gsKit; chamar antes de usar o gsKit */
+void gs_ps2_devolve(void);
 /* Sobe um retangulo de pontos CT32 (avisos e medidor na tela) por cima do quadro. */
 void gs_ps2_sobe_ret(const uint32_t *pix, unsigned pitch, unsigned x, unsigned y, unsigned w, unsigned h);
 #endif

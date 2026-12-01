@@ -219,9 +219,10 @@ static void contadores_soma(void) {
 }
 #endif
 
-typedef struct { unsigned quadro; uint16_t botoes; } Passo;
+typedef struct { unsigned quadro; uint16_t botoes, botoes2; uint8_t tem2; } Passo;   /* v4l: botoes2 = controle 2 */
 
-/* Le o roteiro; devolve o numero de passos ou -1 se estiver malformado. */
+/* Le o roteiro ("quadro:botoes" em hexa, ou "quadro:botoes/botoes2" para os dois controles, v4l);
+ * devolve o numero de passos ou -1 se estiver malformado. */
 static int le_roteiro(const char *texto, Passo *rot, unsigned max) {
     unsigned n = 0;
     const char *p = texto;
@@ -230,11 +231,21 @@ static int le_roteiro(const char *texto, Passo *rot, unsigned max) {
         unsigned long q = strtoul(p, &fim, 10);
         if (fim == p || *fim != ':') return -1;
         p = fim + 1;
-        unsigned long b = strtoul(p, &fim, 16);
-        if (fim == p || b > 0xFFFFul || (*fim != ',' && *fim != '\0')) return -1;
+        unsigned long b = strtoul(p, &fim, 16), b2 = 0;
+        int tem2 = 0;
+        if (fim == p || b > 0xFFFFul) return -1;
+        if (*fim == '/') {
+            const char *p2 = fim + 1;
+            b2 = strtoul(p2, &fim, 16);
+            if (fim == p2 || b2 > 0xFFFFul) return -1;
+            tem2 = 1;
+        }
+        if (*fim != ',' && *fim != '\0') return -1;
         if (n == max || (n > 0 && q < rot[n - 1].quadro)) return -1;
         rot[n].quadro = (unsigned)q;
         rot[n].botoes = (uint16_t)b;
+        rot[n].botoes2 = (uint16_t)b2;
+        rot[n].tem2 = (uint8_t)tem2;
         n++;
         p = *fim ? fim + 1 : fim;
     }
@@ -315,6 +326,7 @@ int main(int argc, char **argv) {
     while (q < quadros) {
         while (ir < (unsigned)nrot && roteiro[ir].quadro <= q) {
             js_v10_2_set_controller_state(&m, 0, roteiro[ir].botoes);
+            if (roteiro[ir].tem2) js_v10_2_set_controller_state(&m, 1, roteiro[ir].botoes2);
             ir++;
         }
 #if defined(RNRR_SO_LOGICA)
