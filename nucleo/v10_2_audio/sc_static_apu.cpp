@@ -33,7 +33,7 @@ extern "C" {
 #include <cstring>
 namespace SC_STATIC_SNES { CPU cpu; }
 /* PS2 v3q: ver sc_static_apu.h */
-extern "C" { uint16_t sc_pc_atual=0xffc0u; uint8_t sc_programa_iniciado=0u; int sc_rastreio_instrucao=0; }
+extern "C" { uint16_t sc_pc_atual=0xffc0u; uint8_t sc_programa_iniciado=0u; int sc_rastreio_instrucao=0; int sc_rastreio_aram=0; }
 static void dsp_em_dia();  /* PS2 v3c, mais abaixo */
 static void dsp_reinicia();
 namespace {
@@ -243,7 +243,7 @@ extern "C" int sc_static_apu_acquire(char *error,size_t cap){
   if(g_acquired){copy_error(error,cap,"Only one Full Static S-SMP AOT instance is supported.");return 0;}
   g_acquired=1;sc_static_apu_reset();copy_error(error,cap,"");return 1;
 }
-extern "C" void sc_static_apu_release(void){std::memset(&g_loc_fila,0,sizeof(g_loc_fila));g_acquired=0;g_sink=nullptr;g_sink_context=nullptr;std::memset(&g_trace,0,sizeof(g_trace));sc_rastreio_instrucao=0;}
+extern "C" void sc_static_apu_release(void){std::memset(&g_loc_fila,0,sizeof(g_loc_fila));g_acquired=0;g_sink=nullptr;g_sink_context=nullptr;std::memset(&g_trace,0,sizeof(g_trace));sc_rastreio_instrucao=0;sc_rastreio_aram=0;}
 extern "C" void sc_static_apu_reset(void){
   std::memset(&g_loc_fila,0,sizeof(g_loc_fila));   /* v4b */
   SC_STATIC_SNES::cpu.reset();SC_STATIC_SNES::smp.power();
@@ -261,7 +261,7 @@ extern "C" void sc_static_apu_reset(void){
   dsp_reinicia();
 }
 extern "C" void sc_static_apu_set_sink(SCStaticAudioSink sink,void *context){g_sink=sink;g_sink_context=context;}
-extern "C" void sc_static_apu_set_trace_callbacks(const SCStaticTraceCallbacks *callbacks){if(callbacks)g_trace=*callbacks;else std::memset(&g_trace,0,sizeof(g_trace));sc_rastreio_instrucao=g_trace.instruction!=nullptr;}
+extern "C" void sc_static_apu_set_trace_callbacks(const SCStaticTraceCallbacks *callbacks){if(callbacks)g_trace=*callbacks;else std::memset(&g_trace,0,sizeof(g_trace));sc_rastreio_instrucao=g_trace.instruction!=nullptr;sc_rastreio_aram=g_trace.aram_write!=nullptr;}
 /* PS2 v3m: o laco ocioso em C (smp/ocioso.cpp) nao gera os eventos por instrucao: so roda sem rastreio */
 extern "C" int sc_static_apu_trace_ligado(void){const unsigned char *p=(const unsigned char*)&g_trace;for(size_t i=0;i<sizeof(g_trace);i++)if(p[i])return 1;return 0;}
 extern "C" void sc_static_apu_trace_instruction_event(uint16_t pc,uint8_t opcode){
@@ -535,4 +535,5 @@ extern "C" int sc_static_apu_snapshot_load(const void *data,size_t size,char *er
   dsp_reinicia();   /* PS2: o estado e salvo no fim de uma sincronizacao (DSP em dia) */
   copy_error(error,error_capacity,"");return 1;
 }
-
+/* v4h: bytes de codigo do driver, para a escrita rapida do SPC700 (fora do namespace anonimo) */
+extern "C" { extern const uint8_t *const sc_codigo_bitmap; const uint8_t *const sc_codigo_bitmap=sc_smp_aot_code_bitmap; }

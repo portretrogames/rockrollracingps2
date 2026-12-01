@@ -521,6 +521,7 @@ int main(int argc, char **argv) {
            (unsigned)spu2_stats.amostras, (unsigned)spu2_stats.bytes_adpcm, (unsigned)spu2_stats.key_ons_spu2,
            (unsigned)spu2_stats.key_ons_ee, (unsigned)spu2_stats.eventos, (unsigned)spu2_stats.descartados,
            (unsigned)spu2_stats.ram_cheia, (unsigned)spu2_stats.erros);
+    printf("spu2: resumo dos eventos %08X\n", (unsigned)spu2_stats.hash);
     printf("spu2: volume maximo %04X, eventos por faixa de 0x800:", (unsigned)spu2_stats.vol_max);
     for (int k = 0; k < 8; k++) printf(" %u", (unsigned)spu2_stats.vol_hist[k]);
     printf("\n");

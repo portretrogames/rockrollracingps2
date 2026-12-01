@@ -1,5 +1,9 @@
 /* spu2_som.c - v4a: o som do SNES nas vozes do SPU2 (veja spu2_som.h). */
 #include <string.h>
+#ifdef RNRR_EVENTOS_ARQ
+#include <stdio.h>
+#include <stdlib.h>
+#endif
 #include "spu2_som.h"
 #include "brr_adpcm.h"
 
@@ -7,17 +11,16 @@ Spu2Stats spu2_stats;
 
 /* ---- paginas da ARAM escritas ha pouco (a amostra que o SPC700 escreve enquanto toca) ---- */
 #define JANELA_ESCRITA 1100u   /* ~2 quadros de amostras de 32 kHz */
-static uint32_t g_agora;
-static uint32_t g_pagina_escrita[256];
-static uint8_t g_pagina_ja[256];
+uint32_t spu2_agora;               /* v4h: globais (a escrita na ARAM e em linha no spu2_som.h) */
+uint32_t spu2_pagina_escrita[256];
+uint8_t spu2_pagina_ja[256];
+#define g_agora spu2_agora
+#define g_pagina_escrita spu2_pagina_escrita
+#define g_pagina_ja spu2_pagina_ja
 
 void spu2_som_tempo(uint32_t agora) { g_agora = agora; }
 uint32_t spu2_som_agora(void) { return g_agora; }
-void spu2_som_aram_escrita(uint16_t endereco) {
-    const unsigned p = endereco >> 8;
-    g_pagina_escrita[p] = g_agora;
-    g_pagina_ja[p] = 1u;
-}
+/* v4h: spu2_som_aram_escrita em linha (spu2_som.h) */
 static int pagina_recente(unsigned p) {
     return g_pagina_ja[p] && (uint32_t)(g_agora - g_pagina_escrita[p]) < JANELA_ESCRITA;
 }
@@ -74,6 +77,22 @@ static void poe_evento(uint32_t tempo, uint8_t tipo, unsigned voz, uint16_t valo
     e->tempo = tempo; e->tipo = tipo; e->voz = (uint8_t)voz; e->valor = valor; e->extra = extra;
     g_ev_n++;
     spu2_stats.eventos++;
+#ifndef _EE
+    {   /* v4h: resumo dos eventos (so no PC: conferencia) */
+        const uint32_t k[5] = {tempo, tipo, (uint32_t)voz, valor, extra};
+        uint32_t h = spu2_stats.hash ? spu2_stats.hash : 2166136261u;
+        unsigned i, b;
+        for (i = 0; i < 5u; i++) for (b = 0; b < 4u; b++) { h ^= (k[i] >> (8u * b)) & 0xffu; h *= 16777619u; }
+        spu2_stats.hash = h;
+    }
+#ifdef RNRR_EVENTOS_ARQ
+    {   /* diagnostico (PC): RNRR_EV=arquivo grava os eventos em texto */
+        static FILE *f; static int aberto;
+        if (!aberto) { const char *n = getenv("RNRR_EV"); aberto = 1; if (n && *n) f = fopen(n, "w"); }
+        if (f) fprintf(f, "%u %u %u %u %u\n", (unsigned)tempo, (unsigned)tipo, (unsigned)voz, (unsigned)valor, (unsigned)extra);
+    }
+#endif
+#endif
 }
 
 /* le a amostra BRR do inicio ate o bloco com o bit de fim: tamanho em bytes e um hash do conteudo */

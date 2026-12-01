@@ -16,11 +16,12 @@
 #include "dsp_rapido.h"
 #include "gaussian_table_v10_32.inc"
 #include "perfil.h"
+#include "medida.h"
 #ifdef RNRR_SOM_SPU2
 #include "../spu2/spu2_som.h"
 #endif
 #ifdef RNRR_CONTA_DSP
-unsigned long g_cd[12];   /* contadores do diagnostico (dspr_conta_imprime) */
+unsigned long g_cd[20];   /* contadores do diagnostico (dspr_conta_imprime) */
 #endif
 
 static int16_t clamp16(int32_t x) {
@@ -92,23 +93,21 @@ static void decodifica_brr(DsprVoz *v, uint8_t header, uint8_t data, uint8_t nex
     v->buffer_pos = v->buffer_pos <= 4u ? (uint8_t)(v->buffer_pos + 4u) : 0u;
 }
 
-/* envelope: adsr1 = registrador $x5; r = registradores da voz ($x0..$xF) */
-static void processa_envelope(uint16_t contador, DsprVoz *v, const uint8_t *r, uint8_t adsr1) {
+/* envelope: adsr1 = registrador $x5; r = registradores da voz ($x0..$xF).
+ * v4h: a conta separada da aplicacao (envelope_conta e pura): o processa_envelope e igual ao de
+ * antes; o caminho curto usa a conta para saber quando nada muda. */
+typedef struct { int32_t env, anterior; uint8_t modo; unsigned taxa; } EnvConta;
+static inline __attribute__((always_inline)) void envelope_conta(const DsprVoz *v, const uint8_t *r, uint8_t adsr1, EnvConta *o) {
     int32_t env = v->envelope;
     unsigned rate = 0u;
-    uint8_t sustain;
-    if (v->modo == 0u) { /* release */
-        env -= 8;
-        v->envelope = env < 0 ? 0 : env;
-        return;
-    }
+    uint8_t sustain, modo = v->modo;
     if (adsr1 & 0x80u) {
         uint8_t adsr2 = r[6];
         sustain = adsr2;
-        if (v->modo == 1u) { /* attack */
+        if (modo == 1u) { /* attack */
             if ((adsr1 & 0x0fu) == 0x0fu) { rate = 31u; env += 1024; }
             else { rate = ((unsigned)(adsr1 & 0x0fu) << 1u) | 1u; env += 32; }
-        } else if (v->modo == 2u) { /* decay */
+        } else if (modo == 2u) { /* decay */
             env -= ((env - 1) >> 8) + 1;
             rate = ((unsigned)(adsr1 >> 3u) & 0x0eu) | 0x10u;
         } else {
@@ -131,13 +130,34 @@ static void processa_envelope(uint16_t contador, DsprVoz *v, const uint8_t *r, u
             rate = 31u;
         }
     }
-    if (v->modo == 2u && (env >> 8) == (sustain >> 5u)) v->modo = 3u;
-    v->envelope_anterior = env;
+    if (modo == 2u && (env >> 8) == (sustain >> 5u)) modo = 3u;
+    o->anterior = env;
     if (env < 0 || env > 0x7ff) {
         env = env < 0 ? 0 : 0x7ff;
-        if (v->modo == 1u) v->modo = 2u;
+        if (modo == 1u) modo = 2u;
     }
-    if (confere_contador(contador, rate)) v->envelope = env;
+    o->env = env; o->modo = modo; o->taxa = rate;
+}
+
+/* v4h: amostras ate o contador disparar a taxa (0 = ja nesta), ou "nunca" (taxa 0). O contador anda
+ * 1 para baixo por amostra e o periodo (2^k * m) divide 0x7800, entao a volta dele nao muda a conta. */
+static unsigned ate_disparo(uint16_t contador, unsigned taxa) {
+    taxa &= 31u;
+    if (!taxa) return 0xffffu;
+    return ((unsigned)contador + o_[taxa]) % ((1u << k_[taxa]) * m_[taxa]);
+}
+
+static void processa_envelope(uint16_t contador, DsprVoz *v, const uint8_t *r, uint8_t adsr1) {
+    EnvConta o;
+    if (v->modo == 0u) { /* release */
+        int32_t env = v->envelope - 8;
+        v->envelope = env < 0 ? 0 : env;
+        return;
+    }
+    envelope_conta(v, r, adsr1, &o);
+    v->modo = o.modo;
+    v->envelope_anterior = o.anterior;
+    if (confere_contador(contador, o.taxa)) v->envelope = o.env;
 }
 
 #ifdef RNRR_SOM_SPU2
@@ -509,6 +529,53 @@ static void dspr_lote(DspRapido *d, unsigned m) {
             if (curta) {
                 uint8_t *r = d->regs + (i << 4u);
                 const int no_spu2 = (d->spu2_vozes & bit) != 0;
+                MED_INI(tmc);
+#ifndef RNRR_DSP_ENVELOPE_TODA_AMOSTRA
+                /* v4h: o envelope so muda quando o contador dispara a taxa (ou o modo muda): com o
+                 * estado igual antes e depois de uma amostra, as seguintes dao o mesmo resultado ate
+                 * o proximo disparo. Os eventos do SPU2 saem nas amostras multiplas de 16 (e no
+                 * desligamento): o salto para tambem nelas. Mesmo resultado amostra a amostra. */
+                if (no_spu2) {
+                    const uint8_t adsr1 = r[5];
+                    s = 0;
+                    while (s < m) {
+                        const unsigned ate16 = (16u - ((d->amostra + s) & 15u)) & 15u;   /* 0 = esta amostra tem evento */
+                        const int com_eventos = (d->spu2_vozes & bit) != 0;
+                        unsigned pula = 0u;
+                        if (v->modo == 0u) {
+                            /* release: -8 por amostra, sem contador; ate o envelope chegar a 0 nada mais acontece
+                             * fora das amostras de evento */
+                            if (v->envelope > 0) {
+                                const unsigned ate0 = (unsigned)(v->envelope - 1) / 8u;   /* amostras com o envelope > 0 depois */
+                                pula = com_eventos ? ate16 : m - s;
+                                if (pula > ate0) pula = ate0;
+                                if (pula > m - s) pula = m - s;
+                                v->envelope -= 8 * (int32_t)pula;
+                            } else pula = com_eventos ? 0u : m - s;   /* 0: fica 0 (com eventos: o desligamento sai nesta amostra) */
+                        } else {
+                            EnvConta o;
+                            envelope_conta(v, r, adsr1, &o);
+                            if (o.modo == v->modo && o.anterior == v->envelope_anterior) {
+                                /* sem amostra de disparo nada muda; no disparo so muda se o envelope novo for outro */
+                                const DsprGlobal *cn = i ? &ctx[s] : &ctx[s + 1];   /* a voz 0: pos0 tem o mesmo contador de ctx[1] */
+                                const unsigned ate = o.env == v->envelope ? 0xffffu : ate_disparo(cn->contador, o.taxa);
+                                pula = com_eventos && ate16 < ate ? ate16 : ate;
+                            }
+                        }
+                        if (pula) { s += pula < m - s ? pula : m - s; continue; }
+                        {
+                            const DsprGlobal *c = i ? &ctx[s] : &ctx[s + 1];
+#ifdef RNRR_CONTA_DSP
+                            g_cd[13]++; g_cd[14 + (v->modo & 3u) / 2u]++;
+#endif
+                            processa_envelope(c->contador, v, r, adsr1);
+                            if (d->spu2_vozes & bit) spu2_voz_eventos(d, i, v, r, d->amostra + s);
+                            s++;
+                        }
+                    }
+                }
+                memset(cur, 0, m * sizeof(cur[0]));
+#else
                 for (s = 0; s < m; s++) {
                     if (no_spu2) {
                         const DsprGlobal *c = i ? &ctx[s] : (s ? &ctx[s + 1] : &pos0);
@@ -517,12 +584,22 @@ static void dspr_lote(DspRapido *d, unsigned m) {
                     }
                     cur[s] = 0;
                 }
+#endif
                 r[8] = (uint8_t)(v->envelope >> 4u);
                 r[9] = 0u;
+                MED_FIM(MED_DSP_CURTA, tmc);
                 if (!i) saida0_ultima = 0;
                 t = ant; ant = cur; cur = t;
                 continue;
             }
+        }
+#endif
+        { MED_INI(tmi);
+#ifdef RNRR_CONTA_DSP
+        {   /* v4h: por que a voz foi pelo caminho inteiro (por lote): 10 env 0 fora do release, 11 com som no EE, 12 key-on/off no lote */
+            const uint8_t bit = (uint8_t)(1u << i); DsprVoz *v = &d->voz[i];
+            if (v->key_on_atraso || (d->spu2_vozes & bit)) g_cd[12] += m;
+            else if (v->envelope == 0) g_cd[10] += m; else g_cd[11] += m;
         }
 #endif
         for (s = 0; s < m; s++) {
@@ -536,8 +613,42 @@ static void dspr_lote(DspRapido *d, unsigned m) {
         }
         if (!i) saida0_ultima = cur[m - 1];
         t = ant; ant = cur; cur = t;
+        MED_FIM(MED_DSP_INTEIRA, tmi); }
     }
     /* eco e mistura, amostra por amostra (o eco nao le nem muda o estado global) */
+    MED_INI(tme);
+#ifndef RNRR_CONTA_DSP
+    if (!d->regs[0x2c] && !d->regs[0x3c] && !d->regs[0x0d] && (d->regs[0x6c] & 0x20u)) {
+        /* v4h: sem eco audivel (EVOL L/R e EFB 0) e sem escrita do eco (o caso do jogo): o mesmo do
+         * eco_e_mistura sem o FIR, e o historico do eco (so o FIR le) lido so nas 8 ultimas amostras */
+        const uint8_t *rg = d->regs;
+        const int32_t mvl = (int8_t)rg[0x0c], mvr = (int8_t)rg[0x1c];
+        const int mudo = (rg[0x6c] & 0x40u) != 0;
+        uint8_t *aram = d->aram;
+        for (s = 0; s < m; s++) {
+            int32_t l, rr;
+            d->eco_hist_pos = (uint8_t)((d->eco_hist_pos + 1u) & 7u);
+            if (s + 8u >= m) {
+                const uint16_t p = (uint16_t)(((uint16_t)d->esa_latch << 8u) + d->eco_offset);
+                d->eco_hist[d->eco_hist_pos][0] = (int16_t)((int16_t)((uint16_t)aram[p] | ((uint16_t)aram[(uint16_t)(p + 1u)] << 8u)) >> 1u);
+                d->eco_hist[d->eco_hist_pos][1] = (int16_t)((int16_t)((uint16_t)aram[(uint16_t)(p + 2u)] | ((uint16_t)aram[(uint16_t)(p + 3u)] << 8u)) >> 1u);
+            }
+            l = clamp16((mix[s][0] * mvl) >> 7);
+            rr = clamp16((mix[s][1] * mvr) >> 7);
+            if (mudo) { l = 0; rr = 0; }
+            empurra_pcm(d, (int16_t)l, (int16_t)rr);
+#ifdef RNRR_SOM_SPU2
+            d->amostra++;
+#endif
+            if (d->eco_offset == 0u) d->eco_tamanho = (uint16_t)((rg[0x7d] & 0x0fu) << 11u);
+            d->eco_offset = (uint16_t)(d->eco_offset + 4u);
+            if (d->eco_offset >= d->eco_tamanho) d->eco_offset = 0u;
+            d->esa_latch = rg[0x6d];
+        }
+        d->mix[0] = d->mix[1] = 0;
+        d->eco_saida[0] = d->eco_saida[1] = 0;
+    } else
+#endif
     for (s = 0; s < m; s++) {
         d->mix[0] = mix[s][0]; d->mix[1] = mix[s][1];
         d->eco_saida[0] = eco[s][0]; d->eco_saida[1] = eco[s][1];
@@ -547,6 +658,7 @@ static void dspr_lote(DspRapido *d, unsigned m) {
             PERFIL_FIM(PERFIL_DSP_ECO, tec);
         }
     }
+    MED_FIM(MED_DSP_ECO, tme);
     d->g = ctx[m];
     d->mix[0] = mix[m][0]; d->mix[1] = mix[m][1];
     d->eco_saida[0] = eco[m][0]; d->eco_saida[1] = eco[m][1];
@@ -560,7 +672,13 @@ void dspr_amostras(DspRapido *d, unsigned n) {
 #endif
 #ifndef RNRR_DSP_SEM_LOTE
     if (d->regs[0x6c] & 0x20u) {        /* escrita do eco desligada */
-        while (n >= 2u) {
+        /* v4h: tambem a amostra sozinha (o DSP anda de 1 em 1 quando o SPC700 mexe nos registradores:
+         * no caminho amostra a amostra as 8 vozes iam pelo calculo inteiro, ~10% das amostras) */
+#ifdef RNRR_DSP_LOTE_MIN2
+        while (n >= 2u) {   /* o de antes (para comparar) */
+#else
+        while (n >= 1u) {
+#endif
             const unsigned m = n < DSPR_LOTE ? n : DSPR_LOTE;
             dspr_lote(d, m);
             n -= m;
@@ -591,5 +709,5 @@ size_t dspr_pcm_le(DspRapido *d, int16_t *estereo, size_t max_quadros) {
 
 #ifdef RNRR_CONTA_DSP
 #include <stdio.h>
-void dspr_conta_imprime(void) { printf("DSP: %lu vozes-amostra, %lu com envelope 0; %lu amostras, %lu sem eco audivel; BRR %lu (%lu em vozes mudas); com envelope ou fora do release %lu; escrita do eco ligada %lu (ESA %02lX EDL %lu)\n", g_cd[0], g_cd[1], g_cd[2], g_cd[3], g_cd[4], g_cd[5], g_cd[6], g_cd[7], g_cd[8], g_cd[9]); }
+void dspr_conta_imprime(void) { printf("DSP: %lu vozes-amostra, %lu com envelope 0; %lu amostras, %lu sem eco audivel; BRR %lu (%lu em vozes mudas); com envelope ou fora do release %lu; escrita do eco ligada %lu (ESA %02lX EDL %lu)\n", g_cd[0], g_cd[1], g_cd[2], g_cd[3], g_cd[4], g_cd[5], g_cd[6], g_cd[7], g_cd[8], g_cd[9]); printf("DSP caminho inteiro (vozes-amostra): env 0 fora do release %lu, com som no EE %lu, key-on/off no lote %lu; curto: %lu chamadas do envelope (release/ataque %lu, decay/sustain %lu)\n", g_cd[10], g_cd[11], g_cd[12], g_cd[13], g_cd[14], g_cd[15]); }
 #endif

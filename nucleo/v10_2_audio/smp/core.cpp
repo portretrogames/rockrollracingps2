@@ -3,8 +3,10 @@
 #endif
 #include "../sc_static_apu.h"
 #ifdef RNRR_SMP_RAPIDO
-void SMP::tick() { clock++; ciclos++; }
-void SMP::tick(unsigned clocks) { clock += clocks; ciclos += clocks; }
+/* v4h: os acessos do SPC700 em linha no corpo de cada opcode (eram chamadas) */
+#define SMP_EM_LINHA alwaysinline
+alwaysinline void SMP::tick() { clock++; ciclos++; }
+alwaysinline void SMP::tick(unsigned clocks) { clock += clocks; ciclos += clocks; }
 void SMP::timers_em_dia() {
   const uint32 n = ciclos - ciclos_timers;
   ciclos_timers = ciclos;
@@ -12,6 +14,7 @@ void SMP::timers_em_dia() {
   timer0.avanca(n); timer1.avanca(n); timer2.avanca(n);
 }
 #else
+#define SMP_EM_LINHA
 void SMP::timers_em_dia() {}
 void SMP::tick() {
   timer0.tick();
@@ -32,15 +35,15 @@ void SMP::tick(unsigned clocks) {
 }
 #endif
 
-void SMP::op_io() {
+SMP_EM_LINHA void SMP::op_io() {
   tick();
 }
 
-void SMP::op_io(unsigned clocks) {
+SMP_EM_LINHA void SMP::op_io(unsigned clocks) {
   tick(clocks);
 }
 
-uint8 SMP::op_read(uint16 addr) {
+SMP_EM_LINHA uint8 SMP::op_read(uint16 addr) {
   tick();
   if((addr & 0xfff0) == 0x00f0) return mmio_read(addr);
   if(addr >= 0xffc0 && status.iplrom_enable) return iplrom[addr & 0x3f];
@@ -54,14 +57,20 @@ uint8 SMP::op_read(uint16 addr) {
   return apuram[addr];
 }
 
-void SMP::op_read_discard(uint16 addr) {
+SMP_EM_LINHA void SMP::op_read_discard(uint16 addr) {
   tick();
   if((addr & 0xfff0u) == 0x00f0u) (void)mmio_read(addr);
 }
 
-void SMP::op_write(uint16 addr, uint8 data) {
+SMP_EM_LINHA void SMP::op_write(uint16 addr, uint8 data) {
   tick();
+#ifdef RNRR_SMP_RAPIDO
+  /* v4h: a funcao de rastreio so quando ela faz algo (barreira no codigo ou rastreio ligado) */
+  if(((sc_programa_iniciado && (sc_codigo_bitmap[addr >> 3] & (uint8)(1u << (addr & 7u)))) || sc_rastreio_aram) &&
+     !sc_static_apu_trace_aram_write_event(addr,data)) {
+#else
   if(!sc_static_apu_trace_aram_write_event(addr,data)) {
+#endif
     sc_aot_fail(4u,regs.pc,0xffu,data);
     return;
   }
@@ -75,7 +84,7 @@ void SMP::op_write(uint16 addr, uint8 data) {
 #endif
 }
 
-uint8 SMP::op_readstack()
+SMP_EM_LINHA uint8 SMP::op_readstack()
 {
   tick();
   const uint16 addr=(uint16)(0x0100 | ++regs.sp);
@@ -86,11 +95,16 @@ uint8 SMP::op_readstack()
   return apuram[addr];
 }
 
-void SMP::op_writestack(uint8 data)
+SMP_EM_LINHA void SMP::op_writestack(uint8 data)
 {
   tick();
   const uint16 addr=(uint16)(0x0100 | regs.sp);
+#ifdef RNRR_SMP_RAPIDO
+  if(!((sc_programa_iniciado && (sc_codigo_bitmap[addr >> 3] & (uint8)(1u << (addr & 7u)))) || sc_rastreio_aram) ||
+     sc_static_apu_trace_aram_write_event(addr,data)) { apuram[addr]=data; mark_aram_known(addr); }
+#else
   if(sc_static_apu_trace_aram_write_event(addr,data)) { apuram[addr]=data; mark_aram_known(addr); }
+#endif
   else {
     sc_aot_fail(4u,regs.pc,0xffu,data);
   }

@@ -50,7 +50,14 @@ void spu2_som_ativa(int ligado);
 void spu2_som_tempo(uint32_t agora);
 uint32_t spu2_som_agora(void);   /* o ultimo tempo passado (o fim do que o DSP ja fez) */
 /* o SPC700 escreveu na ARAM (marca a pagina) */
-void spu2_som_aram_escrita(uint16_t endereco);
+/* v4h: em linha (o SPC700 chama a cada escrita): marca a pagina escrita agora */
+extern uint32_t spu2_agora, spu2_pagina_escrita[256];
+extern uint8_t spu2_pagina_ja[256];
+static inline void spu2_som_aram_escrita(uint16_t endereco) {
+    const unsigned p = endereco >> 8;
+    spu2_pagina_escrita[p] = spu2_agora;
+    spu2_pagina_ja[p] = 1u;
+}
 /* key-on de uma voz: 1 = toca no SPU2 (evento KON na fila), 0 = fica no DSP do EE */
 int spu2_som_key_on(uint32_t tempo, unsigned voz, const uint8_t *aram, uint16_t inicio, uint16_t laco);
 void spu2_som_key_off(uint32_t tempo, unsigned voz);
@@ -66,6 +73,7 @@ typedef struct {
     uint32_t amostras, bytes_adpcm, key_ons_spu2, key_ons_ee, eventos, descartados, ram_cheia, erros;
     uint32_t vol_max;   /* maior volume mandado (para calibrar) */
     uint32_t vol_hist[8];   /* quantos eventos de volume por faixa de 0x800 */
+    uint32_t hash;          /* v4h: resumo (FNV-1a) de todos os eventos com o instante, para conferir no PC */
 } Spu2Stats;
 extern Spu2Stats spu2_stats;
 
