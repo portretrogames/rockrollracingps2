@@ -35,14 +35,18 @@ typedef struct { uint16_t a, x, y, d, s, pc; uint8_t dbr, pbr, p; } QC;
 static uint8_t g_qc_para[8192];
 static uint8_t g_qc_para_ok;
 static void qc_para_monta(void) {   /* das mesmas funcoes que decidem (sem lista copiada) */
-    unsigned pc, k;
+    unsigned pc, k = 0;
     for (pc = 0x8000u; pc <= 0xFFFFu; pc++) {
-        int para = q_rotina_tipo((uint16_t)pc, &k) >= 0 || pc == Q_PC_ESPERA;
+        int para = pc == Q_PC_ESPERA;
+#ifdef Q_ROTINAS_C
+        para |= q_rotina_tipo((uint16_t)pc, &k) >= 0;
+#endif
 #ifdef RNRR_MEDE_PARTES
         para |= q_med_ponto((uint16_t)pc);
 #endif
         if (para) g_qc_para[pc >> 3] |= (uint8_t)(1u << (pc & 7u));
     }
+    (void)k;
     g_qc_para_ok = 1;
 }
 #define QC_PARA(pc) (g_qc_para[(pc) >> 3] & (1u << ((pc) & 7u)))
@@ -285,7 +289,7 @@ nao_e_daqui:
         break;
 feita:
         vc += e->ciclos[ms];
-#ifdef RNRR_PERFIL_MODELO
+#if defined(RNRR_PERFIL_MODELO) && !defined(RNRR_CONFERE_CPU)   /* na conferencia quem conta e a base */
         g_perfil_modelo[e->mc >> 4]++;   /* como no caminho da base */
 #endif
 #ifdef RNRR_PERFIL_PC

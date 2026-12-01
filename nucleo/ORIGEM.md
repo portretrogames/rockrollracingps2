@@ -457,3 +457,9 @@ Pedido do Guilherme: "Pode ir pra lógica do jogo".
   - (BAIXA) O `RNRR_PERFIL_MODELO` agora conta também as instruções do laço.
   - (BAIXA) O gerador usa um temporário com o PID no nome.
   - Depois disso: 0 diferenças, com os ciclos, nos 40,1 M + 64,1 M; mesmos CRCs e resumos; `RNRR_PERFIL_MODELO` (PC) e `RNRR_MEDE_PARTES` (PS2) compilam.
+- 2ª rodada da revisão do v4k, corrigido:
+  - (MÉDIA) `-DRNRR_SEM_ROTINAS_C` não compilava, porque o bitmap chamava `q_rotina_tipo`. Agora só chama com `Q_ROTINAS_C`. Nesse modo, a conferência dá 0 diferenças em 84,1 M instruções (o descompressor passa pelo laço), e o som (659829D8) é o mesmo com e sem `-DRNRR_SEM_CPU_LACO`.
+  - (BAIXA) `q_med_saida(-1, pc)` aceita a saída de qualquer rotina, e o `q_med_ponto` usa isso, sem enumerar as rotinas.
+  - (BAIXA) O enum dos laços em C ganhou o prefixo `QR_`.
+  - (BAIXA) Com `RNRR_CONFERE_CPU`, o `RNRR_PERFIL_MODELO` não conta duas vezes.
+  - Mesmos CRCs e resumos; `check.sh` igual.

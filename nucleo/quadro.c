@@ -156,14 +156,11 @@ static uint8_t q_med_pausado;   /* nos eventos do quadro e fora do nucleo a roti
 static inline int q_med_entrada(uint16_t pc) {
     return pc == 0xFC4Fu ? MED_FC4F : pc == 0xFC94u ? MED_FC94 : pc == 0xF9F6u ? MED_F9F6 : pc == 0xFA38u ? MED_FA38 : -1;
 }
-static inline int q_med_saida(int r, uint16_t pc) {
-    return (r == MED_FC4F && pc == 0xFC93u) || (r == MED_FC94 && pc == 0xFCADu) ||
-           (r == MED_F9F6 && (pc == 0xFA30u || pc == 0xFA37u)) || (r == MED_FA38 && pc == 0xFAE9u);
+static inline int q_med_saida(int r, uint16_t pc) {   /* r < 0: a saida de qualquer uma */
+    return ((r < 0 || r == MED_FC4F) && pc == 0xFC93u) || ((r < 0 || r == MED_FC94) && pc == 0xFCADu) ||
+           ((r < 0 || r == MED_F9F6) && (pc == 0xFA30u || pc == 0xFA37u)) || ((r < 0 || r == MED_FA38) && pc == 0xFAE9u);
 }
-static inline int q_med_ponto(uint16_t pc) {
-    return q_med_entrada(pc) >= 0 || q_med_saida(MED_FC4F, pc) || q_med_saida(MED_FC94, pc) ||
-           q_med_saida(MED_F9F6, pc) || q_med_saida(MED_FA38, pc);
-}
+static inline int q_med_ponto(uint16_t pc) { return q_med_entrada(pc) >= 0 || q_med_saida(-1, pc); }
 static inline void q_med_pc(uint16_t pc) {
     if (g_medida_rotina < 0) {
         const int r = q_med_entrada(pc);
