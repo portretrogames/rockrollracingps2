@@ -20,11 +20,14 @@ mkdir -p "$SAI/o" "$SAI/irx" "$DESTINO"
 PS2INC=(-I"$PS2SDK/ee/include" -I"$PS2SDK/common/include" -I"$PS2SDK/ports/include" -I"$GSKIT/include")
 # O port usa o modo quadro (nucleo/quadro.c); EXATO=1 volta ao nucleo ciclo a ciclo.
 [ "${EXATO:-0}" = 1 ] || OPT="$OPT -DRNRR_QUADRO"
-# v4a: as vozes do SNES no SPU2 (nucleo/v10_2_audio/spu2, ps2/som_spu2.c, ps2/audsrv/src/snes.c);
-# SOM_EXATO=1 volta ao DSP do SNES inteiro no EE.
-[ "${SOM_EXATO:-0}" = 1 ] || OPT="$OPT -DRNRR_SOM_SPU2"
+# Som: desde a v4k (decisao do Guilherme, 01/12/2026) o padrao e o DSP do SNES inteiro no EE (som
+# igual ao do SNES). SOM_SPU2=1 usa as vozes de hardware do SPU2 (v4a: nucleo/v10_2_audio/spu2,
+# ps2/som_spu2.c, ps2/audsrv/src/snes.c), mais leve e com o som diferente.
+SOM_SPU2="${SOM_SPU2:-0}"
+[ -n "${SOM_EXATO:-}" ] && { [ "$SOM_EXATO" = 1 ] && SOM_SPU2=0 || SOM_SPU2=1; }   # nome antigo
+[ "$SOM_SPU2" = 1 ] && OPT="$OPT -DRNRR_SOM_SPU2"
 FL_NUCLEO=(-D_EE -G0 $OPT -DSC_SMP_AOT=1 "${PS2INC[@]}" "${INC[@]}")
-FL_PS2=(-D_EE -G0 -O2 $([ "${EXATO:-0}" = 1 ] || echo -DRNRR_QUADRO) $([ "${SOM_EXATO:-0}" = 1 ] || echo -DRNRR_SOM_SPU2) ${PS2_OPT:-} -fno-strict-aliasing -fwrapv -Wall -Wextra -Wno-unknown-pragmas
+FL_PS2=(-D_EE -G0 -O2 $([ "${EXATO:-0}" = 1 ] || echo -DRNRR_QUADRO) $([ "$SOM_SPU2" = 1 ] && echo -DRNRR_SOM_SPU2 || true) ${PS2_OPT:-} -fno-strict-aliasing -fwrapv -Wall -Wextra -Wno-unknown-pragmas
         -DRNRR_VERSAO="\"$VERSAO\"" "${PS2INC[@]}" "${INC[@]}" -I"$AQUI/ps2" -I"$AQUI/ps2/compat"
         -I"$AQUI/ps2/audsrv/include")
 

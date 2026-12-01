@@ -473,4 +473,4 @@ Pedido do Guilherme: "Pode ir pra lógica do jogo".
   - 2P: TELA 60 em ~80% dos segundos, com 12,4-15,7 ms. No resto 55-59 (até 5 pulos), nunca abaixo de 55.
   - A fila do som nunca esvaziou.
   - Comparado com o SPU2 (v4k): +2-3 ms por passo. Bem acima do v4j com SPU2 no 2P (44-58).
-  - Ficou como ELF à parte (`APPS/RNRR/RNRR_SOM_EXATO.ELF`) para o Guilherme decidir o padrão.
+  - Decisão do Guilherme ("vamos deixar o 1"): **o som exato é o padrão do port**. O `compilar_port_ps2.sh` só põe `-DRNRR_SOM_SPU2` com `SOM_SPU2=1`; o nome antigo `SOM_EXATO=0/1` ainda vale.
