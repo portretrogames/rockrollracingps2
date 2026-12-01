@@ -111,9 +111,14 @@ static void envia(void) {
              dma_channel_send_normal(DMA_CHANNEL_GIF, g_pac, (int)(g_n / 2u), 0, 0) >= 0;
         MED_FIM(MED_GIF_ESPERA, tme);
         if (!ok) {
+            /* revisao v4l: sem trocar de pacote (o outro pode estar preso na DMA); daqui em diante
+             * nada mais e enviado e o desenho volta ao software (main.c) */
             if (!g_falhou) printf("RNRR GS: o canal do GIF nao respondeu; desenho volta ao EE\n");
             g_falhou = true;
-        } else g_em_voo = true;
+            g_n = 0;
+            return;
+        }
+        g_em_voo = true;
     }
     g_pac_i ^= 1u;
     g_pac = g_pacs[g_pac_i];
@@ -213,8 +218,11 @@ bool gs_ps2_prepara(GSGLOBAL *gs, uint32_t alvo) {
     S.cgram_ok = false;
     S.ntl = 0; S.faixa_aberta = false;
     memset(S.soft, 0, sizeof(S.soft));
+    /* revisao v4l: um envio ainda na DMA termina antes de o estado recomecar */
+    if (g_em_voo && dma_channel_wait(DMA_CHANNEL_GIF, 100000000) < 0) g_falhou = true;
     g_n = 0; g_ad = 0;
     g_em_voo = false; g_devolver = false;
+    g_pac_i = 0; g_pac = g_pacs[0];
     S.pronto = true;
     printf("RNRR GS: alvo %lx z %lx c2 %lx c4 %lx c8 %lx clut %lx obj %lx fim %lx (VRAM do gsKit ate %lx)\n",
            (unsigned long)S.alvo, (unsigned long)S.z, (unsigned long)S.c2, (unsigned long)S.c4, (unsigned long)S.c8,

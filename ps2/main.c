@@ -462,13 +462,11 @@ static void present(void) {
   draw_notice();
   if (perf.on && perf.text[0]) draw_text(8, RNRR_ALTURA - 26, perf.text, 0x00402000);
 #ifdef RNRR_QUADRO
+  gs_ps2_devolve();   /* v4l: os avisos (gs_ps2_sobe_ret) tambem saem sem esperar; antes da checagem abaixo */
   if (gs_desenho && !gs_ps2_pronto()) {   /* o GIF nao respondeu: volta ao desenhador do EE */
     gs_desenho = false;
     rnrr_jogo_gs(NULL);
   }
-#endif
-#ifdef RNRR_QUADRO
-  gs_ps2_devolve();   /* v4l: os avisos (gs_ps2_sobe_ret) tambem saem sem esperar */
 #endif
   if (!gs_desenho) SyncDCache(pixels, pixels + RNRR_LARGURA * RNRR_ALTURA);
   gs->PrimAlphaEnable = GS_SETTING_OFF;
@@ -608,7 +606,7 @@ static void perf_step(bool draw, uint32_t ticks) {
              (unsigned)(g_medida_vezes[MED_DSP] / 60u), (unsigned)(g_medida_vezes[MED_DSP_LOTE] / 60u),
              MED_MS(MED_CPP(MED_DSP_LOTE)), MED_MS(MED_CPP(MED_DSP_CTX)));
       printf("RNRR medida desenho: LINHAS %u.%02u (OBJ DA LINHA %u.%02u, COPIA OBJ %u.%02u)"
-             " - TILES %u.%02u - FIM %u.%02u (ESPERA DO GIF %u.%02u) MS/IMAGEM\n",
+             " - TILES %u.%02u - FIM %u.%02u - ESPERA DO GIF %u.%02u MS/IMAGEM\n",
              MED_MS(MED_CPD(MED_LINHA)), MED_MS(MED_CPD(MED_OBJ_LINHA)), MED_MS(MED_CPD(MED_OBJ_COPIA)),
              MED_MS(MED_CPD(MED_PENDENTES)), MED_MS(MED_CPD(MED_FIM_QUADRO)), MED_MS(MED_CPD(MED_GIF_ESPERA)));
 #undef MED_CPP
