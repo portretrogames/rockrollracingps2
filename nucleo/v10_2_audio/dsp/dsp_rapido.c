@@ -192,7 +192,8 @@ static inline __attribute__((always_inline)) void spu2_voz_eventos(DspRapido *d,
     }
 }
 #endif
-/* uma voz inteira, uma amostra (fases step1..step9 da referencia) */
+/* uma voz inteira, uma amostra (fases step1..step9 da referencia).
+ * (v4j: voz_ee_lote, mais abaixo, tem uma copia disto para a voz do EE sem key-on: mudou um, mude o outro) */
 /* Uma voz numa amostra. c = estado global que a voz ve nesta amostra; pmon_in = saida da voz
  * anterior (PMON); a saida vai para *saida e a voz soma em mix[0..1] e eco[0..1].
  * v3r: em linha num lugar so (dspr_amostras); calcula_voz_fora e a copia do caminho amostra a amostra. */
@@ -524,6 +525,9 @@ static inline __attribute__((always_inline)) void voz_ee_lote(DspRapido *d, unsi
         const DsprGlobal *c = i ? &ctx[s] : (s ? &ctx[s + 1] : pos0);
         const uint8_t header = aram[v->brr_endereco];
         envx = v->envelope;
+#ifdef RNRR_CONTA_DSP
+        { g_cd[0]++; if (!v->envelope) g_cd[1]++; }
+#endif
         if (v->envelope) {
             const int32_t out = gaussiana4(v->buffer, v->buffer_pos, v->pos_interp);
             sv = ((out * v->envelope) >> 11) & ~1;
@@ -542,9 +546,15 @@ static inline __attribute__((always_inline)) void voz_ee_lote(DspRapido *d, unsi
             if (estavel && ate_c != 0u) { if (ate_c != 0xffffu) ate_c--; }
             else { processa_envelope(c->contador, v, r, adsr1); valido = 0; }
         } else processa_envelope(c->contador, v, r, adsr1);
+#ifdef RNRR_CONTA_DSP
+        { if (v->envelope || v->modo) g_cd[6]++; }
+#endif
         if (v->pos_interp >= 0x4000u && v->ativa) {
             const uint8_t next = aram[(uint16_t)(v->brr_endereco + v->brr_offset + 1u)];
             const uint8_t data = aram[(uint16_t)(v->brr_endereco + v->brr_offset)];
+#ifdef RNRR_CONTA_DSP
+            { g_cd[4]++; if (!v->envelope && !v->modo) g_cd[5]++; }
+#endif
             decodifica_brr(v, header, data, next);
             if (v->brr_offset >= 7u) {
                 if (header & 1u) {
@@ -584,7 +594,9 @@ static void dspr_lote(DspRapido *d, unsigned m) {
     DsprGlobal *ctx = d->lote.ctx, pos0;
 #ifndef RNRR_DSP_CTX_ANTIGO
     uint8_t kmask;   /* KON/KOFF de ctx[0..m] (a voz com o bit nao vai pelo caminho curto) */
+#ifdef RNRR_DSP_VOZ_EE
     uint8_t konmask; /* so os KON (a voz do EE estavel aceita KOFF) */
+#endif
 #endif
     int32_t (*mix)[2] = d->lote.mix, (*eco)[2] = d->lote.eco;
     int32_t *ant = d->lote.sa, *cur = d->lote.sb, *t, saida0_ultima = d->saida_voz;
@@ -609,7 +621,9 @@ static void dspr_lote(DspRapido *d, unsigned m) {
         const uint8_t pmon = (uint8_t)(rg[0x2d] & 0xfeu), non = rg[0x3d], eon = rg[0x4d], kof = rg[0x5c], dir = rg[0x5d];
         DsprGlobal g = ctx[0];
         kmask = (uint8_t)(g.key_on | g.key_off);
+#ifdef RNRR_DSP_VOZ_EE
         konmask = g.key_on;
+#endif
         for (s = 0; s < m; s++) {
             g.pmon = pmon; g.ruido_on = non; g.eon = eon;
             g.cada_duas ^= 1u;
@@ -618,7 +632,9 @@ static void dspr_lote(DspRapido *d, unsigned m) {
                 g.key_on = g.novo_key_on;
                 g.key_off = kof;
                 kmask |= (uint8_t)(g.key_on | g.key_off);
+#ifdef RNRR_DSP_VOZ_EE
                 konmask |= g.key_on;
+#endif
             }
             g.contador = g.contador ? (uint16_t)(g.contador - 1u) : 0x77ffu;
             if (taxa) {
