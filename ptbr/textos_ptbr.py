@@ -212,16 +212,34 @@ PTBR = {
 }
 
 
+T_TAB, T_INI, T_FIM = 0xDFB6, 0xE180, 0xF454   # os mesmos de nucleo/ptbr.c
+
+
+def tamanho_bloco(orig):
+    """Bytes do bloco remontado, como o ptbr_rom faz (frases iguais uma vez so, com o 0 do fim)."""
+    vistas = set()
+    for k in range(229):
+        if orig[k] is None:
+            continue
+        b = para_jogo(PTBR[k]) if k in PTBR else orig[k].replace('|', '\r').encode('latin1')
+        vistas.add(b)
+    return sum(len(b) + 1 for b in vistas)
+
+
 def le_originais(rom):
+    if len(rom) != 0x100000:
+        sys.exit('ROM com %d bytes; esperado 1.048.576 (USA, sem cabecalho)' % len(rom))
     out = {}
     for k in range(229):
         v = rom[0xDFB6 + 2 * k] | rom[0xDFB7 + 2 * k] << 8
         if v < 0xE180:
             out[k] = None
             continue
+        if not T_INI <= v < T_FIM:
+            sys.exit('mensagem %d aponta para %04X, fora do bloco de textos: ROM diferente' % (k, v))
         o = v
         s = b''
-        while rom[o] != 0:
+        while rom[o] != 0 and o < T_FIM:
             s += bytes([rom[o]])
             o += 1
         out[k] = s.decode('latin1').replace('\r', '|')
@@ -262,6 +280,7 @@ def para_jogo(t):
         if c == '|':
             out.append(0x0D)
         else:
+            assert c not in ACENTOS.values(), 'simbolo %r e letra acentuada no jogo' % c
             c = ACENTOS.get(c, c)
             assert 0x20 <= ord(c) < 0x5F, c
             out.append(ord(c))
@@ -317,8 +336,12 @@ def main():
                 if orig[k] is None or k not in PTBR:
                     continue
                 f.write('%3d  EN: %s\n     PT: %s\n\n' % (k, orig[k].rstrip(' |'), PTBR[k].rstrip(' |')))
-    bytes_pt = sum(len(PTBR.get(k, orig[k])) + 1 for k in range(229) if orig[k] is not None)
-    print('%d traduzidos, %d erros, %d avisos; bloco PT ~%d bytes (cabe: %d)' % (len(PTBR), len(erros), len(avisos), bytes_pt, 0xF454 - 0xE180 + 0xF0))
+    bytes_pt = tamanho_bloco(orig)
+    cabe = T_FIM - T_INI
+    if bytes_pt > cabe:
+        erros.append('o bloco em portugues tem %d bytes e cabem %d' % (bytes_pt, cabe))
+        print('ERRO', erros[-1])
+    print('%d traduzidos, %d erros, %d avisos; bloco PT %d bytes (cabem %d)' % (len(PTBR), len(erros), len(avisos), bytes_pt, cabe))
     return 1 if erros else 0
 
 

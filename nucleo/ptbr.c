@@ -26,6 +26,8 @@ int g_ptbr;
 
 static uint8_t g_orig[T_FIM - T_TAB];   /* tabela + textos originais (para voltar ao ingles) */
 static int g_salvo;
+static int g_idx_ok;
+static int monta_idx(void);
 
 static unsigned le16(const uint8_t *p) { return (unsigned)p[0] | (unsigned)p[1] << 8; }
 
@@ -46,6 +48,7 @@ int ptbr_rom(uint8_t *rom, size_t tam, int ligar) {
     static uint8_t bloco[T_FIM - T_INI];
     unsigned ini[PTBR_N], len[PTBR_N], k, j, n = 0;
     if (!rom || tam != 0x100000u) return 0;
+    if (ligar && !g_idx_ok && !monta_idx()) return 0;
     if (!g_salvo) {
         if (!confere_original(rom)) return 0;
         memcpy(g_orig, rom + T_TAB, sizeof g_orig);
@@ -101,24 +104,48 @@ static const struct { uint8_t tile; uint32_t crc; } k_orig[] = {
     {0x20, 0xE5A629C1u}, {0x3B, 0x47E84990u}, {0x3C, 0x6F8F4C12u}, {0x3D, 0xA3C75AE3u},
 };
 
-static void troca(JSV10_2Ppu *p, unsigned base, unsigned tile) {
-    unsigned k, i;
-    for (k = 0; k < PTBR_N_GLIFOS && k_ptbr_glifo[k].tile != tile; k++) {}
-    if (k == PTBR_N_GLIFOS) return;
+_Static_assert(sizeof k_orig / sizeof k_orig[0] == PTBR_N_GLIFOS, "k_orig e textos_ptbr.py (ACENTOS) fora de sincronia");
+
+/* revisao: o glifo novo de cada simbolo, pelo indice de k_orig (montado e conferido no ptbr_rom) */
+static uint8_t g_idx[PTBR_N_GLIFOS];
+static int monta_idx(void) {
+    unsigned k, j;
+    for (k = 0; k < PTBR_N_GLIFOS; k++) {
+        for (j = 0; j < PTBR_N_GLIFOS && k_ptbr_glifo[j].tile != k_orig[k].tile; j++) {}
+        if (j == PTBR_N_GLIFOS) return 0;   /* tile sem glifo: listas fora de sincronia */
+        g_idx[k] = (uint8_t)j;
+    }
+    return g_idx_ok = 1;
+}
+
+static void troca(JSV10_2Ppu *p, unsigned base, unsigned k) {
+    const unsigned tile = k_orig[k].tile;
+    const uint8_t *g = k_ptbr_glifo[g_idx[k]].g;
+    unsigned i;
     for (i = 0; i < 16u; i++) {
         const unsigned b = base + tile * 16u + i;
-        if (p->vram[b] == k_ptbr_glifo[k].g[i]) continue;
+        if (p->vram[b] == g[i]) continue;
         if (p->ps2_gs) p->ps2_gs->antes_vram(p->ps2_gs_ctx, p, (uint16_t)b);
-        p->vram[b] = k_ptbr_glifo[k].g[i];
+        p->vram[b] = g[i];
         p->vram_known[b] = 1u;
     }
 }
 
+/* revisao (custo): a cada quadro, 16 bases. O "A" passa antes por uma conta barata (soma dos 16
+ * bytes = 1551); o CRC so roda se ela bater. Num simbolo ja trocado (o glifo novo inteiro esta la)
+ * nao se calcula CRC. */
+#define SOMA_GLIFO_A 1551u
 void ptbr_glifos(JSV10_2Ppu *p) {
-    unsigned base, k;
+    unsigned base, k, i, soma;
+    if (!g_idx_ok) return;
     for (base = 0; base < 0x10000u; base += 0x1000u) {
-        if (crc16b(p->vram + base + 0x21u * 16u) != CRC_GLIFO_A) continue;
-        for (k = 0; k < sizeof k_orig / sizeof k_orig[0]; k++)
-            if (crc16b(p->vram + base + k_orig[k].tile * 16u) == k_orig[k].crc) troca(p, base, k_orig[k].tile);
+        const uint8_t *a = p->vram + base + 0x21u * 16u;
+        for (soma = 0, i = 0; i < 16u; i++) soma += a[i];
+        if (soma != SOMA_GLIFO_A || crc16b(a) != CRC_GLIFO_A) continue;
+        for (k = 0; k < PTBR_N_GLIFOS; k++) {
+            const uint8_t *v = p->vram + base + k_orig[k].tile * 16u;
+            if (!memcmp(v, k_ptbr_glifo[g_idx[k]].g, 16u)) continue;
+            if (crc16b(v) == k_orig[k].crc) troca(p, base, k);
+        }
     }
 }

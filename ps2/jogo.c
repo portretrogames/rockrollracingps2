@@ -1,4 +1,5 @@
 /* jogo.c - liga o nucleo (nucleo/v10_2_machine.h) a camada do PS2. Veja jogo.h. */
+#include "ptbr.h"   /* v4m */
 #include "jogo.h"
 
 #include <string.h>
@@ -113,6 +114,8 @@ bool rnrr_jogo_quadro(uint16_t p1, uint16_t p2, uint32_t *pixels, unsigned pitch
     desliga();
     return false;
   }
+#else
+  if (g_ptbr) ptbr_glifos(&g_m.ppu);   /* v4m (revisao): no modo exato tambem (no quadro: js_quadro_roda) */
 #endif
   for (uint32_t passos = 0; !js_v10_2_frame_ready(&g_m); ++passos) {
     if (passos >= PASSOS_POR_QUADRO_MAX) {

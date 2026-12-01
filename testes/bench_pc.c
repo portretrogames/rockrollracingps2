@@ -18,7 +18,9 @@
 #include <string.h>
 #include <stdint.h>
 #include <time.h>
-#include "ptbr.h"
+#ifdef RNRR_QUADRO
+#include "ptbr.h"   /* v4m; so no modo quadro (BASE=1 nao tem) */
+#endif
 #include "v10_2_machine.h"
 #ifdef RNRR_SOM_SPU2
 #include "../nucleo/v10_2_audio/spu2/spu2_som.h"
@@ -325,6 +327,9 @@ int main(int argc, char **argv) {
 #ifdef RNRR_CALLGRIND
     if (medir_desde == 0) CALLGRIND_START_INSTRUMENTATION;
 #endif
+#ifndef _EE
+    const char *despeja = getenv("RNRR_DESPEJA");   /* v4m: lido uma vez (veja o fim do quadro) */
+#endif
     double nucleo = 0, pior = 0, tq = agora(), inicio = tq;
     unsigned q = 0, ir = 0;
     uint64_t passos = 0;
@@ -418,7 +423,7 @@ int main(int argc, char **argv) {
 #ifndef _EE
             /* traducao (v4m): RNRR_DESPEJA="q1,q2,...:prefixo" grava a VRAM, a CGRAM, a OAM e os
                registros $2100-$213F da PPU nesses quadros (prefixo_<q>.ppu), para estudar a fonte */
-            { const char *e = getenv("RNRR_DESPEJA"), *dp = e ? strchr(e, ':') : NULL;
+            { const char *e = despeja, *dp = e ? strchr(e, ':') : NULL;
               if (dp) {
                   for (const char *c = e; c < dp; ) {
                       char *f2; unsigned long v = strtoul(c, &f2, 10);
@@ -426,11 +431,12 @@ int main(int argc, char **argv) {
                       if (v == q) {
                           char nome[512]; snprintf(nome, sizeof nome, "%s_%u.ppu", dp + 1, q);
                           FILE *fp = fopen(nome, "wb");
-                          if (!fp || fwrite(m.ppu.vram, 1, sizeof m.ppu.vram, fp) != sizeof m.ppu.vram ||
-                              fwrite(m.ppu.cgram, 1, sizeof m.ppu.cgram, fp) != sizeof m.ppu.cgram ||
-                              fwrite(m.ppu.oam, 1, sizeof m.ppu.oam, fp) != sizeof m.ppu.oam ||
-                              fwrite(m.ppu.registers, 1, sizeof m.ppu.registers, fp) != sizeof m.ppu.registers ||
-                              fclose(fp)) { perror(nome); erro = 1; }
+                          int ok = fp && fwrite(m.ppu.vram, 1, sizeof m.ppu.vram, fp) == sizeof m.ppu.vram &&
+                              fwrite(m.ppu.cgram, 1, sizeof m.ppu.cgram, fp) == sizeof m.ppu.cgram &&
+                              fwrite(m.ppu.oam, 1, sizeof m.ppu.oam, fp) == sizeof m.ppu.oam &&
+                              fwrite(m.ppu.registers, 1, sizeof m.ppu.registers, fp) == sizeof m.ppu.registers;
+                          if (fp && fclose(fp)) ok = 0;   /* revisao: fecha tambem quando a escrita falha */
+                          if (!ok) { perror(nome); erro = 1; }
                       }
                       c = *f2 == ',' ? f2 + 1 : f2;
                   }
