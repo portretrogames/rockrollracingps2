@@ -38,6 +38,8 @@ if [ "${B%%.*}" -lt 10 ] 2>/dev/null; then ps2ctl power >/dev/null; sleep 3; fi
 bash "$AQUI/testes/abrir_ps2link_mc0.sh"
 cp "$ELF" "$TMP/RNRR.ELF"
 cp "$ROM" "$TMP/RNRR.SFC"
+# v4m: a lista de trapacas vai junto (fica ao lado do save, como no pendrive)
+[ -f "$(dirname "$ELF")/TRAPACAS.TXT" ] && cp "$(dirname "$ELF")/TRAPACAS.TXT" "$TMP/" || true
 ( cd "$TMP" && exec ps2run RNRR.ELF > "$SAI/log.txt" 2>&1 ) &
 sleep 25
 foto "$SAI/t00_ajustes.jpg"

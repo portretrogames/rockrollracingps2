@@ -1,6 +1,7 @@
 /* main.c do port Rock n' Roll Racing (RNRR) para PS2. Adaptado do main.c do port
    do Super Mario World v0.13.3: o jogo agora vem de jogo.h (o nucleo e o SNES
    inteiro), sem save de jogo e sem tela larga. */
+#include "trapacas.h"   /* v4m */
 #include "ptbr.h"   /* v4m */
 #include "abertura/intro.h"
 #include "ajustes/formato.h"
@@ -85,12 +86,11 @@ static const char *card_drivers = "nenhum";
    (testado numa TV de tubo e numa de tela plana). 480i: as mesmas 224 linhas
    mostradas nos dois campos de uma imagem entrelacada, para TVs que nao
    mostram 240p; TVs de tela plana desentrelacam e fica mais suave. 480p:
-   componente ou adaptador HDMI; ali cada linha do SNES vira duas da TV, e as
-   scanlines opcionais escurecem uma linha em duas como um CRT em RGB. suave:
-   0 nitida (padrao: pelo cabo AV a TV ja suaviza), 1 media, 2 forte (filtro
-   bilinear do GS). wide: tela == 1 (TV em 16:9). */
-static struct { int modo; bool p480, scanlines, wide, compat; int suave; } video = {
-    RNRR_VIDEO_240P, false, true, false, false, 0};
+   componente ou adaptador HDMI; ali cada linha do SNES vira duas da TV. v4m (pedido do
+   Guilherme, como o Mario atual): sairam o 480i da tela, a suavizacao (suave fica 0: pixels
+   nitidos) e as scanlines. wide: tela == 1 (TV em 16:9). */
+static struct { int modo; bool p480, wide, compat; int suave; } video = {
+    RNRR_VIDEO_240P, false, false, false, 0};
 static RnrrOptions opcoes;  /* o que e gravado em RNRR.OPT */
 static bool opcoes_trocadas;  /* troca feita no jogo ainda nao gravada */
 
@@ -507,15 +507,6 @@ static void present(void) {
   float x0 = video.wide ? gs->Width / 8.0f : 0.0f;
   float x1 = video.wide ? gs->Width * 7.0f / 8.0f : (float)gs->Width;
   rnrr_sprite_suave(gs, &texture, x0, top, x1, top + height, RNRR_LARGURA, RNRR_ALTURA, video.suave);
-  if (video.p480 && video.scanlines) {
-    /* Scanlines: destino + (preto - destino) * alfa / 128 */
-    gsKit_set_primalpha(gs, GS_SETREG_ALPHA(0, 1, 0, 1, 0), 0);
-    gs->PrimAlphaEnable = GS_SETTING_ON;
-    for (int line = 0; line < RNRR_ALTURA; ++line)
-      gsKit_prim_sprite(gs, x0, top + 2 * line + 1, x1, top + 2 * line + 2, 2,
-                        GS_SETREG_RGBAQ(0, 0, 0, 0x50, 0));
-    gs->PrimAlphaEnable = GS_SETTING_OFF;
-  }
   gsKit_queue_exec(gs);
   gsKit_finish();
   const uint32_t t1 = cpu_ticks();
@@ -530,21 +521,16 @@ static void present(void) {
   perf.present_ticks += t1 - t0;
 }
 
-/* L2+R2 + Quadrado: scanlines ligadas/desligadas (480p). L2+R2 + Circulo:
-   suavizacao (desligada, media, forte).
+/* v4m: L2+R2 + SELECT: lista de trapacas (o laco do jogo pausa e a abre). Sairam o L2+R2 +
+   Quadrado (scanlines) e o L2+R2 + Circulo (suavizacao).
    L2+R2 + Triangulo: medidor de desempenho. L2+R2 + Xis: 4:3 / 16:9 (tela). L2+R2 + L1: desenho pelo GS / pelo EE.
    Enquanto L2+R2 estao apertados o controle nao manda nada ao jogo. */
+static bool abre_trapacas;   /* v4m: L2+R2+SELECT apertado no jogo */
 static uint16_t video_hotkeys(uint16_t game, uint16_t raw, uint16_t *previous) {
   uint16_t pressed = raw & ~*previous;
   *previous = raw;
   if ((raw & (PAD_L2 | PAD_R2)) != (PAD_L2 | PAD_R2)) return game;
-  if (pressed & PAD_SQUARE) video.scanlines = !video.scanlines;
-  if (pressed & PAD_CIRCLE) {
-    video.suave = (video.suave + 1) % 3;
-    opcoes.suave = video.suave;
-    rnrr_options_changed(&opcoes);  /* gravado por rnrr_options_flush no laco */
-    opcoes_trocadas = true;
-  }
+  if (pressed & PAD_SELECT) abre_trapacas = true;   /* o laco do jogo pausa e abre a lista */
   if (pressed & PAD_TRIANGLE) perf.on = !perf.on, perf.text[0] = 0;
 #ifdef RNRR_QUADRO
   if (pressed & PAD_L1) {   /* GS <-> desenhador de software */
@@ -915,36 +901,128 @@ static void carregando(const char *etapa, int passo) {
   mostra_quadro(128);
 }
 
-/* Ordem dos modos de video na tela: 240p, 480i, 480p. */
+/* Modos de video na tela: so 240p e 480p (v4m). */
 static int outro_video(int v, int dir) {
-  static const int ordem[3] = {RNRR_VIDEO_240P, RNRR_VIDEO_480I, RNRR_VIDEO_480P};
-  int i = 0;
-  while (i < 2 && ordem[i] != v) ++i;
-  return ordem[(i + 3 + dir) % 3];
+  (void)dir;
+  return v == RNRR_VIDEO_480P ? RNRR_VIDEO_240P : RNRR_VIDEO_480P;
+}
+
+/* ---- trapacas (v4m, como no Mario): TRAPACAS.TXT, as ligadas no TRAPACAS.LIG ---- */
+static Trapacas trapacas;
+static char trapacas_lugar[40];
+static bool trapacas_mudou;
+static int trapacas_on;
+static void aplica_trapacas(uint8_t *wram) {
+  if (trapacas_on) trapacas_aplica(&trapacas, wram);
+}
+
+/* Le o TRAPACAS.TXT (o do lugar do save, os outros, o CD da ISO) e liga as que estao no
+   TRAPACAS.LIG. Depois de rnrr_jogo_inicia. */
+static void trapacas_carrega(void) {
+  static char texto[TRAPACAS_BYTES + 1];  /* o TRAPACAS.TXT, depois o TRAPACAS.LIG */
+  trapacas.n = 0;
+  int n = rnrr_read_text("TRAPACAS.TXT", texto, sizeof(texto), true, trapacas_lugar, sizeof(trapacas_lugar));
+  if (n <= 0) {
+    trapacas_lugar[0] = '\0';
+    printf("RNRR: trapacas: sem TRAPACAS.TXT\n");
+  } else {
+    trapacas_le(&trapacas, texto, trapacas_corte(texto, (size_t)n));
+    int sem_codigo = 0, recusados = 0;
+    for (int i = 0; i < trapacas.n; ++i) {
+      sem_codigo += trapacas.t[i].codigos == 0;
+      recusados += trapacas.t[i].recusados;
+    }
+    printf("RNRR: trapacas: %d no TRAPACAS.TXT (%s); %d sem codigo valido, %d codigos recusados%s\n",
+           trapacas.n, trapacas_lugar, sem_codigo, recusados, trapacas.ignoradas ? ", linhas demais" : "");
+    int m = rnrr_read_text("TRAPACAS.LIG", texto, sizeof(texto), false, NULL, 0);
+    if (m > 0) trapacas_liga_salvas(&trapacas, texto, trapacas_corte(texto, (size_t)m));
+  }
+  trapacas_on = trapacas_ligadas(&trapacas);
+  printf("RNRR: trapacas ligadas: %d\n", trapacas_on);
+  rnrr_jogo_antes_quadro(aplica_trapacas);
+}
+
+/* As ligadas vao para o TRAPACAS.LIG (so se mudou). */
+static void trapacas_grava(void) {
+  if (!trapacas_mudou) return;
+  static char texto[TRAPACAS_BYTES];
+  int n = trapacas_texto_ligadas(&trapacas, texto, sizeof(texto));
+  bool ok = rnrr_write_text("TRAPACAS.LIG", texto, n);
+  printf("RNRR: trapacas ligadas: %d (TRAPACAS.LIG %s)\n", trapacas_ligadas(&trapacas), ok ? "gravado" : "nao gravado");
+  if (ok) trapacas_mudou = false;
+}
+
+/* Lista de trapacas: X liga e desliga, CIRCULO (ou TRIANGULO, START, e no jogo SELECT) volta;
+   cima/baixo andam, esquerda/direita pulam 10. */
+static void tela_trapacas(bool no_jogo, int idioma) {
+  static FormatoTrapaca itens[TRAPACA_MAX];
+  ListaTrapacas l = {.itens = itens, .n = trapacas.n, .marcada = 0, .idioma = idioma,
+                     .lugar = NULL, .no_jogo = no_jogo};
+  static char lugar[64];
+  if (trapacas_lugar[0]) {
+    snprintf(lugar, sizeof(lugar), idioma == 1 ? "File: %s" : "Arquivo: %s", trapacas_lugar);
+    l.lugar = lugar;
+  }
+  unsigned held = botoes();
+  const unsigned voltar = PAD_CIRCLE | PAD_TRIANGLE | PAD_START | (no_jogo ? PAD_SELECT : 0);
+  for (int frame = 0;; ++frame) {
+    unsigned agora = botoes(), apertou = agora & ~held;
+    held = agora;
+    if (apertou & voltar) break;
+    if (l.n > 0) {
+      if (apertou & PAD_UP) l.marcada = (l.marcada + l.n - 1) % l.n, rnrr_blip(sound);
+      if (apertou & PAD_DOWN) l.marcada = (l.marcada + 1) % l.n, rnrr_blip(sound);
+      if (apertou & PAD_LEFT) l.marcada = l.marcada >= 10 ? l.marcada - 10 : 0, rnrr_blip(sound);
+      if (apertou & PAD_RIGHT) l.marcada = l.marcada + 10 < l.n ? l.marcada + 10 : l.n - 1, rnrr_blip(sound);
+      Trapaca *t = &trapacas.t[l.marcada];
+      if ((apertou & PAD_CROSS) && t->codigos > 0) {
+        t->ligada = !t->ligada;
+        trapacas_on = trapacas_ligadas(&trapacas);
+        trapacas_mudou = true;
+        printf("RNRR: trapaca %s: %s\n", t->ligada ? "ligada" : "desligada", t->nome);
+        rnrr_blip(sound);
+      }
+    }
+    for (int i = 0; i < l.n; ++i)
+      itens[i] = (FormatoTrapaca){trapacas.t[i].nome, trapacas.t[i].ligada, trapacas.t[i].codigos > 0};
+    formato_trapacas(quadro, msx, &l, frame, NULL);
+    mostra_quadro(128);
+  }
+  /* Espera soltar os botoes: o que voltou nao pode chegar no jogo. */
+  for (int i = 0; i < 60 && botoes(); ++i) {
+    formato_trapacas(quadro, msx, &l, 0, NULL);
+    mostra_quadro(128);
+  }
 }
 
 /* Tela AJUSTES. contagem: comeca sozinha em 5 s (ajustes ja salvos) ate o
    jogador apertar um botao. Volta com X ou START (ou no fim da contagem). */
 static void tela_ajustes(RnrrOptions *o, bool contagem, const char *aviso, const char *situacao) {
-  Ajustes a = {contagem ? AJUSTE_JOGAR : AJUSTE_VIDEO, o->video, o->tela, o->suave, o->idioma,
-               -1, aviso, situacao};
+  Ajustes a = {contagem ? AJUSTE_JOGAR : AJUSTE_VIDEO, o->video == RNRR_VIDEO_480P, o->tela, o->idioma,
+               -1, trapacas_on, trapacas.n, aviso, situacao};
   unsigned held = botoes();
   int saindo = -1;
+  bool mexeu_video = false;   /* v4m: sem mexer, fica o modo que veio (o 480i do teste da bancada) */
   for (int frame = 0;; ++frame) {
     unsigned agora = botoes(), apertou = agora & ~held;
     held = agora;
     if (saindo < 0 && apertou) {
       contagem = false;
       int dir = (apertou & PAD_LEFT) ? -1 : (apertou & PAD_RIGHT) ? 1 : 0;
-      if (apertou & (PAD_CROSS | PAD_START)) {
+      if (a.linha == AJUSTE_TRAPACAS && (apertou & (PAD_CROSS | PAD_RIGHT))) {   /* v4m */
+        rnrr_blip(sound);
+        tela_trapacas(false, a.idioma);
+        trapacas_grava();
+        a.trapacas = trapacas_on;
+        held = botoes();
+      } else if (apertou & (PAD_CROSS | PAD_START)) {
         saindo = frame;
       } else if (apertou & (PAD_UP | PAD_DOWN)) {
         a.linha = (a.linha + ((apertou & PAD_UP) ? AJUSTE_LINHAS - 1 : 1)) % AJUSTE_LINHAS;
         rnrr_blip(sound);
-      } else if (dir && a.linha != AJUSTE_JOGAR) {
-        if (a.linha == AJUSTE_VIDEO) a.video = outro_video(a.video, dir);
+      } else if (dir && a.linha != AJUSTE_JOGAR && a.linha != AJUSTE_TRAPACAS) {
+        if (a.linha == AJUSTE_VIDEO) a.video = outro_video(a.video ? RNRR_VIDEO_480P : RNRR_VIDEO_240P, dir) == RNRR_VIDEO_480P, mexeu_video = true;
         if (a.linha == AJUSTE_TELA) a.tela = !a.tela;
-        if (a.linha == AJUSTE_SUAVE) a.suave = (a.suave + 3 + dir) % 3;
         if (a.linha == AJUSTE_IDIOMA) a.idioma = !a.idioma;
         a.aviso = NULL;
         rnrr_blip(sound);
@@ -953,7 +1031,6 @@ static void tela_ajustes(RnrrOptions *o, bool contagem, const char *aviso, const
     if (saindo < 0 && contagem && frame >= 5 * 60) saindo = frame;
     a.segundos = contagem ? 5 - frame / 60 : -1;
     formato_ajustes(quadro, msx, &a, frame);
-    video.suave = a.suave;  /* a propria tela mostra a suavizacao */
     int bright = frame < 15 ? frame * 128 / 15 : 128;
     if (saindo >= 0) {
       bright = 128 - (frame - saindo) * 128 / 15;
@@ -961,7 +1038,8 @@ static void tela_ajustes(RnrrOptions *o, bool contagem, const char *aviso, const
     }
     mostra_quadro(bright < 0 ? 0 : bright);
   }
-  o->video = a.video, o->tela = a.tela, o->suave = a.suave, o->idioma = a.idioma;
+  if (mexeu_video) o->video = a.video ? RNRR_VIDEO_480P : RNRR_VIDEO_240P;
+  o->tela = a.tela, o->idioma = a.idioma;
 }
 
 /* No modo novo: X ou START em 10 s confirma que a TV mostra a imagem. */
@@ -979,7 +1057,26 @@ static bool confirma_video(int idioma) {
 
 static bool mesmas_opcoes(const RnrrOptions *a, const RnrrOptions *b) {
   return a->tela == b->tela && a->video == b->video && a->idioma == b->idioma &&
-         a->suave == b->suave && (a->compat == 1) == (b->compat == 1);
+         (a->compat == 1) == (b->compat == 1);
+}
+
+/* v4m: L2+R2+SELECT no jogo. Pausa o laco (o flip assincrono e o envio ao GS terminam antes),
+   mostra a lista de trapacas no mesmo modo de video e volta com o ritmo zerado (o tempo parado
+   nao vira passos a pular). */
+static void trapacas_no_jogo(void) {
+  flip_espera();
+  flip_assincrono(false);
+#ifdef RNRR_QUADRO
+  gs_ps2_devolve();
+#endif
+  tela_trapacas(true, opcoes.idioma);
+  trapacas_grava();
+#ifdef RNRR_QUADRO
+  if (gs_desenho) gs_ps2_tudo_sujo();   /* a lista usou a VRAM: o desenho do GS refaz o cache */
+#endif
+  flip_assincrono(true);
+  ritmo_ultimo = cpu_ticks();
+  ritmo_nivel_ticks = 0;
 }
 
 int main(int argc, char **argv) {
@@ -1029,21 +1126,21 @@ int main(int argc, char **argv) {
   printf("RNRR: drivers de controle e Memory Card: %s\n%s", card_drivers, report);
   rnrr_load_report(report, sizeof(report));
   printf("RNRR: %sOs ajustes vao para: %s\n", report, rnrr_save_location());
+  trapacas_carrega();   /* v4m: depois de achar o lugar do save (o TRAPACAS.TXT fica ao lado) */
   opcoes = (RnrrOptions){0, RNRR_VIDEO_240P, 0, 0, 0};
   const RnrrOptions *fontes[2] = {&cfg, &salvo};
   for (int i = 0; i < 2; ++i) {
     if (fontes[i]->tela >= 0) opcoes.tela = fontes[i]->tela;
     if (fontes[i]->video >= 0) opcoes.video = fontes[i]->video;
     if (fontes[i]->idioma >= 0) opcoes.idioma = fontes[i]->idioma;
-    if (fontes[i]->suave >= 0) opcoes.suave = fontes[i]->suave;
     if (fontes[i]->compat >= 0) opcoes.compat = fontes[i]->compat;
   }
 #ifdef RNRR_TESTE_VIDEO
   /* so na bancada (testes/rodar_port_ps2.sh): modo fixo, sem confirmar e sem gravar */
   opcoes.video = salvo.video = RNRR_TESTE_VIDEO;
-  salvo.tela = opcoes.tela; salvo.suave = opcoes.suave; salvo.compat = opcoes.compat;
+  salvo.tela = opcoes.tela; salvo.compat = opcoes.compat;
 #endif
-  const bool conhecido = salvo.video >= 0 && salvo.tela >= 0 && salvo.suave >= 0;
+  const bool conhecido = salvo.video >= 0 && salvo.tela >= 0;
   const RnrrOptions inicio = opcoes;
   const char *lugar = rnrr_save_location();
   char situacao[96], aviso_texto[64];
@@ -1054,7 +1151,6 @@ int main(int argc, char **argv) {
   const char *aviso = NULL;
   bool contagem = conhecido;
   for (;;) {
-    video.suave = opcoes.suave;
     tela_ajustes(&opcoes, contagem, aviso, situacao);
     contagem = false;
     aviso = NULL;
@@ -1086,12 +1182,11 @@ int main(int argc, char **argv) {
   /* Se nao gravou agora (sem lugar ainda), o laco tenta de novo a cada 300 quadros. */
   if ((!conhecido || !mesmas_opcoes(&opcoes, &inicio)) && !rnrr_save_options(&opcoes))
     opcoes_trocadas = true;
-  video.suave = opcoes.suave;
   /* v4m: Idioma = portugues traduz o jogo tambem (ptbr.c: textos na copia da ROM em memoria e
      letras acentuadas na VRAM); em ingles a ROM fica como veio. */
   if (!ptbr_rom(rom, RNRR_ROM_BYTES, opcoes.idioma == 0)) printf("RNRR: traducao nao aplicada (ROM diferente)\n");
 
-  rnrr_intro(gs, video.p480, sound, RNRR_VERSAO, video.suave);
+  rnrr_intro(gs, video.p480, sound, RNRR_VERSAO, 0);
   video.wide = opcoes.tela == 1;
 #ifdef RNRR_CONTADORES_PORT
   contadores_liga();
@@ -1142,6 +1237,10 @@ int main(int argc, char **argv) {
     }
     step_game(true);
     present();
+    if (abre_trapacas) {   /* v4m: o jogo espera enquanto a lista esta aberta */
+      abre_trapacas = false;
+      trapacas_no_jogo();
+    }
     /* Ajuste trocado no jogo: grava no maximo uma vez a cada 300 quadros. */
     if (desde_flush < 300) ++desde_flush;
     if (opcoes_trocadas && desde_flush >= 300) {

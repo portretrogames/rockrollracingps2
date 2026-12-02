@@ -1,7 +1,7 @@
 /* Telas da abertura: carregando, AJUSTES e o teste do modo de video.
  *
- * AJUSTES troca a antiga tela de texto do comeco: video (240p, 480i ou
- * 480p), tela (4:3 ou 16:9), suavizacao e idioma, com o jogo comecando
+ * AJUSTES troca a antiga tela de texto do comeco: video (240p ou 480p),
+ * tela (4:3 ou 16:9), idioma e trapacas (v4m), com o jogo comecando
  * sozinho quando os ajustes ja estao salvos. Mesmo visual da tela de apoio
  * (intro.c): fundo azul com estrelas e moldura dourada dupla.
  *
@@ -171,42 +171,40 @@ static void seta(int x, int cy, int dir, uint32_t cor) {
 /* ---- AJUSTES ---- */
 
 typedef struct {
-  const char *titulo, *jogar, *rotulo[4], *suave[3], *idioma[2], *rodape, *contagem, *video_txt[3][2],
-      *tela_txt[2], *redondo[2], *suave_txt[3], *suave_bom, *suave_ve, *idioma_txt[2], *idioma_tela, *jogar_txt[3],
-      *aplica;
+  const char *titulo, *jogar, *rotulo[4], *idioma[2], *rodape, *contagem, *video_txt[2][2],
+      *tela_txt[2], *redondo[2], *idioma_txt[2], *idioma_tela, *trap_txt[3], *trap_nenhuma,
+      *trap_ligadas, *trap_sem, *jogar_txt[3], *aplica;
 } Textos;
 
 static const Textos kTextos[2] = {
   {
-    "AJUSTES", "JOGAR", {"Vídeo", "Tela", "Suavização", "Idioma"},
-    {"Desligada", "Média", "Forte"}, {"Português", "English"},
+    "AJUSTES", "JOGAR", {"Vídeo", "Tela", "Idioma", "Trapaças"}, {"Português", "English"},
     "Direcional: escolhe e muda  -  X: joga", "Começa em %d s. Aperte um botão para mudar.",
     {{"240p: cabo AV, em qualquer TV.", "O mais nítido, igual ao SNES."},
-     {"480p: cabo componente ou adaptador HDMI.", "No cabo AV não aparece; volta sozinho."},
-     {"480i: se a TV não mostrar o 240p.", "Em geral fica menos nítido que o 240p."}},
+     {"480p: cabo componente ou adaptador HDMI.", "No cabo AV não aparece; volta sozinho."}},
     {"4:3: TV de tubo ou em 4:3.", "16:9: faixas pretas dos lados."},
     {"O círculo fica redondo", "com a TV no modo certo."},
-    {"Pixels nítidos, como no cartucho.", "Pixels um pouco mais macios.", "Pixels macios, sem serrilhado."},
-    "No cabo AV a TV já deixa macio.", "Esta tela já mostra o efeito.",
     {"Jogo e menus em português.", "Jogo e menus em inglês."}, "Esta tela também muda.",
-    {"X ou START começa. Fica tudo salvo.", "No jogo, L2+R2+X troca a tela e",
-     "L2+R2+Círculo troca a suavização."},
+    {"Códigos do arquivo TRAPACAS.TXT (ao lado", "do save). X abre a lista.",
+     "No jogo: L2+R2+SELECT."},
+    "nenhuma", "%d ligada%s", "sem arquivo",
+    {"X ou START começa. Fica tudo salvo.", "No jogo: L2+R2+X troca 4:3/16:9 e",
+     "L2+R2+SELECT abre as trapaças."},
     "Muda quando você apertar X.",
   },
   {
-    "SETTINGS", "PLAY", {"Video", "Screen", "Smoothing", "Language"},
-    {"Off", "Medium", "Strong"}, {"Português", "English"},
+    "SETTINGS", "PLAY", {"Video", "Screen", "Language", "Cheats"}, {"Português", "English"},
     "D-pad: choose and change  -  X: play", "Starts in %d s. Press a button to change.",
     {{"240p: AV cable, any TV.", "The sharpest, like the SNES."},
-     {"480p: component cable or HDMI adapter.", "Not on the AV cable; it comes back."},
-     {"480i: if the TV does not show 240p.", "Usually softer than 240p."}},
+     {"480p: component cable or HDMI adapter.", "Not on the AV cable; it comes back."}},
     {"4:3: CRT or TV set to 4:3.", "16:9: black bars on the sides."},
     {"The circle is round", "in the right TV mode."},
-    {"Sharp pixels, like the cartridge.", "Slightly softer pixels.", "Soft pixels, no jagged edges."},
-    "Over AV the TV already softens it.", "This screen already shows it.",
     {"Game and menus in Portuguese.", "Game and menus in English."}, "This screen changes too.",
-    {"X or START begins. Everything is saved.", "In game, L2+R2+X changes the screen",
-     "and L2+R2+CIRCLE the smoothing."},
+    {"Codes from the TRAPACAS.TXT file (next", "to the save). X opens the list.",
+     "In game: L2+R2+SELECT."},
+    "none", "%d on%s", "no file",
+    {"X or START begins. Everything is saved.", "In game: L2+R2+X 4:3/16:9 and",
+     "L2+R2+SELECT opens the cheats."},
     "Changes when you press X.",
   },
 };
@@ -214,11 +212,16 @@ static const Textos kTextos[2] = {
 enum { LX = 28, LW = W - 56, LINHA_Y = 42, LINHA_H = 16, LINHA_PASSO = 18, VALOR_X = 152 };
 
 static const char *valor(const Textos *t, const Ajustes *a, int linha) {
-  static const char *const videos[] = {"240p", "480p", "480i"};
+  static const char *const videos[] = {"240p", "480p"};
+  static char trap[32];
   switch (linha) {
-  case AJUSTE_VIDEO: return videos[a->video];
+  case AJUSTE_VIDEO: return videos[a->video == 1];
   case AJUSTE_TELA: return a->tela ? "16:9" : "4:3";
-  case AJUSTE_SUAVE: return t->suave[a->suave];
+  case AJUSTE_TRAPACAS:
+    if (a->trapacas_total <= 0) return t->trap_sem;
+    if (a->trapacas <= 0) return t->trap_nenhuma;
+    snprintf(trap, sizeof(trap), t->trap_ligadas, a->trapacas, a->idioma != 1 && a->trapacas > 1 ? "s" : "");
+    return trap;
   default: return t->idioma[a->idioma];
   }
 }
@@ -233,7 +236,7 @@ static void linha_ajuste(const Textos *t, const Ajustes *a, int linha, int frame
   texto_em(VALOR_X, fim - VALOR_X, y + 4, valor(t, a, linha), marcada ? BRANCO : TEXTO);
   uint32_t cor = marcada ? DOURADO : BORDA;
   int pulo = marcada && (frame / 15) % 2 ? 1 : 0;
-  seta(VALOR_X + 2 - pulo, y + LINHA_H / 2, -1, cor);
+  if (linha != AJUSTE_TRAPACAS) seta(VALOR_X + 2 - pulo, y + LINHA_H / 2, -1, cor);
   seta(fim - 6 + pulo, y + LINHA_H / 2, 1, cor);
 }
 
@@ -254,8 +257,8 @@ static void painel(const Textos *t, const Ajustes *a) {
   int tx = x + 8, l1 = y + 6, l2 = y + 17, l3 = y + 28;
   switch (a->linha) {
   case AJUSTE_VIDEO:
-    texto(tx, l1, t->video_txt[a->video][0], BRANCO, 1);
-    texto(tx, l2, t->video_txt[a->video][1], TEXTO, 1);
+    texto(tx, l1, t->video_txt[a->video == 1][0], BRANCO, 1);
+    texto(tx, l2, t->video_txt[a->video == 1][1], TEXTO, 1);
     texto(tx, l3, t->aplica, CINZA, 1);
     break;
   case AJUSTE_TELA: {
@@ -272,14 +275,14 @@ static void painel(const Textos *t, const Ajustes *a) {
     texto(x + 98, l3, t->redondo[1], TEXTO, 1);
     break;
   }
-  case AJUSTE_SUAVE:
-    texto(tx, l1, t->suave_txt[a->suave], BRANCO, 1);
-    texto(tx, l2, t->suave_bom, TEXTO, 1);
-    texto(tx, l3, t->suave_ve, CINZA, 1);
-    break;
   case AJUSTE_IDIOMA:
     texto(tx, l1, t->idioma_txt[a->idioma], BRANCO, 1);
     texto(tx, l2, t->idioma_tela, TEXTO, 1);
+    break;
+  case AJUSTE_TRAPACAS:
+    texto(tx, l1, t->trap_txt[0], BRANCO, 1);
+    texto(tx, l2, t->trap_txt[1], TEXTO, 1);
+    texto(tx, l3, t->trap_txt[2], CINZA, 1);
     break;
   default:
     texto(tx, l1, t->jogar_txt[0], BRANCO, 1);
@@ -313,6 +316,89 @@ void formato_ajustes(uint32_t *destino, const unsigned char *letras, const Ajust
     snprintf(linha, sizeof(linha), "%d", a->segundos % 100);
     texto(W - 24 - largura(linha, 1), 20, linha, CINZA, 1);
   }
+}
+
+/* ---- trapacas (v4m, como no Mario) ---- */
+
+enum { T_LINHAS = 10, T_Y = 46, T_PASSO = 13 };
+
+/* Texto ate a largura maxima (em pixels); o que passa vira "..". */
+static void texto_ate(int x, int y, const char *s, uint32_t rgb, int max) {
+  char buf[96];
+  size_t n = 0;
+  const char *p = s;
+  int w = 0;
+  while (*p && n + 3 < sizeof(buf)) {
+    const char *antes = p;
+    glifo(&p);
+    if (w + 6 > max - 12 && *p) {  /* nao cabe esta e o "..": corta aqui */
+      buf[n++] = '.', buf[n++] = '.';
+      break;
+    }
+    while (antes < p && n + 1 < sizeof(buf)) buf[n++] = *antes++;
+    w += 6;
+  }
+  buf[n] = '\0';
+  texto(x, y, buf, rgb, 1);
+}
+
+/* Triangulo apontando para cima (dir < 0) ou para baixo. */
+static void seta_v(int cx, int y, int dir, uint32_t cor) {
+  for (int i = 0; i < 4; i++) {
+    int w = 2 * i + 1, ly = dir < 0 ? y + i : y + 3 - i;
+    fill(cx - i, ly, w, 1, cor);
+  }
+}
+
+void formato_trapacas(uint32_t *destino, const unsigned char *letras, const ListaTrapacas *l, int frame,
+                      const uint32_t *cena) {
+  px = destino;
+  fonte = letras;
+  const bool en = l->idioma == 1;
+  if (cena) {  /* o jogo parado atras, escurecido */
+    for (int i = 0; i < W * H; i++) px[i] = (cena[i] >> 2) & 0x3F3F3Fu;
+  } else {
+    fundo(frame);
+  }
+  fill(20, 8, W - 40, 190, CAIXA);
+  contorno(20, 8, W - 40, 190, 2, 0xC8962E);
+  texto_sombra(15, en ? "CHEATS" : "TRAPAÇAS", DOURADO, 2);
+  fill(W / 2 - 60, 33, 120, 1, 0xC8962E);
+  const char *l1 = en ? (l->no_jogo ? "X: on/off  O: back to game" : "X: on/off  O: back")
+                      : (l->no_jogo ? "X: liga/desliga  O: volta ao jogo" : "X: liga/desliga  O: volta");
+  if (l->n <= 0) {
+    static const char *const pt[] = {"Nenhum TRAPACAS.TXT achado.", "Ponha o arquivo ao lado do save",
+                                     "(APPS/RNRR ou RNRRPS2 no Memory Card).",
+                                     "Formato e lista: LEIA-ME."};
+    static const char *const in[] = {"No TRAPACAS.TXT found.", "Put the file next to the save",
+                                     "(APPS/RNRR or RNRRPS2 on the Memory Card).",
+                                     "Format and list: LEIA-ME."};
+    for (int i = 0; i < 4; i++) texto_em(0, W, 60 + i * 14, en ? in[i] : pt[i], i ? BRANCO : LARANJA);
+    texto_em(0, W, 202, en ? "O: back" : "O: volta", BRANCO);
+    return;
+  }
+  int primeira = l->marcada - T_LINHAS / 2;
+  if (primeira > l->n - T_LINHAS) primeira = l->n - T_LINHAS;
+  if (primeira < 0) primeira = 0;
+  for (int i = 0; i < T_LINHAS && primeira + i < l->n; i++) {
+    const FormatoTrapaca *it = &l->itens[primeira + i];
+    int y = T_Y + i * T_PASSO;
+    bool marcada = primeira + i == l->marcada;
+    if (marcada) {
+      fill(28, y - 2, W - 56, 12, 0x2A2410);
+      contorno(28, y - 2, W - 56, 12, 1, DOURADO);
+    }
+    contorno(34, y, 8, 8, 1, it->valida ? BRANCO : CINZA);
+    if (it->ligada && it->valida) fill(36, y + 2, 4, 4, 0x60E060);
+    texto_ate(48, y, it->nome, !it->valida ? LARANJA : it->ligada ? DOURADO : BRANCO, W - 40 - 48);
+  }
+  uint32_t pisca = (frame / 20) % 2 ? DOURADO : BRANCO;
+  if (primeira > 0) seta_v(W - 34, 38, -1, pisca);
+  if (primeira + T_LINHAS < l->n) seta_v(W - 34, T_Y + T_LINHAS * T_PASSO - 4, 1, pisca);
+  const FormatoTrapaca *m = &l->itens[l->marcada];
+  texto_em(0, W, 184, l1, BRANCO);
+  if (!m->valida) texto_em(0, W, 202, en ? "No valid code on this line." : "Nenhum código válido nesta linha.", LARANJA);
+  else if (l->lugar) texto_em(0, W, 202, l->lugar, CINZA);
 }
 
 /* ---- carregando ---- */

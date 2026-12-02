@@ -21,6 +21,9 @@
 #ifdef RNRR_QUADRO
 #include "ptbr.h"   /* v4m; so no modo quadro (BASE=1 nao tem) */
 #endif
+#ifndef _EE
+#include "../ps2/trapacas.h"   /* v4m: RNRR_TRAPACAS (so no PC) */
+#endif
 #include "v10_2_machine.h"
 #ifdef RNRR_SOM_SPU2
 #include "../nucleo/v10_2_audio/spu2/spu2_som.h"
@@ -330,6 +333,22 @@ int main(int argc, char **argv) {
 #ifndef _EE
     const char *despeja = getenv("RNRR_DESPEJA");   /* v4m: lido uma vez (veja o fim do quadro) */
 #endif
+    /* v4m: RNRR_TRAPACAS="7E13BC:99+7E02E1:03" liga esses codigos (formato do TRAPACAS.TXT) em todo
+       quadro, como no PS2; para conferir os codigos da lista. */
+#ifndef _EE
+    static Trapacas trap;
+    int trap_on = 0;
+    { const char *e = getenv("RNRR_TRAPACAS");
+      if (e && *e) {
+          char linha[600];
+          snprintf(linha, sizeof linha, "teste = %s\n", e);
+          trapacas_le(&trap, linha, strlen(linha));
+          if (trap.n == 1 && trap.t[0].codigos > 0 && !trap.t[0].recusados) {
+              trap.t[0].ligada = true; trap_on = 1;
+              printf("trapacas: %d codigos ligados\n", trap.t[0].codigos);
+          } else { fprintf(stderr, "RNRR_TRAPACAS invalido: %s\n", e); free(rom); return 2; }
+      } }
+#endif
     double nucleo = 0, pior = 0, tq = agora(), inicio = tq;
     unsigned q = 0, ir = 0;
     uint64_t passos = 0;
@@ -342,6 +361,9 @@ int main(int argc, char **argv) {
             if (roteiro[ir].tem2) js_v10_2_set_controller_state(&m, 1, roteiro[ir].botoes2);
             ir++;
         }
+#ifndef _EE
+        if (trap_on) trapacas_aplica(&trap, m.wram);   /* v4m: como o rnrr_jogo_antes_quadro do PS2 */
+#endif
 #if defined(RNRR_SO_LOGICA)
         m.ppu.ps2_sem_desenho = 1;   /* nenhum quadro desenhado: mede so a logica (no port o desenho e pelo GS) */
 #elif defined(RNRR_DESENHA_1_EM_2)
@@ -421,8 +443,8 @@ int main(int argc, char **argv) {
             crc_img = crc32_add(crc_img, m.published_framebuffer, sizeof(m.published_framebuffer));
             if (pasta && (q % cada_ppm == 0u || q + 1u == quadros) && !grava_ppm(&m, pasta, q)) erro = 1;
 #ifndef _EE
-            /* traducao (v4m): RNRR_DESPEJA="q1,q2,...:prefixo" grava a VRAM, a CGRAM, a OAM e os
-               registros $2100-$213F da PPU nesses quadros (prefixo_<q>.ppu), para estudar a fonte */
+            /* traducao (v4m): RNRR_DESPEJA="q1,q2,...:prefixo" grava a VRAM, a CGRAM, a OAM, os
+               registros $2100-$213F da PPU e a WRAM (128 KB) nesses quadros (prefixo_<q>.ppu), para estudar a fonte */
             { const char *e = despeja, *dp = e ? strchr(e, ':') : NULL;
               if (dp) {
                   for (const char *c = e; c < dp; ) {
@@ -434,7 +456,8 @@ int main(int argc, char **argv) {
                           int ok = fp && fwrite(m.ppu.vram, 1, sizeof m.ppu.vram, fp) == sizeof m.ppu.vram &&
                               fwrite(m.ppu.cgram, 1, sizeof m.ppu.cgram, fp) == sizeof m.ppu.cgram &&
                               fwrite(m.ppu.oam, 1, sizeof m.ppu.oam, fp) == sizeof m.ppu.oam &&
-                              fwrite(m.ppu.registers, 1, sizeof m.ppu.registers, fp) == sizeof m.ppu.registers;
+                              fwrite(m.ppu.registers, 1, sizeof m.ppu.registers, fp) == sizeof m.ppu.registers &&
+                              fwrite(m.wram, 1, sizeof m.wram, fp) == sizeof m.wram;   /* v4m: WRAM no fim */
                           if (fp && fclose(fp)) ok = 0;   /* revisao: fecha tambem quando a escrita falha */
                           if (!ok) { perror(nome); erro = 1; }
                       }

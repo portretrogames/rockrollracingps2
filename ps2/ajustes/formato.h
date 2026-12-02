@@ -1,22 +1,25 @@
 #ifndef RNRR_FORMATO_H
 #define RNRR_FORMATO_H
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Telas da abertura desenhadas num quadro de 320 x 224 (formato.c):
-   carregando, AJUSTES (video, tela, suavizacao, idioma) e o teste do modo
-   de video novo. Cada pixel e 0x00RRGGBB. fonte: a fonte 8x8 do PS2SDK. */
+   carregando, AJUSTES (video, tela, idioma, trapacas), o teste do modo de
+   video novo e a lista de trapacas. Cada pixel e 0x00RRGGBB. fonte: a fonte
+   8x8 do PS2SDK. v4m (pedido do Guilherme, como o Mario atual): o video e so
+   240p ou 480p, e sairam a suavizacao e as scanlines. */
 enum { FORMATO_W = 320, FORMATO_H = 224 };
 
 /* Linhas da tela AJUSTES, de cima para baixo. */
-enum { AJUSTE_VIDEO, AJUSTE_TELA, AJUSTE_SUAVE, AJUSTE_IDIOMA, AJUSTE_JOGAR, AJUSTE_LINHAS };
+enum { AJUSTE_VIDEO, AJUSTE_TELA, AJUSTE_IDIOMA, AJUSTE_TRAPACAS, AJUSTE_JOGAR, AJUSTE_LINHAS };
 
 typedef struct {
   int linha;     /* AJUSTE_* marcada */
-  int video;     /* 0 = 240p, 1 = 480p, 2 = 480i (os mesmos numeros de files.h) */
+  int video;     /* 0 = 240p, 1 = 480p (os mesmos numeros de files.h) */
   int tela;      /* 0 = 4:3, 1 = 16:9 */
-  int suave;     /* 0 = desligada, 1 = media, 2 = forte */
   int idioma;    /* 0 = portugues, 1 = ingles (os textos da tela tambem) */
   int segundos;  /* comeca sozinho em tantos segundos; < 0 sem contagem */
+  int trapacas, trapacas_total;  /* ligadas / no arquivo (0 = sem arquivo) */
   const char *aviso;     /* linha em laranja no rodape, ou NULL */
   const char *situacao;  /* linha cinza no rodape (onde fica o save), ou NULL */
 } Ajustes;
@@ -30,5 +33,23 @@ void formato_carregando(uint32_t *px, const unsigned char *fonte, const char *et
 /* No modo de video novo: "A imagem apareceu?" com a contagem. */
 void formato_confirma(uint32_t *px, const unsigned char *fonte, int video, int idioma, int segundos,
                       int frame);
+
+/* Lista de trapacas (TRAPACAS.TXT, como no Mario): uma por linha, ligada ou nao. */
+typedef struct {
+  const char *nome;
+  bool ligada, valida;  /* valida = algum codigo foi aceito */
+} FormatoTrapaca;
+
+typedef struct {
+  const FormatoTrapaca *itens;
+  int n, marcada, idioma;
+  const char *lugar;  /* de onde veio o arquivo, ou NULL se nao tem */
+  bool no_jogo;       /* aberta com L2+R2+SELECT (o jogo esta pausado) */
+} ListaTrapacas;
+
+/* cena: o quadro do jogo (320 x 224, 0x00RRGGBB) para ficar escurecido atras, ou NULL (o fundo
+   das outras telas). */
+void formato_trapacas(uint32_t *px, const unsigned char *fonte, const ListaTrapacas *l, int frame,
+                      const uint32_t *cena);
 
 #endif

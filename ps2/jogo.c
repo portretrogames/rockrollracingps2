@@ -90,6 +90,9 @@ static void converte(uint32_t *pixels, unsigned pitch) {
   }
 }
 
+static void (*g_antes_quadro)(uint8_t *wram);   /* v4m: trapacas */
+void rnrr_jogo_antes_quadro(void (*f)(uint8_t *wram)) { g_antes_quadro = f; }
+
 bool rnrr_jogo_quadro(uint16_t p1, uint16_t p2, uint32_t *pixels, unsigned pitch, int16_t *stereo,
                       int max_amostras, int *amostras, const char **erro) {
   static const char *const sem_jogo = "o jogo nao foi iniciado";
@@ -98,6 +101,7 @@ bool rnrr_jogo_quadro(uint16_t p1, uint16_t p2, uint32_t *pixels, unsigned pitch
     if (erro) *erro = sem_jogo;
     return false;
   }
+  if (g_antes_quadro) g_antes_quadro(g_m.wram);
   g_som = stereo;
   g_som_max = stereo ? max_amostras : 0;
   g_som_n = 0;

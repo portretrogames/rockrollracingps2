@@ -547,15 +547,11 @@ static void parse_options(char *text, RnrrOptions *o) {
       } else if (same_word(key, "video")) {
         if (same_word(value, "240p")) o->video = RNRR_VIDEO_240P;
         else if (same_word(value, "480p")) o->video = RNRR_VIDEO_480P;
-        else if (same_word(value, "480i")) o->video = RNRR_VIDEO_480I;
+        else if (same_word(value, "480i")) o->video = RNRR_VIDEO_240P;   /* v4m: o 480i saiu */
         else if (same_word(value, "perguntar")) o->video = RNRR_OPT_ASK;
       } else if (same_word(key, "idioma")) {
         if (same_word(value, "pt") || same_word(value, "portugues")) o->idioma = 0;
         else if (same_word(value, "en") || same_word(value, "ingles")) o->idioma = 1;
-      } else if (same_word(key, "suavizacao") || same_word(key, "suave")) {
-        if (same_word(value, "nao") || same_word(value, "desligada") || same_word(value, "0")) o->suave = 0;
-        else if (same_word(value, "media") || same_word(value, "1")) o->suave = 1;
-        else if (same_word(value, "forte") || same_word(value, "sim") || same_word(value, "2")) o->suave = 2;
       } else if (same_word(key, "saida")) {
         if (same_word(value, "1280")) o->compat = 0;
         else if (same_word(value, "512")) o->compat = 1;
@@ -647,12 +643,10 @@ bool rnrr_read_saved_options(RnrrOptions *o) {
 
 /* Texto do RNRR.OPT: so os campos com valor, mais a linha do CRC. */
 static int options_text(const RnrrOptions *o, char *text, size_t size) {
-  static const char *const videos[] = {"240p", "480p", "480i"};
-  static const char *const suaves[] = {"nao", "media", "forte"};
+  static const char *const videos[] = {"240p", "480p"};   /* v4m: sem 480i e sem suavizacao */
   int n = 0;
   if (o->tela >= 0) n += snprintf(text + n, size - n, "tela=%s\n", o->tela ? "16:9" : "4:3");
-  if (o->video >= 0 && o->video <= 2) n += snprintf(text + n, size - n, "video=%s\n", videos[o->video]);
-  if (o->suave >= 0 && o->suave <= 2) n += snprintf(text + n, size - n, "suavizacao=%s\n", suaves[o->suave]);
+  if (o->video >= 0 && o->video <= 1) n += snprintf(text + n, size - n, "video=%s\n", videos[o->video]);
   if (o->idioma >= 0) n += snprintf(text + n, size - n, "idioma=%s\n", o->idioma ? "en" : "pt");
   /* saida=1280 tambem: senao um saida=512 do RNRR.CFG voltaria por cima. */
   if (o->compat >= 0) n += snprintf(text + n, size - n, "saida=%s\n", o->compat == 1 ? "512" : "1280");
@@ -739,4 +733,47 @@ void rnrr_options_changed(const RnrrOptions *o) {
 bool rnrr_options_flush(void) {
   if (options_pending) write_pending();
   return !options_pending;
+}
+
+/* ------------------------------------------------------ texto (v4m) --- */
+
+/* v4m (trapacas, como o smw_read_text do Mario): le um arquivo de texto do primeiro lugar que o
+   tiver, na ordem do save (pendrive, Memory Card 1 e 2), e, com disc_too, do CD da ISO. Devolve os
+   bytes lidos (ate cap) ou -1; lugar recebe de onde veio. */
+int rnrr_read_text(const char *name, char *buf, int cap, bool disc_too, char *lugar, size_t lugar_n) {
+  static const char *const kPlace[STORE_COUNT] = {"pendrive (APPS/RNRR)", "Memory Card 1", "Memory Card 2"};
+  int order[STORE_COUNT], count = store_order(order);
+  int n = -1;
+  for (int i = 0; i < count && n < 0; ++i) {
+    char path[RNRR_PATH];
+    if (!store_ok(order[i]) || !join_path(path, store_dir(order[i]), name)) continue;
+    n = file_read(path, (uint8_t *)buf, cap);
+    if (n >= 0 && lugar) snprintf(lugar, lugar_n, "%s", kPlace[order[i]]);
+  }
+  if (n < 0 && disc_too && rom_on_disc) {
+    char path[RNRR_PATH];
+    snprintf(path, sizeof(path), "cdrom0:/%s", name);
+    n = file_read(path, (uint8_t *)buf, cap);
+    if (n < 0) {
+      snprintf(path, sizeof(path), "cdrom0:/%s;1", name);
+      n = file_read(path, (uint8_t *)buf, cap);
+    }
+    if (n >= 0 && lugar) snprintf(lugar, lugar_n, "CD (ISO)");
+  }
+  return n;
+}
+
+/* Grava no primeiro lugar que der (o do save primeiro). */
+bool rnrr_write_text(const char *name, const char *text, int n) {
+  int order[STORE_COUNT], count = store_order(order);
+  bool ok = false;
+  for (int i = 0; i < count && !ok; ++i) {
+    char path[RNRR_PATH];
+    int store = order[i];
+    if (!store_ok(store) || !join_path(path, store_dir(store), name)) continue;
+    if (store != STORE_FOLDER) make_folder(store_dir(store));
+    ok = file_write(path, (const uint8_t *)text, n);
+    if (ok && store != STORE_FOLDER) write_card_icon(store_dir(store), store - STORE_MC0);
+  }
+  return ok;
 }

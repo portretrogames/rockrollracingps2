@@ -49,6 +49,11 @@ bool rnrr_jogo_quadro(uint16_t p1, uint16_t p2, uint32_t *pixels, unsigned pitch
    converter, mais tarde. */
 const uint16_t *rnrr_jogo_quadro16(void);
 
+/* v4m (trapacas, como o smw_before_frame do Mario): f e chamada no comeco de cada quadro do
+   jogo com a WRAM do SNES ($7E0000-$7FFFFF, 128 KB), para escrever os codigos ligados.
+   NULL desliga. */
+void rnrr_jogo_antes_quadro(void (*f)(uint8_t *wram));
+
 /* Quadros mostrados desde rnrr_jogo_inicia. */
 uint32_t rnrr_jogo_quadros(void);
 

@@ -1,0 +1,21 @@
+# Trapaças do Rock n' Roll Racing PS2 (v4m)
+#
+# Uma por linha:  Nome = código
+# Para ligar e desligar: tela AJUSTES (linha Trapaças) ou L2+R2+SELECT
+# durante o jogo. As ligadas ficam gravadas no TRAPACAS.LIG, ao lado do save.
+#
+# Códigos de memória (Pro Action Replay): o endereço com 6 algarismos
+# hexadecimais, ':' e o valor com 2 (7E0E07:99), ou os 8 juntos (7E0E0799).
+# Mais de um código na mesma trapaça: separe com '+'.
+# Códigos Game Genie e os "PAR" que mudam a ROM (81xxxx, 80xxxx) não
+# funcionam neste port: só os de RAM (7E e 7F).
+# Nomes com até 28 letras. Linhas que começam com # são comentários.
+#
+# Todas valem para os dois pilotos (no 2 jogadores, os dois ganham).
+# Conferidas no port em 01/12/2026.
+
+Grana máxima (R$999.900) = 7E0E07:99+7E0E08:99+7E0E0B:99+7E0E0C:99
+Meta zerada: sobe de divisão = 7E02AA:00+7E02AB:00
+Tiros sempre 7 = 7E0E3F:07+7E0E42:07
+Turbo sempre 7 = 7E0E40:07+7E0E43:07
+Armadilhas sempre 7 = 7E0E41:07+7E0E44:07

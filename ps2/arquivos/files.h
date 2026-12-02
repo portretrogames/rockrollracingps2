@@ -31,7 +31,7 @@ const char *rnrr_notice(unsigned *serial);
 
 /* Ajustes (tela AJUSTES na abertura, RNRR.CFG do Gravador e RNRR.OPT).
    tela: 0 = 4:3, 1 = 16:9. video: RNRR_VIDEO_*. idioma: 0 = portugues,
-   1 = ingles. suave: 0 = desligada, 1 = media, 2 = forte. compat: 1 = saida
+   1 = ingles. suave: nao e mais usado (v4m; a linha antiga do RNRR.OPT e ignorada). compat: 1 = saida
    de 512 colunas (TV ou adaptador que nao aceitou a de 1280).
    RNRR_OPT_ASK = sem valor (o jogador escolhe na tela de ajustes). */
 enum { RNRR_OPT_ASK = -1 };
@@ -52,4 +52,9 @@ void rnrr_options_changed(const RnrrOptions *o);
 /* Tenta gravar o que estiver pendente (chame de vez em quando, fora do laco
    quente). true se nao sobrou nada pendente. */
 bool rnrr_options_flush(void);
+
+/* v4m (trapacas): texto lido do primeiro lugar do save que o tiver (e do CD, com disc_too);
+   bytes lidos ou -1, e lugar = de onde veio. rnrr_write_text grava no lugar do save. */
+int rnrr_read_text(const char *name, char *buf, int cap, bool disc_too, char *lugar, size_t lugar_n);
+bool rnrr_write_text(const char *name, const char *text, int n);
 #endif
