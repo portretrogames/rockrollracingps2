@@ -43,12 +43,13 @@ Aviso da base sobre o Snes9x/byuu (THIRD-PARTY-NOTICES.txt da base):
 2. Snes9x/byuu
 --------------
 O código do SPC700 (som) derivado do Snes9x/byuu segue a licença do
-Snes9x, em SNES9X-LICENSE.txt (junto deste arquivo). Ela proíbe o uso
+Snes9x, em SNES9X-LICENSE.txt (junto deste arquivo no pacote; no código-
+fonte, em nucleo/v10_2_audio/). Ela proíbe o uso
 comercial: por isso o port é gratuito.
 
 3. Camada do PS2
 ----------------
-Pasta Licencas/: PS2SDK, gsKit, audsrv (LGPL-2), newlib, zlib, MiniZip e
+Pasta Licencas/ do pacote (ps2/licencas/ no código-fonte): PS2SDK, gsKit, audsrv (LGPL-2), newlib, zlib, MiniZip e
 FatFs, com o texto de cada licença.
 
 4. Jogo original

@@ -7,19 +7,23 @@
 set -euo pipefail
 AQUI="$(cd "$(dirname "$0")/.." && pwd)"
 V="${1:?uso: montar_pacote.sh vX.Y}"
-case "$V" in v[0-9]*) ;; *) echo "versao deve comecar com v e um numero (ex. v0.1)"; exit 1;; esac
+[[ "$V" =~ ^v[0-9]+(\.[0-9]+)*$ ]] || { echo "versao invalida: use v e numeros com ponto (ex. v0.1)"; exit 1; }
+NUM="${V#v}"   # o ELF recebe so o numero: a tela de erro ja escreve "v" antes
 NOME="RNRR_PS2_$V"
 SAIDA="$AQUI/../PACOTE"
 TMP="$(mktemp -d /tmp/rnrr_pacote.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 P="$TMP/$NOME"
 mkdir -p "$P/APPS/RNRR" "$P/ART" "$P/Licencas" "$SAIDA"
+roda() {   # roda quieto; se falhar, mostra a saida
+  "$@" > "$TMP/log.txt" 2>&1 || { cat "$TMP/log.txt" >&2; echo "ERRO em: $*" >&2; exit 1; }
+}
 
 [ -z "$(git -C "$AQUI" status --porcelain)" ] || echo "AVISO: ha mudancas nao commitadas; o pacote leva o que esta no disco."
-VERSAO="$V" bash "$AQUI/testes/compilar_port_ps2.sh" >/dev/null
+VERSAO="$NUM" roda bash "$AQUI/testes/compilar_port_ps2.sh"
 cp "$AQUI/../ELF OU ISO TESTE/APPS/RNRR/RNRR.ELF" "$P/APPS/RNRR/"
 cp "$AQUI/pacote/title.cfg" "$AQUI/pacote/TRAPACAS.TXT" "$P/APPS/RNRR/"
-python3 "$AQUI/ps2/ferramentas/gerar_art.py" "$P/ART" >/dev/null
+roda python3 "$AQUI/ps2/ferramentas/gerar_art.py" "$P/ART"
 sed "s/@VERSAO@/$V/" "$AQUI/pacote/LEIA-ME.txt" > "$P/LEIA-ME.txt"
 cp "$AQUI/LICENSE" "$AQUI/THIRD-PARTY-NOTICES.txt" "$P/"
 cp "$AQUI/nucleo/v10_2_audio/SNES9X-LICENSE.txt" "$P/"
@@ -28,13 +32,19 @@ cp "$AQUI"/ps2/licencas/*.txt "$P/Licencas/"
 # Nada do jogo no pacote.
 proibido="$(find "$P" -type f \( -iname '*.sfc' -o -iname '*.smc' -o -iname '*.zip' -o -iname '*.iso' -o -size 1048576c -o -size 1049088c \))"
 if [ -n "$proibido" ]; then echo "ERRO: arquivo proibido no pacote:"; echo "$proibido"; exit 1; fi
-grep -q "$V" "$P/APPS/RNRR/RNRR.ELF" || { echo "ERRO: o ELF nao tem a versao $V"; exit 1; }
+# A linha da tela de erro (ps2/main.c, stop_with) termina na versao: confere o campo inteiro.
+strings -n 2 "$P/APPS/RNRR/RNRR.ELF" | grep -Fxq "RETROGAMES  |  ROCK N' ROLL RACING  |  PS2 v$NUM" ||
+  { echo "ERRO: o ELF nao tem a versao $NUM"; exit 1; }
 
-# Fim de linha do Windows nos textos (Bloco de Notas antigo).
-for t in "$P"/*.txt "$P"/LICENSE "$P"/Licencas/*.txt; do sed -i 's/\r$//; s/$/\r/' "$t"; done
+# Fim de linha do Windows nos textos para ler no PC (Bloco de Notas antigo). O leitor de
+# trapacas aceita \r. O title.cfg fica como esta (e lido pelo OPL).
+for t in "$P"/*.txt "$P"/LICENSE "$P"/Licencas/*.txt "$P/APPS/RNRR/TRAPACAS.TXT"; do
+  sed -i 's/\r$//; s/$/\r/' "$t"
+done
 
-rm -f "$SAIDA/$NOME.zip"
-(cd "$TMP" && zip -qr -X "$SAIDA/$NOME.zip" "$NOME")
+# O zip novo so substitui o anterior depois de pronto.
+(cd "$TMP" && zip -qr -X "$TMP/pacote.zip" "$NOME")
+mv -f "$TMP/pacote.zip" "$SAIDA/$NOME.zip"
 echo "Pacote: $SAIDA/$NOME.zip"
 (cd "$TMP" && find "$NOME" -type f | sort)
 sha256sum "$SAIDA/$NOME.zip"
