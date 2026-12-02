@@ -21,7 +21,7 @@ Compilar: `bash testes/compilar_port_ps2.sh` (saída `../ELF OU ISO TESTE/APPS/R
 | `abertura/` | `Biblioteca/ps2/abertura/` (`intro.c`, `intro.h`, `intro_qr.h`) | Abertura da Retrogames, tela "Apoie o projeto" (QR do Pix), bip e som dos menus, desenho com suavização. | Prefixo `rnrr_`. Título "Rock n' Roll / Racing". O endereço na tela "Apoie" passou a `portretrogames.github.io` (o repositório do RNRR ainda não existe). QR e abertura iguais. |
 | `ajustes/` | `Biblioteca/ps2/ajustes/` (`formato.c`, `formato.h`) | Telas AJUSTES (vídeo, tela, suavização, idioma), "Carregando" e "A IMAGEM APARECEU?". | Prefixo e título "ROCK N' ROLL RACING". Tela igual. |
 | `arquivos/` | `Biblioteca/ps2/arquivos/` (`files.c`, `files.h`, `smw_icon.h`) | Pendrive e Memory Card: pasta do ELF, ROM `RNRR.SFC` (também em zip) conferida por tamanho (1.048.576) e CRC32 `7D06F473`, ajustes `RNRR.CFG` (Gravador) e `RNRR.OPT` (port), ícone do cartão, arquivos ilegíveis viram `.BAD`. | Sem o save de SRAM (o jogo não tem SRAM; progresso é por senha). `files.h` não depende mais de `game.h`. ROM só sem cabeçalho (o Mario aceitava +512 bytes). O `RNRR.OPT` agora é gravado em etapas (`RNRR.TMP` conferido → `RNRR.OPT` conferido → apaga o TMP; se o TMP é a única cópia boa, grava o OPT primeiro) e tem a linha `crc=` obrigatória (8 dígitos; o `RNRR.CFG` do Gravador não precisa dela). Um TMP quebrado é sobrescrito, não vira `.BAD`. Grava `saida=1280` também. Pasta do cartão `RNRRPS2`. Sem `rnrr_save_error_text` (códigos de erro eram do save). Nova `rnrr_options_flush`. |
-| `ferramentas/` | `Biblioteca/ferramentas/` | `gerar_iso.py` (ISO para o OPL, ID `RNRR_000.01`) e `gerar_icone.py` (ícone 3D do Memory Card). | Nomes (`RNRR.ELF`, `RNRR.ZIP`, `RNRR_000.01`). `gerar_icone.py`: letras R e N na fonte do rótulo, texto "RNRR PS2", e grava em `ps2/arquivos/rnrr_icon.h`. Lógica igual. |
+| `ferramentas/` | `Biblioteca/ferramentas/` | `gerar_iso.py` (ISO para o OPL, ID `RNRR_000.01`) e `gerar_icone.py` (ícone 3D do Memory Card). | Nomes (`RNRR.ELF`, `RNRR.ZIP`, `RNRR_000.01`). `gerar_icone.py`: rótulo novo (faixa quadriculada, "RNRR", "RACING", "PS2", chamas; letras R, N, A, C, I, G na fonte), marca de versão no `icon.sys`, e grava em `ps2/arquivos/rnrr_icon.h`. Lógica igual. |
 | `linkfile_rnrr.ld` | `ee/startup/linkfile` do PS2SDK (AFL 2.0) | Linkfile do port (o `compilar_port_ps2.sh` usa este). | v3z: `.ctors` (início dos dados), `.rodata` e `.sbss` em fronteiras de 4 KB, para uma mudança no tamanho do código não mudar a posição dos dados no cache de dados do EE. O resto igual. |
 | `licencas/` | `Biblioteca/licencas/` | ps2sdk, gsKit, audsrv (LGPL-2), newlib, zlib, MiniZip, FatFs. | Sem `snesrev` e sem `SMW-PS2-blashy101` (são do motor do Mario). O RNRR precisa dos avisos da base e do Snes9x/byuu (ver `CLAUDE.md`, regra 3). |
 
@@ -35,11 +35,11 @@ Compilar: `bash testes/compilar_port_ps2.sh` (saída `../ELF OU ISO TESTE/APPS/R
   catálogo N2); preferir o ajuste mais novo entre pendrive e Memory Card quando o pendrive falha
   ao gravar mas continua legível (precisa de geração no arquivo; caso raro).
 
-- **Ícone do Memory Card** (`arquivos/rnrr_icon.h`): ainda é o do Mario (arte, textos do
-  `icon.sys` e o nome `smwps2.icn` embutido). Trocar rodando `ferramentas/gerar_icone.py`
-  (gera `rnrrps2.icn` e atualiza `RNRR_ICON_NAME`); o arquivo gerado perde o comentário
-  "PROVISORIO".
-- `gerar_icone.py`: a arte (cartucho cinza com "RNRR PS2") é só adaptação do texto; ainda não é arte do RNRR.
+- **Ícone do Memory Card** (`arquivos/rnrr_icon.h`, `rnrrps2.icn`): arte própria do port
+  (cartucho cinza, rótulo roxo com faixa quadriculada, "RNRR" laranja, "RACING", "PS2" e
+  chamas), feita pelo `ferramentas/gerar_icone.py` — não usa a capa nem o logotipo oficiais.
+  O jogo regrava o ícone quando o `icon.sys` do cartão é de outra versão (marca `RNRRICO5`)
+  e apaga o `smwps2.icn` deixado pelas versões antigas.
 - Repositório citado na tela "Apoie o projeto": conferir quando o do RNRR existir.
 - Testado só no PCSX2 (27/11, `--elf` com HostFS): AJUSTES, "A imagem apareceu?", abertura e o
   começo do jogo (logos Interplay e Silicon & Synapse) com som. Com Memory Card formatado

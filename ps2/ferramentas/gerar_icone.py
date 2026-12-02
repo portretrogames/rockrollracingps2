@@ -1,8 +1,9 @@
 """Gera ps2/arquivos/rnrr_icon.h: o icone 3D (.icn) e o icon.sys do save no Memory Card.
 
 Sem icon.sys e icone, o navegador do PS2 mostra a pasta como "dados
-corrompidos". Arte original (sem personagens da Nintendo): um cartucho cinza
-generico, levemente girado, com rotulo escrito "RNRR PS2". Formato conferido com saves comerciais: cabecalho de 20 bytes,
+corrompidos". Arte original (v4m; nada da capa nem do logotipo do jogo): um cartucho
+cinza generico, levemente girado, com rotulo proprio: faixa quadriculada de corrida,
+"RNRR" em laranja, "RACING" e "PS2", sobre um fundo roxo de pista a noite. Formato conferido com saves comerciais: cabecalho de 20 bytes,
 coordenadas em 1/4096 (Y negativo para cima), quadros de animacao de 8 bytes
 e textura 128x128 ABGR1555 sem compressao (tipo 0x07).
 """
@@ -11,10 +12,14 @@ import struct
 from pathlib import Path
 
 W = H = 128
-ICON_VERSION = b"RNRRICO4"  # muda quando o desenho muda: o jogo regrava o icone
+ICON_VERSION = b"RNRRICO5"  # muda quando o desenho muda: o jogo regrava o icone
 BODY, DARK = (150, 150, 158), (95, 95, 105)
 FONT = {
     'S': ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
+    'A': ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
+    'C': ["01111", "10000", "10000", "10000", "10000", "10000", "01111"],
+    'I': ["11111", "00100", "00100", "00100", "00100", "00100", "11111"],
+    'G': ["01111", "10000", "10000", "10011", "10001", "10001", "01111"],
     'R': ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
     'N': ["10001", "11001", "10101", "10011", "10001", "10001", "10001"],
     'P': ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
@@ -31,12 +36,20 @@ def texture():
         for y in range(max(0, y0), min(H, y1)):
             for x in range(max(0, x0), min(W, x1)):
                 px[y][x] = c
-    for y in range(H):  # fundo do rotulo: degrade azul escuro
+    for y in range(H):  # fundo do rotulo: pista a noite (roxo escuro para preto)
         t = y / 120
         for x in range(W):
-            px[y][x] = (int(20 + 30 * t), int(30 + 40 * t), int(90 + 70 * t))
+            px[y][x] = (int(60 - 45 * t), int(14 + 4 * t), int(70 - 40 * t))
+    for i in range(16):  # faixa quadriculada de corrida (2 linhas de quadrados de 8)
+        for j in range(2):
+            rect(i * 8, 4 + j * 8, i * 8 + 8, 12 + j * 8, (245, 245, 245) if (i + j) % 2 else (15, 15, 15))
     rect(0, 0, W, 4, (230, 40, 50))      # frisos vermelhos
+    rect(0, 20, W, 23, (230, 40, 50))
     rect(0, 116, W, 120, (230, 40, 50))
+    for x in range(W):  # chamas laranja subindo do pe do rotulo
+        h = int(4 + 4 * abs(math.sin(x * 0.21)) + 2 * abs(math.sin(x * 0.07 + 1)))   # ate 10: o PS2 fica limpo
+        rect(x, 116 - h, x + 1, 116, (250, 120, 20))
+        rect(x, 116 - h // 2, x + 1, 116, (255, 210, 40))
     def text(t, y, scale, color, shadow):
         x = 64 - (len(t) * 6 * scale - scale) // 2
         for ch in t:
@@ -47,8 +60,9 @@ def texture():
                         rect(X + 2, Y + 2, X + scale + 2, Y + scale + 2, shadow)
                         rect(X, Y, X + scale, Y + scale, color)
             x += 6 * scale
-    text("RNRR", 14, 5, (255, 255, 255), (10, 10, 30))
-    text("PS2", 68, 6, (255, 220, 60), (10, 10, 30))
+    text("RNRR", 29, 5, (255, 150, 30), (10, 5, 20))
+    text("RACING", 69, 3, (255, 255, 255), (10, 5, 20))
+    text("PS2", 93, 2, (120, 220, 255), (10, 5, 20))
     rect(0, 120, W, 128, BODY)           # cores do corpo do cartucho
     rect(112, 120, 120, 128, DARK)
     out = bytearray()
@@ -77,7 +91,7 @@ def box(x0, x1, yt, yb, zf, zb, uv):
 
 def cartridge():
     """Cartucho generico, mais largo que alto: corpo cinza, topo recuado,
-    ranhuras de pegada e rotulo so com "RNRR PS2"."""
+    ranhuras de pegada e o rotulo do texture()."""
     tris = box(-1.45, 1.45, -2.2, 0.0, -0.25, 0.25, UV_BODY)            # corpo
     tris += box(-1.25, 1.25, -2.4, -2.2, -0.2, 0.2, UV_DARK)            # topo recuado
     for i in range(3):                                                  # ranhuras de pegada
