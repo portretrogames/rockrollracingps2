@@ -35,6 +35,9 @@ static struct {
     uint32_t z_gs;                /* Z usados pelos sprites */
     GsObjCel cel[128 * 64 * 2];   /* revisao: o maximo (128 OBJ de 64x64, duas vezes na volta do topo) */
     int obj_gs_liga;
+    /* v4n: mistura de cor de cada linha (0 = nenhuma, 1 = soma, 2 = subtrai) e a cor fixa dela */
+    uint8_t mis[GS_LINHAS];
+    uint16_t mis_cor[GS_LINHAS];
 } G;
 
 /* BGR555 -> CT32 do GS (igual ao gs_ps2.c) */
@@ -57,6 +60,23 @@ unsigned gs_motivo_soft[12];   /* diagnostico (PC): por que a linha foi pelo sof
 #else
 #define NAO(m) return 0
 #endif
+/* v4n: a mistura que o alvo faz sozinho (GsAlvo.mistura): com a cor fixa ($2130 bit 1 = 0), sem
+ * metade, sem janela de cor (bits 4-7 do $2130 = 0: sempre mistura, nunca recorta), em todas as
+ * camadas BG da tela principal e no fundo, e nao nos OBJ. Assim cada ponto da imagem das camadas
+ * (que so tem fundo e BG) leva a mistura e os OBJ, que entram depois, nao: o mesmo do desenhador.
+ * (Menus de 1/2 jogadores e de dificuldade: modo 3, BG1 + OBJ, $2130 = 00, $2131 = AF.) */
+static int mistura_simples(const JSV10_2Ppu *p) {
+    const uint8_t *r = p->registers;
+    unsigned mode = r[0x05] & 7u, cgw = r[0x30], cga = r[0x31], main = r[0x2c] & 0x1fu, l, bgs = 0;
+    if (!G.alvo || !G.alvo->mistura) return 0;
+    if (cgw & 0xf2u) return 0;                 /* janela de cor, recorte ou a tela secundaria */
+    if (cga & 0x40u) return 0;                 /* metade */
+    if (!(cga & 0x20u)) return 0;              /* o fundo sem mistura */
+    if ((main & 0x10u) && (cga & 0x10u)) return 0;   /* OBJ com mistura (so as paletas 4-7) */
+    for (l = 0; l < 4u; l++) if (js_v10_2_ppu_bpp(mode, l) && (main & (1u << l))) bgs |= 1u << l;
+    return (bgs & ~cga & 0x0fu) == 0u;         /* toda BG da tela com mistura */
+}
+
 static int suportada(const JSV10_2Ppu *p) {
     const uint8_t *r = p->registers;
     unsigned mode = r[0x05] & 7u, main = r[0x2c] & 0x1fu, cgw = r[0x30], cga = r[0x31];
@@ -66,7 +86,7 @@ static int suportada(const JSV10_2Ppu *p) {
     if ((r[0x06] & 0xf0u) && (r[0x06] & main & 0x0fu)) NAO(2);   /* mosaico */
     if (r[0x2e] & main) NAO(3);                             /* janelas na tela principal */
     if ((cgw >> 6) & 3u) NAO(4);                            /* recorte para preto */
-    if ((cga & 0x3fu) && ((cgw >> 4) & 3u) != 3u) NAO(5);   /* mistura de cor possivel */
+    if ((cga & 0x3fu) && ((cgw >> 4) & 3u) != 3u && !mistura_simples(p)) NAO(5);   /* mistura de cor possivel (v4n: menos a simples) */
     if (mode == 3u && (cgw & 1u)) NAO(6);                   /* cor direta */
     if (r[0x33] & 0x0fu) NAO(7);                            /* hires, entrelacado, overscan */
     return 1;
@@ -160,7 +180,19 @@ static void desenha_pendentes(const JSV10_2Ppu *p) {
     MED_INI(tm);
     G.alvo->lote(G.alvo->ctx, p);
     G.info.lotes++;
-    for (i = 0; i < G.n; i++) emite_faixa(p, &G.f[i]);
+    for (i = 0; i < G.n; i++) {
+        const Faixa *f = &G.f[i];
+        unsigned y, y1;
+        emite_faixa(p, f);
+        /* v4n: a mistura com a cor fixa, depois dos tiles da faixa (por trechos de linhas iguais) */
+        for (y = f->y0; y <= f->y1; y = y1 + 1u) {
+            y1 = y;
+            if (!G.mis[y]) continue;
+            while (y1 + 1u <= f->y1 && G.mis[y1 + 1u] == G.mis[y] && G.mis_cor[y1 + 1u] == G.mis_cor[y]) y1++;
+            G.alvo->mistura(G.alvo->ctx, y, y1, G.mis_cor[y], G.mis[y] == 2u);
+            G.info.misturas++;
+        }
+    }
     G.n = 0;
     G.n_imagem = 0;
     if (G.m1_y0 <= G.m1_y1) {   /* v4g: os OBJ dessas linhas, com a VRAM e a CGRAM delas */
@@ -189,9 +221,16 @@ static void g_linha_d(void *ctx, JSV10_2Ppu *p, unsigned raster_y, unsigned y, i
         G.brilho[y] = 15u;
         G.tem_obj[y] = 0;
         G.info.linhas_soft++;
+        G.mis[y] = 0;
         return;
     }
     G.info.linhas_gs++;
+    {   /* v4n: a suportada so deixa passar a mistura simples (ou nenhuma) */
+        const unsigned cgw = r[0x30], cga = r[0x31];
+        const int liga = !(r[0x00] & 0x80u) && (cga & 0x3fu) && ((cgw >> 4) & 3u) != 3u;
+        G.mis[y] = liga ? ((cga & 0x80u) ? 2u : 1u) : 0u;
+        G.mis_cor[y] = (uint16_t)(p->fixed_color & 0x7fffu);
+    }
     mode = r[0x05] & 7u;
     {   /* v4g: OBJ pelo plano do quadro (sprites do GS) quando a linha nao passa dos limites, o
          * plano e o mesmo desde a primeira linha que o usou e as prioridades sao as mesmas */

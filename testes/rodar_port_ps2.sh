@@ -55,9 +55,11 @@ ps2ctl press CROSS 100 >/dev/null; sleep 3
 ps2ctl press CROSS 100 >/dev/null; sleep 2
 ps2ctl press CROSS 100 >/dev/null; sleep 2
 if [ -n "$BOT" ]; then ( ps2ctl seq "$BOT" >/dev/null || true ) & BOTPID=$!; fi
-for ((s = 0; s < SEG; s += 10)); do
-  sleep 10
-  foto "$SAI/t$(printf %03d $((s + 10))).jpg"
+CADA="${FOTO_CADA:-10}"   # segundos entre as fotos (a foto mesma leva ~1-2 s)
+[[ "$CADA" =~ ^[1-9][0-9]*$ ]] || CADA=10
+for ((s = 0; s < SEG; s += CADA)); do
+  sleep "$CADA"
+  foto "$SAI/t$(printf %03d $((s + CADA))).jpg"
 done
 [ -n "$BOTPID" ] && wait "$BOTPID" 2>/dev/null || true
 grep -v '^\.*$' "$SAI/log.txt" | grep -E 'RNRR|GS|parou|erro|Exception|EPC' | tail -40 || true

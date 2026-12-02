@@ -34,7 +34,7 @@ enum {
     R_PRIM = 0x00, R_RGBAQ = 0x01, R_UV = 0x03, R_XYZ2 = 0x05, R_TEX0_2 = 0x07, R_CLAMP_2 = 0x09,
     R_TEX1_2 = 0x15, R_XYOFFSET_2 = 0x19, R_TEXFLUSH = 0x3f, R_SCISSOR_2 = 0x41, R_ALPHA_2 = 0x43,
     R_TEST_2 = 0x48, R_FRAME_2 = 0x4d, R_ZBUF_2 = 0x4f, R_BITBLTBUF = 0x50, R_TRXPOS = 0x51,
-    R_TRXREG = 0x52, R_TRXDIR = 0x53
+    R_TRXREG = 0x52, R_TRXDIR = 0x53, R_COLCLAMP = 0x46
 };
 enum { PSM_CT32 = 0x00, PSM_T8 = 0x13, PSM_T4 = 0x14, PSMZ_32 = 0x00 };
 enum { ATST_EQUAL = 4, ATST_GREATER = 6, ZTST_ALWAYS = 1, ZTST_GREATER = 3 };
@@ -327,6 +327,7 @@ static void estado(void) {
     ad(R_XYOFFSET_2, (u64x)(2048 << 4) | ((u64x)(2048 << 4) << 32));
     ad(R_TEX1_2, 0);
     ad(R_CLAMP_2, 0);
+    ad(R_COLCLAMP, 1);   /* v4n: a mistura (p_mistura) satura em 0 e 255 em vez de dar a volta */
 }
 
 static void fecha_faixa(void);
@@ -534,6 +535,28 @@ void gs_ps2_tudo_sujo(void) {
     S.cgram_ok = false;
 }
 
-static const GsAlvo g_alvo = { 0, p_lote, p_vram, p_faixa, p_tile, p_soft, p_fim, p_obj };
+/* v4n: mistura com a cor fixa nas linhas y0..y1 da imagem das camadas (antes dos OBJ e do brilho):
+ * um retangulo da cor com a mistura do GS, (A - B) * C / 128 + D: subtrai = (destino - cor) * 128/128
+ * + 0; soma = (destino - 0) * 128/128 + cor; o COLCLAMP satura. A cor vai sem repetir os bits de
+ * baixo (c << 3): o ponto da imagem e (v << 3) | (v >> 2) e os 5 bits de cima saem exatamente
+ * max(0, v - c) ou min(31, v + c), como no desenhador. Nao escreve Z. */
+static void p_mistura(void *ctx, unsigned y0, unsigned y1, uint16_t cor, int sub) {
+    const unsigned r = cor & 31u, g = (cor >> 5) & 31u, b = (cor >> 10) & 31u;
+    (void)ctx;
+    if (!S.pronto || y0 > y1 || y1 >= GS_LINHAS) return;
+    fecha_faixa();   /* os tiles da faixa saem antes (com o recorte dela) */
+    ad(R_SCISSOR_2, SCISSOR(0, 255, y0, y1));
+    ad(R_ZBUF_2, (u64x)(S.z / 8192u) | ((u64x)PSMZ_32 << 24) | (1ull << 32));   /* sem escrever Z */
+    ad(R_TEST_2, TEST(0, 0, 0, 1, ZTST_ALWAYS));
+    ad(R_ALPHA_2, sub ? (1ull | (0ull << 2) | (2ull << 4) | (2ull << 6) | (128ull << 32))
+                      : (1ull | (2ull << 2) | (2ull << 4) | (0ull << 6) | (128ull << 32)));
+    ad(R_PRIM, PRIM_SPRITE(0, 1));
+    ad(R_RGBAQ, (u64x)(r << 3) | ((u64x)(g << 3) << 8) | ((u64x)(b << 3) << 16) | (0x80ull << 24));
+    ad(R_XYZ2, XYZ(0, (int)y0, 0));
+    ad(R_XYZ2, XYZ(256, (int)y1 + 1, 0));
+    ad(R_ZBUF_2, (u64x)(S.z / 8192u) | ((u64x)PSMZ_32 << 24));   /* volta a escrever Z (os tiles da proxima faixa) */
+}
+
+static const GsAlvo g_alvo = { 0, p_lote, p_vram, p_faixa, p_tile, p_soft, p_fim, p_obj, p_mistura };
 const GsAlvo *gs_ps2_alvo(void) { return &g_alvo; }
 bool gs_ps2_pronto(void) { return S.pronto && !g_falhou; }

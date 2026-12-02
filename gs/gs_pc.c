@@ -108,4 +108,22 @@ static void pc_fim(void *ctx, const uint32_t (*obj)[256], const uint8_t *tem, ui
     }
 }
 
-const GsAlvo gs_pc_alvo = { 0, pc_lote, 0, pc_faixa, pc_tile, pc_soft, pc_fim, pc_obj };
+/* v4n: a mistura com a cor fixa na imagem das camadas (o mesmo do csub/cadd do desenhador, sem metade) */
+static void pc_mistura(void *ctx, unsigned y0, unsigned y1, uint16_t cor, int sub) {
+    unsigned y, x, k;
+    (void)ctx;
+    for (y = y0; y <= y1 && y < GS_LINHAS; y++)
+        for (x = 0; x < 256u; x++) {
+            const uint16_t c = P.cor[y][x];
+            uint16_t r = 0;
+            for (k = 0; k < 15u; k += 5u) {
+                int v = (int)((c >> k) & 31u) + (sub ? -(int)((cor >> k) & 31u) : (int)((cor >> k) & 31u));
+                if (v < 0) v = 0;
+                if (v > 31) v = 31;
+                r |= (uint16_t)(v << k);
+            }
+            P.cor[y][x] = r;
+        }
+}
+
+const GsAlvo gs_pc_alvo = { 0, pc_lote, 0, pc_faixa, pc_tile, pc_soft, pc_fim, pc_obj, pc_mistura };

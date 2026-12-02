@@ -53,11 +53,17 @@ typedef struct GsAlvo {
      * na ordem (a ultima ganha), so os pontos de cor != 0, com o Z no alfa. No fim do quadro as
      * linhas com obj_gs[y] = 1 ficam como estao; as outras sao refeitas (tem_obj/limpas). */
     void (*obj)(void *ctx, const GsObjCel *cel, unsigned n, unsigned y0, unsigned y1);
+    /* v4n: mistura de cor com a cor fixa nas linhas y0..y1 da imagem das camadas (fundo e BG, antes
+     * dos OBJ e do brilho): cada canal de 5 bits, sub = 1: max(0, ponto - cor); sub = 0: min(31,
+     * ponto + cor). So quando todas as camadas BG da tela principal e o fundo tem a mistura e os OBJ
+     * nao (desenho_gs.c, mistura_simples); pode ser 0 (essas linhas vao pelo software). */
+    void (*mistura)(void *ctx, unsigned y0, unsigned y1, uint16_t cor, int sub);
 } GsAlvo;
 
 typedef struct GsInfo {
     unsigned long faixas, tiles, linhas_gs, linhas_soft, lotes, quadros;
     unsigned long linhas_obj_gs, linhas_obj_linha, celulas;   /* v4g: linhas com OBJ por sprites / linha a linha */
+    unsigned long misturas;   /* v4n: trechos de linhas com a mistura pela cor fixa */
 } GsInfo;
 
 /* Liga o desenho pelo alvo no PPU (tambem_soft: o desenhador de software tambem desenha,
