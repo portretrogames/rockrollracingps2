@@ -3,7 +3,7 @@
 # (27/11/2026: o pendrive nao estava no PS2 da bancada, entao o mass:/APPS/PS2LINK
 #  do volta_ps2link.sh nao abre; o PS2LINK do Memory Card serve.)
 # A navegacao e por posicao: ordem no uLaunchELF mc0, mc1, hdd0, cdfs, mass, host, MISC;
-# no mc0:/ o PS2LINK e a 4a pasta (BOOT, OPL, POPSTARTER, PS2LINK...). Se alguem criar
+# no mc0:/ o PS2LINK e a 5a pasta (02/12/2026: BOOT, DIGIMONWSC, OPL, POPSTARTER, PS2LINK...). Se alguem criar
 # outra pasta antes dela no cartao, ajuste o numero de DOWN abaixo (confira com ps2tela).
 set -euo pipefail
 IP="${PS2HOSTNAME:-192.168.18.250}"
@@ -13,7 +13,7 @@ sleep 32
 t() { ps2ctl press "$1" "${2:-40}" >/dev/null || { echo "ps2ctl press $1 falhou"; exit 1; }; sleep "${3:-0.5}"; }
 t CIRCLE 60 2                       # FileBrowser (cursor no mc0:/)
 t CIRCLE 60 2                       # mc0:/
-for i in 1 2 3 4; do t DOWN 30 0.4; done
+for ((i = 0; i < ${PS2LINK_POS:-5}; i++)); do t DOWN 30 0.4; done   # PS2LINK_POS: posicao da pasta
 t CIRCLE 60 2                       # PS2LINK/
 t DOWN 30 0.4; t CIRCLE 60 1        # BOOT.ELF
 sleep 12

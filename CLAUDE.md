@@ -21,7 +21,10 @@ núcleo e a regra do CRC: `nucleo/ORIGEM.md`. Não existe `CHECKLISTS.md` neste 
   (`SNES/Super Mario World/Codigo/Biblioteca`, v0.13.3; origem de cada arquivo em
   `ps2/LEIA-ME.md`). `ps2/jogo.c` é a ponte com o núcleo. Compila com
   `testes/compilar_port_ps2.sh`; testada no PCSX2, ainda não no console.
-- **Pacote:** ainda não existe (há o `RNRR.ELF` de teste). Segue o padrão do Mario: pasta
+- **Duas versões do ELF, sempre** (pedido do Guilherme, 02/12/2026): `RNRR.ELF` sem log (vai no
+  pacote) e `RNRR_LOG.ELF` com log e ferramentas de teste (bancada). Na camada `ps2/`, mensagem
+  é `LOG(...)` (`ps2/log.h`), nunca `printf`; ferramenta de teste fica em `#ifdef RNRR_COM_LOG`.
+- **Pacote:** `bash pacote/montar_pacote.sh vX.Y` → `../PACOTE/RNRR_PS2_vX.Y.zip`. Segue o padrão do Mario: pasta
   `APPS/RNRR/` no pendrive com `RNRR.ELF` + a ROM do usuário `RNRR.SFC` (ou o .zip; 1.048.576
   bytes, sem cabeçalho, LoROM), lida em tempo de execução e conferida pelo tamanho e pelo CRC32
   `7D06F473` antes de rodar (`ps2/arquivos/files.c`, como o Mario; o SHA-256 está no LEIA-PRIMEIRO). A ROM nunca vai no pacote. ISO de teste só no PC do dono, com o ID `RNRR_000.01`.

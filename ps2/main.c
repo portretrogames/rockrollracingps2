@@ -1,6 +1,7 @@
 /* main.c do port Rock n' Roll Racing (RNRR) para PS2. Adaptado do main.c do port
    do Super Mario World v0.13.3: o jogo agora vem de jogo.h (o nucleo e o SNES
    inteiro), sem save de jogo e sem tela larga. */
+#include "log.h"
 #include "trapacas.h"   /* v4m */
 #include "ptbr.h"   /* v4m */
 #include "abertura/intro.h"
@@ -153,7 +154,7 @@ static void stop_with(const char *reason) {
   flip_assincrono(false);   /* a tela de erro troca o modo de video */
   init_scr();
   scr_printf("RETROGAMES  |  ROCK N' ROLL RACING  |  PS2 v" RNRR_VERSAO "\n\n%s\n", reason);
-  printf("RNRR: %s\n", reason);
+  LOG("RNRR: %s\n", reason);
   /* O IOP repete o que ficou no buffer do audsrv se nada novo chega. */
 #ifdef RNRR_SOM_SPU2
   som_spu2_para();   /* v4a: as vozes do SPU2 nao param sozinhas */
@@ -170,7 +171,7 @@ static bool load_driver(void *image, unsigned int size, const char *name) {
   /* Um modulo residente removivel tambem esta pronto para uso (IOP modload >= 1.3). */
   if (id >= 0 && (status == 0 || status == 2)) return true;
   if (SifSearchModuleByName(name) > 0) return true;
-  printf("RNRR: %s: id %d, status %d\n", name, id, status);
+  LOG("RNRR: %s: id %d, status %d\n", name, id, status);
   return false;
 }
 #define LOAD(n) load_driver(n##_irx, size_##n##_irx, #n)
@@ -214,7 +215,7 @@ static void start_drivers(bool from_disc, bool from_host) {
     bool usb = LOAD(usbd);
     bool storage = LOAD(usbmass_bd);
     if (!(block && fat && usb && storage))
-      printf("RNRR: USB: tentando os dispositivos ja montados.\n");
+      LOG("RNRR: USB: tentando os dispositivos ja montados.\n");
   }
   /* Drivers de controle e Memory Card: primeiro os modulos da propria BIOS do
      console, exatamente como os jogos comerciais os carregam. O modo ISO do
@@ -477,7 +478,7 @@ static void present(void) {
       gsKit_switch_context(gs);
       flip_trocar = false;
     } else {
-      printf("RNRR: o vsync nao chegou; troca de tela volta a esperar a TV\n");
+      LOG("RNRR: o vsync nao chegou; troca de tela volta a esperar a TV\n");
       flip_assincrono(false);
       gsKit_switch_context(gs);
     }
@@ -531,8 +532,10 @@ static uint16_t video_hotkeys(uint16_t game, uint16_t raw, uint16_t *previous) {
   *previous = raw;
   if ((raw & (PAD_L2 | PAD_R2)) != (PAD_L2 | PAD_R2)) return game;
   if (pressed & PAD_SELECT) abre_trapacas = true;   /* o laco do jogo pausa e abre a lista */
+#ifdef RNRR_COM_LOG   /* ferramentas de teste: so no RNRR_LOG.ELF (ps2/log.h) */
   if (pressed & PAD_TRIANGLE) perf.on = !perf.on, perf.text[0] = 0;
-#ifdef RNRR_QUADRO
+#endif
+#if defined(RNRR_QUADRO) && defined(RNRR_COM_LOG)
   if (pressed & PAD_L1) {   /* GS <-> desenhador de software */
     gs_quer = !gs_quer;
     if (gs_quer) gs_ps2_tudo_sujo();
@@ -551,6 +554,10 @@ static uint16_t video_hotkeys(uint16_t game, uint16_t raw, uint16_t *previous) {
 
 /* O Count do EE roda a 294,912 MHz: 29491 ticks = 0,1 ms. */
 static void perf_step(bool draw, uint32_t ticks) {
+#if !defined(RNRR_COM_LOG) && !defined(RNRR_PERF_LOG)
+  (void)draw; (void)ticks;   /* sem log: o medidor nao existe, nada a contar */
+  return;
+#endif
   ++perf.steps;
   if (draw) ++perf.drawn, perf.draw_ticks += ticks;
   else perf.logic_ticks += ticks;
@@ -574,7 +581,7 @@ static void perf_step(bool draw, uint32_t ticks) {
     unsigned v = perf.presents ? perf.vsync_ticks / perf.presents / 29491 : 0;
     unsigned s = perf.som_ticks / 60u / 2949u;   /* centesimos de ms */
     unsigned r = perf.inicio && dt ? (unsigned)(60ull * 294912000ull * 10ull / dt) : 0;
-    printf("RNRR perf: %s - TV %u.%u MS - SOM %u.%02u MS - REAL %u.%u PASSOS/S - FILA %d-%d ESPERA %u MS PULOS %d"
+    LOG("RNRR perf: %s - TV %u.%u MS - SOM %u.%02u MS - REAL %u.%u PASSOS/S - FILA %d-%d ESPERA %u MS PULOS %d"
 #ifdef RNRR_CONTADORES_PORT
            " - FALHAS I %u D %u POR PASSO"
 #endif
@@ -589,11 +596,11 @@ static void perf_step(bool draw, uint32_t ticks) {
     perf.falhas_i = perf.falhas_d = 0;
 #endif
 #ifdef RNRR_PILHA_SPR
-    printf("RNRR spr: pilha usada %u de %u bytes\n", spr_usado(), SPR_TAM);
+    LOG("RNRR spr: pilha usada %u de %u bytes\n", spr_usado(), SPR_TAM);
 #endif
 #ifdef RNRR_SOM_SPU2
     { static unsigned antes;
-      printf("RNRR faltas de som: %u blocos neste segundo (%u desde a partida)\n", som_spu2_faltas - antes, som_spu2_faltas);
+      LOG("RNRR faltas de som: %u blocos neste segundo (%u desde a partida)\n", som_spu2_faltas - antes, som_spu2_faltas);
       antes = som_spu2_faltas; }
 #endif
 #ifdef RNRR_MEDE_PARTES
@@ -603,20 +610,20 @@ static void perf_step(bool draw, uint32_t ticks) {
 #define MED_CPP(i) ((unsigned)(g_medida[i] / 60u / 2949u))
 #define MED_CPD(i) (perf.drawn ? (unsigned)(g_medida[i] / perf.drawn / 2949u) : 0u)
 #define MED_MS(c) (c) / 100u, (c) % 100u
-      printf("RNRR medida: SOM %u.%02u (nas rotinas %u.%02u) - FC4F %u.%02u x%u - FC94 %u.%02u x%u"
+      LOG("RNRR medida: SOM %u.%02u (nas rotinas %u.%02u) - FC4F %u.%02u x%u - FC94 %u.%02u x%u"
              " - F9F6 %u.%02u x%u - FA38 %u.%02u x%u MS/PASSO\n",
              MED_MS(MED_CPP(MED_SOM)), MED_MS(MED_CPP(MED_SOM_NAS_ROTINAS)),
              MED_MS(MED_CPP(MED_FC4F)), (unsigned)g_medida_vezes[MED_FC4F],
              MED_MS(MED_CPP(MED_FC94)), (unsigned)g_medida_vezes[MED_FC94],
              MED_MS(MED_CPP(MED_F9F6)), (unsigned)g_medida_vezes[MED_F9F6],
              MED_MS(MED_CPP(MED_FA38)), (unsigned)g_medida_vezes[MED_FA38]);
-      printf("RNRR medida som: SPC700 %u.%02u - DSP %u.%02u (VOZES SPU2/MUDAS %u.%02u, INTEIRAS %u.%02u, ECO %u.%02u) - ENTREGA %u.%02u MS/PASSO\n",
+      LOG("RNRR medida som: SPC700 %u.%02u - DSP %u.%02u (VOZES SPU2/MUDAS %u.%02u, INTEIRAS %u.%02u, ECO %u.%02u) - ENTREGA %u.%02u MS/PASSO\n",
              MED_MS(MED_CPP(MED_SPC)), MED_MS(MED_CPP(MED_DSP)), MED_MS(MED_CPP(MED_DSP_CURTA)), MED_MS(MED_CPP(MED_DSP_INTEIRA)),
              MED_MS(MED_CPP(MED_DSP_ECO)), MED_MS(MED_CPP(MED_DRENO)));
-      printf("RNRR medida dsp: CHAMADAS %u - LOTES %u (%u.%02u, ESTADO GLOBAL %u.%02u) MS/PASSO\n",
+      LOG("RNRR medida dsp: CHAMADAS %u - LOTES %u (%u.%02u, ESTADO GLOBAL %u.%02u) MS/PASSO\n",
              (unsigned)(g_medida_vezes[MED_DSP] / 60u), (unsigned)(g_medida_vezes[MED_DSP_LOTE] / 60u),
              MED_MS(MED_CPP(MED_DSP_LOTE)), MED_MS(MED_CPP(MED_DSP_CTX)));
-      printf("RNRR medida desenho: LINHAS %u.%02u (OBJ DA LINHA %u.%02u, COPIA OBJ %u.%02u)"
+      LOG("RNRR medida desenho: LINHAS %u.%02u (OBJ DA LINHA %u.%02u, COPIA OBJ %u.%02u)"
              " - TILES %u.%02u - FIM %u.%02u - ESPERA DO GIF %u.%02u MS/IMAGEM\n",
              MED_MS(MED_CPD(MED_LINHA)), MED_MS(MED_CPD(MED_OBJ_LINHA)), MED_MS(MED_CPD(MED_OBJ_COPIA)),
              MED_MS(MED_CPD(MED_PENDENTES)), MED_MS(MED_CPD(MED_FIM_QUADRO)), MED_MS(MED_CPD(MED_GIF_ESPERA)));
@@ -874,7 +881,7 @@ static void ritmo_entregue(int amostras) {
   if (sound) {
     sem_som_aceito = amostras > 0 ? 0u : sem_som_aceito + 1u;
     if (sem_som_aceito >= 10u) {   /* o audsrv parou: o ritmo passa ao relogio do EE */
-      printf("RNRR: o audsrv parou de aceitar som; o jogo segue sem som\n");
+      LOG("RNRR: o audsrv parou de aceitar som; o jogo segue sem som\n");
       sound = false;
       audsrv_stop_audio();   /* revisao v4f: o resto do anel nao fica tocando */
 #ifdef RNRR_SOM_SPU2
@@ -924,7 +931,7 @@ static void trapacas_carrega(void) {
   int n = rnrr_read_text("TRAPACAS.TXT", texto, sizeof(texto), true, trapacas_lugar, sizeof(trapacas_lugar));
   if (n <= 0) {
     trapacas_lugar[0] = '\0';
-    printf("RNRR: trapacas: sem TRAPACAS.TXT\n");
+    LOG("RNRR: trapacas: sem TRAPACAS.TXT\n");
   } else {
     trapacas_le(&trapacas, texto, trapacas_corte(texto, (size_t)n));
     int sem_codigo = 0, recusados = 0;
@@ -932,13 +939,13 @@ static void trapacas_carrega(void) {
       sem_codigo += trapacas.t[i].codigos == 0;
       recusados += trapacas.t[i].recusados;
     }
-    printf("RNRR: trapacas: %d no TRAPACAS.TXT (%s); %d sem codigo valido, %d codigos recusados%s\n",
+    LOG("RNRR: trapacas: %d no TRAPACAS.TXT (%s); %d sem codigo valido, %d codigos recusados%s\n",
            trapacas.n, trapacas_lugar, sem_codigo, recusados, trapacas.ignoradas ? ", linhas demais" : "");
     int m = rnrr_read_text("TRAPACAS.LIG", texto, sizeof(texto), false, NULL, 0);
     if (m > 0) trapacas_liga_salvas(&trapacas, texto, trapacas_corte(texto, (size_t)m));
   }
   trapacas_on = trapacas_ligadas(&trapacas);
-  printf("RNRR: trapacas ligadas: %d\n", trapacas_on);
+  LOG("RNRR: trapacas ligadas: %d\n", trapacas_on);
   rnrr_jogo_antes_quadro(aplica_trapacas);
 }
 
@@ -948,7 +955,7 @@ static void trapacas_grava(void) {
   static char texto[TRAPACAS_BYTES];
   int n = trapacas_texto_ligadas(&trapacas, texto, sizeof(texto));
   bool ok = rnrr_write_text("TRAPACAS.LIG", texto, n);
-  printf("RNRR: trapacas ligadas: %d (TRAPACAS.LIG %s)\n", trapacas_ligadas(&trapacas), ok ? "gravado" : "nao gravado");
+  LOG("RNRR: trapacas ligadas: %d (TRAPACAS.LIG %s)\n", trapacas_ligadas(&trapacas), ok ? "gravado" : "nao gravado");
   if (ok) trapacas_mudou = false;
 }
 
@@ -983,7 +990,7 @@ static void tela_trapacas(bool no_jogo, int idioma) {
         t->ligada = !t->ligada;
         trapacas_on = trapacas_ligadas(&trapacas);
         trapacas_mudou = true;
-        printf("RNRR: trapaca %s: %s\n", t->ligada ? "ligada" : "desligada", t->nome);
+        LOG("RNRR: trapaca %s: %s\n", t->ligada ? "ligada" : "desligada", t->nome);
         rnrr_blip(sound);
       }
     }
@@ -1090,7 +1097,7 @@ int main(int argc, char **argv) {
   video_abre(VIDEO_AJUSTES, false);
   carregando(from_disc ? "Controles e Memory Card..." : "Pendrive, controles e Memory Card...", 1);
   start_drivers(from_disc, strncmp(folder, "host", 4) == 0);
-  if (!sound) printf("RNRR: audio indisponivel, continuando.\n");
+  if (!sound) LOG("RNRR: audio indisponivel, continuando.\n");
   carregando("Procurando o jogo...", 2);
   uint8_t *rom = NULL;
   uint32_t crc = 0;
@@ -1127,9 +1134,9 @@ int main(int argc, char **argv) {
   rnrr_read_saved_options(&salvo);
   /* Os relatorios depois da leitura: antes dela o lugar ainda nao e conhecido. */
   rnrr_storage_report(report, sizeof(report));
-  printf("RNRR: drivers de controle e Memory Card: %s\n%s", card_drivers, report);
+  LOG("RNRR: drivers de controle e Memory Card: %s\n%s", card_drivers, report);
   rnrr_load_report(report, sizeof(report));
-  printf("RNRR: %sOs ajustes vao para: %s\n", report, rnrr_save_location());
+  LOG("RNRR: %sOs ajustes vao para: %s\n", report, rnrr_save_location());
   trapacas_carrega();   /* v4m: depois de achar o lugar do save (o TRAPACAS.TXT fica ao lado) */
   opcoes = (RnrrOptions){0, RNRR_VIDEO_240P, 0, 0, 0};
   const RnrrOptions *fontes[2] = {&cfg, &salvo};
@@ -1191,7 +1198,7 @@ int main(int argc, char **argv) {
     opcoes_trocadas = true;
   /* v4m: Idioma = portugues traduz o jogo tambem (ptbr.c: textos na copia da ROM em memoria e
      letras acentuadas na VRAM); em ingles a ROM fica como veio. */
-  if (!ptbr_rom(rom, RNRR_ROM_BYTES, opcoes.idioma == 0)) printf("RNRR: traducao nao aplicada (ROM diferente)\n");
+  if (!ptbr_rom(rom, RNRR_ROM_BYTES, opcoes.idioma == 0)) LOG("RNRR: traducao nao aplicada (ROM diferente)\n");
 
   rnrr_intro(gs, video.p480, sound, RNRR_VERSAO, 0);
   video.wide = opcoes.tela == 1;
@@ -1225,7 +1232,7 @@ int main(int argc, char **argv) {
     if (ajuste) { volatile char *desce = __builtin_alloca(ajuste); desce[0] = 0; }
 #ifdef RNRR_PERF_LOG
     __asm__ __volatile__("move %0, $sp" : "=r"(sp));
-    printf("RNRR pilha: fbss %08x antes %u ajuste %u agora %u\n", (unsigned)(uintptr_t)_fbss, rel, ajuste,
+    LOG("RNRR pilha: fbss %08x antes %u ajuste %u agora %u\n", (unsigned)(uintptr_t)_fbss, rel, ajuste,
            (unsigned)((sp - (uintptr_t)_fbss) & 4095u));
 #endif
   }

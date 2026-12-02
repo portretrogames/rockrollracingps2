@@ -7,7 +7,9 @@ Prefixos trocados: `smw_` / `SMW_` / `Smw` → `rnrr_` / `RNRR_` / `Rnrr`.
 
 Copiado e adaptado pelo Copilot (27/11/2026); `jogo.c`/`jogo.h` (a ponte com o `nucleo/`) e o
 script de compilação são do Claude; todos conferidos pelo Claude.
-Compilar: `bash testes/compilar_port_ps2.sh` (saída `../ELF OU ISO TESTE/APPS/RNRR/RNRR.ELF`;
+Compilar: `bash testes/compilar_port_ps2.sh` (saída em `../ELF OU ISO TESTE/APPS/RNRR/`: sempre as
+duas versões, `RNRR.ELF` sem log — a do pacote — e `RNRR_LOG.ELF` com log, medidor L2+R2+Triângulo
+e troca GS/EE L2+R2+L1, usada pela bancada; veja `log.h`. Mensagem nova: `LOG(...)`, nunca `printf`;
 `VERSAO=...` muda o texto da versão).
 
 ## O que tem aqui

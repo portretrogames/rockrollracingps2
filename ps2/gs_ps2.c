@@ -9,6 +9,7 @@
  * mudaram; a CGRAM vira as CLUTs quando muda (indice 0 com alfa 0 = transparente).
  * Teste de Z "maior" com o Z = prioridade do SNES; teste de alfa tira o transparente. */
 #include <stdio.h>
+#include "log.h"
 #include <string.h>
 #include <kernel.h>
 #include "gs_ps2.h"
@@ -113,7 +114,7 @@ static void envia(void) {
         if (!ok) {
             /* revisao v4l: sem trocar de pacote (o outro pode estar preso na DMA); daqui em diante
              * nada mais e enviado e o desenho volta ao software (main.c) */
-            if (!g_falhou) printf("RNRR GS: o canal do GIF nao respondeu; desenho volta ao EE\n");
+            if (!g_falhou) LOG("RNRR GS: o canal do GIF nao respondeu; desenho volta ao EE\n");
             g_falhou = true;
             g_n = 0;
             return;
@@ -153,7 +154,7 @@ void gs_ps2_devolve(void) {
     if (g_em_voo) {
         MED_INI(tme);
         if (!g_falhou && dma_channel_wait(DMA_CHANNEL_GIF, 100000000) < 0) {
-            printf("RNRR GS: o canal do GIF nao respondeu; desenho volta ao EE\n");
+            LOG("RNRR GS: o canal do GIF nao respondeu; desenho volta ao EE\n");
             g_falhou = true;
         }
         MED_FIM(MED_GIF_ESPERA, tme);
@@ -228,7 +229,7 @@ bool gs_ps2_prepara(GSGLOBAL *gs, uint32_t alvo) {
     g_em_voo = false; g_devolver = false;
     g_pac_i = 0; g_pac = g_pacs[0];
     S.pronto = true;
-    printf("RNRR GS: alvo %lx z %lx c2 %lx c4 %lx c8 %lx clut %lx obj %lx fim %lx (VRAM do gsKit ate %lx)\n",
+    LOG("RNRR GS: alvo %lx z %lx c2 %lx c4 %lx c8 %lx clut %lx obj %lx fim %lx (VRAM do gsKit ate %lx)\n",
            (unsigned long)S.alvo, (unsigned long)S.z, (unsigned long)S.c2, (unsigned long)S.c4, (unsigned long)S.c8,
            (unsigned long)S.clut, (unsigned long)S.obj, (unsigned long)(S.obj + 229376u), (unsigned long)gs->CurrentPointer);
     return true;

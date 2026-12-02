@@ -59,7 +59,6 @@ e podem ser trocadas no menu de opções do próprio jogo.
 Durante o jogo, segurando L2+R2:
 - L2+R2+X        troca 4:3 / 16:9
 - L2+R2+SELECT   abre a lista de trapaças (o jogo pausa)
-- L2+R2+Triângulo mostra o medidor de desempenho
 Enquanto L2+R2 estão apertados o jogo não recebe os botões.
 
 TRAPAÇAS

@@ -1,8 +1,9 @@
 #!/bin/bash
 # Compila o port (ps2/ + o nucleo) para o PS2: o RNRR.ELF de verdade, com video,
 # som, controle e telas (o bench e o compilar_bench_ps2.sh).
-# Saida: build/port_ps2/game.elf (com simbolos) e "../ELF OU ISO TESTE/APPS/RNRR/RNRR.ELF"
-# (sem simbolos). A ROM nunca e copiada: o jogador poe RNRR.SFC na pasta APPS/RNRR.
+# Saida: build/port_ps2/game.elf e game_log.elf (com simbolos) e, em "../ELF OU ISO TESTE/APPS/RNRR/",
+# RNRR.ELF (sem log) e RNRR_LOG.ELF (com log; ps2/log.h)
+# Os dois sem simbolos. A ROM nunca e copiada: o jogador poe RNRR.SFC na pasta APPS/RNRR.
 # Variaveis: OPT (padrao -O3 no nucleo; a camada ps2/ usa -O2, como o Mario),
 #   VERSAO (padrao "dev"), JOBS (padrao nproc), PS2_OPT (-D... so da camada ps2/, para testes).
 set -euo pipefail
@@ -48,12 +49,18 @@ for n in bdm bdmfs_fatfs usbd usbmass_bd sio2man padman mcman mcserv freesd auds
   IRX_OBJS+=("$SAI/irx/$n.o")
 done
 
-objeto() { local rel="${1#"$AQUI/"}"; rel="${rel%.*}"; echo "$SAI/o/${rel//\//__}.o"; }
+
+# Duas versoes, sempre (pedido do Guilherme, 02/12/2026; ps2/log.h):
+#   RNRR.ELF      sem log e sem as ferramentas de teste (a do pacote);
+#   RNRR_LOG.ELF  com -DRNRR_COM_LOG: mensagens no PS2LINK, medidor L2+R2+Triangulo, GS/EE L2+R2+L1.
+# O nucleo e igual nas duas (compilado uma vez); so a camada ps2/ e compilada duas vezes.
+objeto() { local rel="${1#"$AQUI/"}"; rel="${rel%.*}"; echo "$SAI/$2/${rel//\//__}.o"; }
 compila() {
-  local f="$1" o; o="$(objeto "$f")"
+  local f="$1" dir="$2" o; o="$(objeto "$f" "$dir")"
   rm -f "$o"
   if [[ "$f" == "$AQUI/ps2/"* ]]; then
-    mips64r5900el-ps2-elf-gcc -std=gnu11 "${FL_PS2[@]}" -c "$f" -o "$o"     # codigo nosso: com avisos
+    local extra=(); [ "$dir" = o_log ] && extra=(-DRNRR_COM_LOG)
+    mips64r5900el-ps2-elf-gcc -std=gnu11 "${FL_PS2[@]}" "${extra[@]}" -c "$f" -o "$o"     # codigo nosso: com avisos
   elif [[ "$f" == *.cpp ]]; then
     mips64r5900el-ps2-elf-g++ -std=gnu++17 -fno-exceptions -fno-rtti -w "${FL_NUCLEO[@]}" -c "$f" -o "$o"
   else
@@ -63,10 +70,15 @@ compila() {
 
 # Camada do PS2: todos os .c de ps2/, menos o modulo do IOP (ps2/audsrv) e as ferramentas.
 mapfile -t CAMADA < <(find "$AQUI/ps2" -name '*.c' -not -path "$AQUI/ps2/audsrv/*" -not -path "$AQUI/ps2/ferramentas/*" | sort)
-OBJS=(); PIDS=(); FALHOU=0
-for f in "${FONTES_NUCLEO[@]}" "${CAMADA[@]}"; do
-  OBJS+=("$(objeto "$f")")
-  compila "$f" & PIDS+=($!)
+mkdir -p "$SAI/o_log"
+OBJS=(); OBJS_LOG=(); PIDS=(); FALHOU=0
+TAREFAS=()
+for f in "${FONTES_NUCLEO[@]}"; do TAREFAS+=("$f|o"); o="$(objeto "$f" o)"; OBJS+=("$o"); OBJS_LOG+=("$o"); done
+for f in "${CAMADA[@]}"; do
+  TAREFAS+=("$f|o" "$f|o_log"); OBJS+=("$(objeto "$f" o)"); OBJS_LOG+=("$(objeto "$f" o_log)")
+done
+for t in "${TAREFAS[@]}"; do
+  compila "${t%|*}" "${t##*|}" & PIDS+=($!)
   if (( ${#PIDS[@]} >= JOBS )); then
     for p in "${PIDS[@]}"; do wait "$p" || FALHOU=1; done; PIDS=()
   fi
@@ -78,10 +90,17 @@ for p in "${PIDS[@]}"; do wait "$p" || FALHOU=1; done
 # (lto-wrapper) quebra com os espacos do caminho do projeto no -o e nos objetos.
 # v3z: o linkfile do port (ps2/linkfile_rnrr.ld): dados em fronteiras de 4 KB (cache de dados do EE).
 cp "$AQUI/ps2/linkfile_rnrr.ld" "$SAI/linkfile_rnrr.ld"   # o link roda de dentro de $SAI (espacos no caminho)
-( cd "$SAI"
-  mips64r5900el-ps2-elf-g++ -Tlinkfile_rnrr.ld -G0 -Wl,--gc-sections,-zmax-page-size=128 \
-    -L"$PS2SDK/ee/lib" -L"$PS2SDK/ports/lib" -L"$GSKIT/lib" "${OBJS[@]#"$SAI/"}" "${IRX_OBJS[@]#"$SAI/"}" \
-    -lgskit -ldmakit -ldma -lpatches -lpad -lmc -laudsrv -ldebug -lunzip -lz -lm -o game.elf )
-mips64r5900el-ps2-elf-size "$SAI/game.elf"
+liga() {   # liga <saida.elf> <objetos...>
+  local saida="$1"; shift
+  ( cd "$SAI"
+    mips64r5900el-ps2-elf-g++ -Tlinkfile_rnrr.ld -G0 -Wl,--gc-sections,-zmax-page-size=128 \
+      -L"$PS2SDK/ee/lib" -L"$PS2SDK/ports/lib" -L"$GSKIT/lib" "${@#"$SAI/"}" "${IRX_OBJS[@]#"$SAI/"}" \
+      -lgskit -ldmakit -ldma -lpatches -lpad -lmc -laudsrv -ldebug -lunzip -lz -lm -o "$saida" )
+}
+liga game.elf "${OBJS[@]}"
+liga game_log.elf "${OBJS_LOG[@]}"
+mips64r5900el-ps2-elf-size "$SAI/game.elf" "$SAI/game_log.elf"
 mips64r5900el-ps2-elf-strip --strip-all -o "$DESTINO/RNRR.ELF" "$SAI/game.elf"
-echo "ELF: $DESTINO/RNRR.ELF ($VERSAO)"
+mips64r5900el-ps2-elf-strip --strip-all -o "$DESTINO/RNRR_LOG.ELF" "$SAI/game_log.elf"
+echo "ELF: $DESTINO/RNRR.ELF ($VERSAO, sem log)"
+echo "ELF: $DESTINO/RNRR_LOG.ELF ($VERSAO, com log)"

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Roda o RNRR.ELF do port no PS2 da bancada pelo PS2LINK (host:), sem pendrive, e tira
+# Roda o RNRR_LOG.ELF (o port com log, ps2/log.h) no PS2 da bancada pelo PS2LINK (host:), sem pendrive, e tira
 # fotos da tela pela captura. A ROM vai numa copia temporaria (pasta em /tmp, apagada
 # no fim, nunca no git). Sem reset do IOP quando aberto por host: (ps2/main.c), o
 # PS2LINK continua servindo a ROM e os ajustes.
@@ -13,7 +13,8 @@ set -euo pipefail
 AQUI="$(cd "$(dirname "$0")/.." && pwd)"
 export PATH="$HOME/PROJETOS/_BACKUPS/AUTOMACAO_PS2/pc:$PATH"
 SEG="${1:-60}"; ROT="${2:-port}"; BOT="${3:-}"
-ELF="$AQUI/../ELF OU ISO TESTE/APPS/RNRR/RNRR.ELF"
+# A versao com log: o log.txt depende das mensagens. ELF=... roda outro (ex. o RNRR.ELF sem log).
+ELF="${ELF:-$AQUI/../ELF OU ISO TESTE/APPS/RNRR/RNRR_LOG.ELF}"
 ROM="$AQUI/../ROM/Rock N' Roll Racing (USA).sfc"
 # Trava da bancada (01/12/2026; a mesma do testes/rodar_port_ps2.sh do port do Mario):
 # um teste por vez. Espera ate ESPERA segundos (padrao 1800) se outro teste estiver nela.

@@ -5,6 +5,7 @@
 #include <sifrpc.h>
 #include <string.h>
 #include <stdio.h>
+#include "log.h"
 #include "som_spu2.h"
 #include "v10_2_audio/spu2/spu2_som.h"
 
@@ -36,12 +37,12 @@ int som_spu2_liga(void) {
     int tentativas = 0;
     memset(&g_cliente, 0, sizeof(g_cliente));
     while (SifBindRpc(&g_cliente, AUDSRV_IRX, 0) < 0 || g_cliente.server == NULL) {
-        if (++tentativas > 100) { printf("RNRR spu2: audsrv sem resposta\n"); return -1; }
+        if (++tentativas > 100) { LOG("RNRR spu2: audsrv sem resposta\n"); return -1; }
         nopdelay();
     }
     g_ok = chama(SNES_LIGA, 16) == 0;
     spu2_som_ativa(g_ok);   /* sem o IOP as vozes ficam no DSP do EE */
-    printf("RNRR spu2: %s\n", g_ok ? "vozes do SNES no SPU2" : "o audsrv nao ligou as vozes do SNES");
+    LOG("RNRR spu2: %s\n", g_ok ? "vozes do SNES no SPU2" : "o audsrv nao ligou as vozes do SNES");
     return g_ok ? 0 : -1;
 }
 
@@ -51,7 +52,7 @@ void som_spu2_para(void) {
 
 /* uma chamada falhou: daqui em diante as vozes ficam no EE (as que tocam no SPU2 param) */
 static void desliga_por_erro(const char *o_que) {
-    printf("RNRR spu2: %s falhou; as vozes voltam ao DSP do EE\n", o_que);
+    LOG("RNRR spu2: %s falhou; as vozes voltam ao DSP do EE\n", o_que);
     spu2_som_ativa(0);
     som_spu2_para();
     g_ok = 0;
@@ -75,7 +76,7 @@ void som_spu2_passo(unsigned nao_aceitas) {
                 ((uint32_t *)g_buf)[1] = k;
                 memcpy(g_buf + 64, g_env[i].dados + feito, k);
                 const int r = chama(SNES_ENVIO, 64u + k);
-                if (r != 0) { printf("RNRR spu2: envio %08lx (%lu bytes) devolveu %d\n", (unsigned long)(g_env[i].endereco + feito), (unsigned long)k, r); desliga_por_erro("o envio de amostra"); return; }
+                if (r != 0) { LOG("RNRR spu2: envio %08lx (%lu bytes) devolveu %d\n", (unsigned long)(g_env[i].endereco + feito), (unsigned long)k, r); desliga_por_erro("o envio de amostra"); return; }
                 feito += k;
             }
         }
