@@ -494,14 +494,16 @@ static void write_card_icon(const char *dir, int port) {
     if (named && card_free_kb[port] >= need_kb + ICON_SPARE_KB) {
       /* Apaga o icone antigo antes: a gravacao nao trunca arquivos maiores. */
       if (card_path(icon, &iport, &name)) card_delete(iport, name);
-      /* Versoes antigas usavam o icone do Mario com este nome: nao deixa sobra. */
-      {
+      if (file_write(icon, kRnrrIcon, sizeof(kRnrrIcon)) &&
+          file_write(path, kRnrrIconSys, sizeof(kRnrrIconSys))) {
+        /* Versoes antigas usavam o icone do Mario com este nome. So apaga depois
+           que o icon.sys novo ja aponta para o rnrrps2.icn (falha antes = fica o antigo). */
         char old[RNRR_PATH];
-        if (join_path(old, dir, "smwps2.icn") && card_path(old, &iport, &name))
-          card_delete(iport, name);
+        int oport;
+        const char *oname;
+        if (join_path(old, dir, "smwps2.icn") && card_path(old, &oport, &oname))
+          card_delete(oport, oname);
       }
-      if (file_write(icon, kRnrrIcon, sizeof(kRnrrIcon)))
-        file_write(path, kRnrrIconSys, sizeof(kRnrrIconSys));
     }
   }
 #else
