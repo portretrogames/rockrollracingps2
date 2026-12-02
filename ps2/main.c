@@ -87,10 +87,10 @@ static const char *card_drivers = "nenhum";
    mostradas nos dois campos de uma imagem entrelacada, para TVs que nao
    mostram 240p; TVs de tela plana desentrelacam e fica mais suave. 480p:
    componente ou adaptador HDMI; ali cada linha do SNES vira duas da TV. v4m (pedido do
-   Guilherme, como o Mario atual): sairam o 480i da tela, a suavizacao (suave fica 0: pixels
+   Guilherme, como o Mario atual): sairam o 480i da tela, a suavizacao (pixels sempre
    nitidos) e as scanlines. wide: tela == 1 (TV em 16:9). */
-static struct { int modo; bool p480, wide, compat; int suave; } video = {
-    RNRR_VIDEO_240P, false, false, false, 0};
+static struct { int modo; bool p480, wide, compat; } video = {
+    RNRR_VIDEO_240P, false, false, false};
 static RnrrOptions opcoes;  /* o que e gravado em RNRR.OPT */
 static bool opcoes_trocadas;  /* troca feita no jogo ainda nao gravada */
 
@@ -385,7 +385,7 @@ static void som_menu(void) {
 /* Um quadro de uma tela de ajustes (ja desenhado em quadro). */
 static void mostra_quadro(int bright) {
   som_menu();
-  rnrr_mostra_quadro(gs, &quadro_tex, quadro, video.p480, bright, video.suave);
+  rnrr_mostra_quadro(gs, &quadro_tex, quadro, video.p480, bright, 0);
 }
 
 /* Mensagens pequenas na tela: de onde os ajustes foram lidos e a
@@ -506,7 +506,7 @@ static void present(void) {
      lados); a TV em modo largo estica de volta e a proporcao fica certa. */
   float x0 = video.wide ? gs->Width / 8.0f : 0.0f;
   float x1 = video.wide ? gs->Width * 7.0f / 8.0f : (float)gs->Width;
-  rnrr_sprite_suave(gs, &texture, x0, top, x1, top + height, RNRR_LARGURA, RNRR_ALTURA, video.suave);
+  rnrr_sprite_suave(gs, &texture, x0, top, x1, top + height, RNRR_LARGURA, RNRR_ALTURA, 0);   /* v4m: sempre nitido */
   gsKit_queue_exec(gs);
   gsKit_finish();
   const uint32_t t1 = cpu_ticks();
@@ -958,6 +958,10 @@ static void tela_trapacas(bool no_jogo, int idioma) {
   static FormatoTrapaca itens[TRAPACA_MAX];
   ListaTrapacas l = {.itens = itens, .n = trapacas.n, .marcada = 0, .idioma = idioma,
                      .lugar = NULL, .no_jogo = no_jogo};
+  /* revisao: a lista ja preenchida antes do primeiro quadro (voltar logo no comeco desenhava
+     itens vazios, com nome NULL, na espera de soltar os botoes) */
+  for (int i = 0; i < l.n; ++i)
+    itens[i] = (FormatoTrapaca){trapacas.t[i].nome, trapacas.t[i].ligada, trapacas.t[i].codigos > 0};
   static char lugar[64];
   if (trapacas_lugar[0]) {
     snprintf(lugar, sizeof(lugar), idioma == 1 ? "File: %s" : "Arquivo: %s", trapacas_lugar);
@@ -1131,10 +1135,13 @@ int main(int argc, char **argv) {
   const RnrrOptions *fontes[2] = {&cfg, &salvo};
   for (int i = 0; i < 2; ++i) {
     if (fontes[i]->tela >= 0) opcoes.tela = fontes[i]->tela;
-    if (fontes[i]->video >= 0) opcoes.video = fontes[i]->video;
+    if (fontes[i]->video >= 0) opcoes.video = fontes[i]->video == RNRR_VIDEO_480I ? RNRR_VIDEO_240P : fontes[i]->video;
     if (fontes[i]->idioma >= 0) opcoes.idioma = fontes[i]->idioma;
     if (fontes[i]->compat >= 0) opcoes.compat = fontes[i]->compat;
   }
+  /* revisao v4m: um 480i salvo (o modo saiu da tela) abre como 240p, mas nao vale como confirmado:
+     a tela AJUSTES aparece sem contagem e o 240p passa pelo "a imagem apareceu?" (volta sozinho). */
+  if (salvo.video == RNRR_VIDEO_480I) salvo.video = RNRR_OPT_ASK;
 #ifdef RNRR_TESTE_VIDEO
   /* so na bancada (testes/rodar_port_ps2.sh): modo fixo, sem confirmar e sem gravar */
   opcoes.video = salvo.video = RNRR_TESTE_VIDEO;

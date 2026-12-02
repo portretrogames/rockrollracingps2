@@ -547,7 +547,7 @@ static void parse_options(char *text, RnrrOptions *o) {
       } else if (same_word(key, "video")) {
         if (same_word(value, "240p")) o->video = RNRR_VIDEO_240P;
         else if (same_word(value, "480p")) o->video = RNRR_VIDEO_480P;
-        else if (same_word(value, "480i")) o->video = RNRR_VIDEO_240P;   /* v4m: o 480i saiu */
+        else if (same_word(value, "480i")) o->video = RNRR_VIDEO_480I;   /* v4m: o main.c troca por 240p, sem confirmar */
         else if (same_word(value, "perguntar")) o->video = RNRR_OPT_ASK;
       } else if (same_word(key, "idioma")) {
         if (same_word(value, "pt") || same_word(value, "portugues")) o->idioma = 0;
@@ -747,7 +747,13 @@ int rnrr_read_text(const char *name, char *buf, int cap, bool disc_too, char *lu
   for (int i = 0; i < count && n < 0; ++i) {
     char path[RNRR_PATH];
     if (!store_ok(order[i]) || !join_path(path, store_dir(order[i]), name)) continue;
-    n = file_read(path, (uint8_t *)buf, cap);
+    /* revisao: o Memory Card le no maximo um card_buf (4 KB) de uma vez; mais que isso o
+       card_read recusa. Um arquivo maior sai cortado na ultima linha inteira. */
+    const int pede = order[i] != STORE_FOLDER && cap > (int)sizeof(card_buf) ? (int)sizeof(card_buf) : cap;
+    n = file_read(path, (uint8_t *)buf, pede);
+    if (n == pede && pede < cap) {
+      while (n > 0 && buf[n - 1] != '\n') --n;
+    }
     if (n >= 0 && lugar) snprintf(lugar, lugar_n, "%s", kPlace[order[i]]);
   }
   if (n < 0 && disc_too && rom_on_disc) {

@@ -119,6 +119,9 @@ void trapacas_le(Trapacas *t, const char *texto, size_t n) {
       else
         ++tr->recusados;
     }
+    /* RNRR (revisao): com algum codigo recusado a linha toda fica invalida, para nao ligar uma
+       trapaca pela metade (no Mario os codigos aceitos valiam). */
+    if (tr->recusados) tr->codigos = 0;
     ++t->n;
   }
 }
