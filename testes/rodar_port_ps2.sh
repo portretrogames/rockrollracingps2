@@ -15,6 +15,10 @@ export PATH="$HOME/PROJETOS/_BACKUPS/AUTOMACAO_PS2/pc:$PATH"
 SEG="${1:-60}"; ROT="${2:-port}"; BOT="${3:-}"
 ELF="$AQUI/../ELF OU ISO TESTE/APPS/RNRR/RNRR.ELF"
 ROM="$AQUI/../ROM/Rock N' Roll Racing (USA).sfc"
+# Trava da bancada (01/12/2026; a mesma do testes/rodar_port_ps2.sh do port do Mario):
+# um teste por vez. Espera ate ESPERA segundos (padrao 1800) se outro teste estiver nela.
+exec 9>/tmp/ps2_bancada.lock
+flock -w "${ESPERA:-1800}" 9 || { echo "bancada ocupada (trava /tmp/ps2_bancada.lock) por mais de ${ESPERA:-1800} s"; exit 1; }
 SAI="$AQUI/../ELF OU ISO TESTE/resultados_video/port_$(date +%Y-%m-%d_%H%M)_$ROT"
 TMP="$(mktemp -d /tmp/rnrr_port.XXXXXX)"
 mkdir -p "$SAI"

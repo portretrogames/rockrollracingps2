@@ -19,6 +19,10 @@ PS2RUN="$HOME/PROJETOS/_BACKUPS/AUTOMACAO_PS2/pc/ps2run"
 LIMITE_S="${LIMITE_S:-$(( Q * 3 + 120 ))}"
 mkdir -p "$RESULT"
 bash "$AQUI/testes/compilar_bench_ps2.sh" >/dev/null
+# Trava da bancada (01/12/2026; a mesma do testes/rodar_port_ps2.sh do port do Mario):
+# um teste por vez. Espera ate ESPERA segundos (padrao 1800) se outro teste estiver nela.
+exec 9>/tmp/ps2_bancada.lock
+flock -w "${ESPERA:-1800}" 9 || { echo "bancada ocupada (trava /tmp/ps2_bancada.lock) por mais de ${ESPERA:-1800} s"; exit 1; }
 PID=""
 desliga() {
   # So o cliente deste script (o ps2run faz exec do ps2client dentro do subshell).
