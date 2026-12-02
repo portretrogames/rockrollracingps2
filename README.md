@@ -10,14 +10,19 @@ Projeto gratuito, feito por fãs, pela Retrogames Patos de Minas. **O jogo não 
 
 ## Situação
 
-Fase v1 (27/11/2026): núcleo leve em `nucleo/` — o mesmo jogo, bit a bit (CRC de imagem e
-som iguais aos da base), 4-6× mais rápido no PS2 real (264 ms por quadro no começo, 198 ms
-no título; era 1.213 ms). Ainda falta ~6× para 30 imagens por segundo, e a camada do PS2
-(vídeo, som, controle) ainda não existe: por enquanto só o bench roda no console.
+v0.1 beta (02/12/2026): o jogo roda inteiro no PS2 (240p/480p, 4:3 ou 16:9, som do SNES),
+com tradução PT-BR (dinheiro em R$), tela AJUSTES, trapaças (`TRAPACAS.TXT`), ícone do
+Memory Card e imagens do OPL próprios. A imagem e o som conferem com a base (CRC). O
+histórico das versões do núcleo está em `nucleo/ORIGEM.md`.
+
+Pacote: `bash pacote/montar_pacote.sh v0.1` gera `../PACOTE/RNRR_PS2_v0.1.zip` (ELF,
+`title.cfg`, `TRAPACAS.TXT`, pasta `ART`, `LEIA-ME.txt` e licenças; nunca a ROM).
 
 ## Pastas
 
 - `nucleo/` — o `runtime/` da base com as mudanças do port (`nucleo/ORIGEM.md`).
+- `ps2/` — camada do PS2 (vídeo, som, controle, pendrive/Memory Card, telas); veja
+  `ps2/LEIA-ME.md`. `ptbr/` — tradução PT-BR. `pacote/` — arquivos e script do pacote.
 - `testes/bench_pc.c` — roda o núcleo sem tela (PC ou PS2), mede o tempo por quadro e por
   parte (`-DRNRR_PERFIL`), CRC da imagem e do som, grava PPM.
 - `testes/compilar_bench_pc.sh`, `testes/compilar_bench_ps2.sh` — compilam o bench (`BASE=1`
@@ -28,6 +33,8 @@ no título; era 1.213 ms). Ainda falta ~6× para 30 imagens por segundo, e a cam
 
 ## Créditos
 
+- Port, tradução e arte própria: Retrogames Patos de Minas (zlib, `LICENSE`; terceiros em
+  `THIRD-PARTY-NOTICES.txt`). Gratuito: a licença do Snes9x/byuu proíbe vender.
 - Junior-Jones — recompilação estática do Rock n' Roll Racing (zlib).
 - Snes9x/byuu — referência do gerador do SPC700 (veja `SNES9X-LICENSE.txt` da base).
 - PS2SDK, gsKit e ps2dev.

@@ -61,8 +61,8 @@ núcleo e a regra do CRC: `nucleo/ORIGEM.md`. Não existe `CHECKLISTS.md` neste 
    Snes9x/byuu como referência (`nucleo/v10_2_audio/SNES9X-LICENSE.txt`: não comercial; o port
    é gratuito). Conferir de novo antes da primeira release.
    **Decisão:** os arquivos nossos (`testes/`, `ps2/`, scripts) são zlib, igual à base, e o port é
-   gratuito (exigência do Snes9x/byuu). Antes da primeira release: criar `LICENSE` (zlib) e
-   `THIRD-PARTY-NOTICES.txt` (base + `SNES9X-LICENSE.txt`) no pacote e no repositório.
+   gratuito (exigência do Snes9x/byuu). `LICENSE` (zlib) e `THIRD-PARTY-NOTICES.txt` (base +
+   `SNES9X-LICENSE.txt`) estão na raiz e o `pacote/montar_pacote.sh` os põe no pacote.
 4. **Português do Brasil** em tudo: respostas, resumos, tabelas, relatórios, mensagens no meio do trabalho, comentários e mensagens de commit. Nunca em inglês, mesmo depois de ler material em inglês.
 5. **Tipos no EE:** `long` e ponteiros têm 64 bits no EE; em structs que espelham dados do
    SNES/da base use `int32_t`/`uint32_t`/`int16_t`.

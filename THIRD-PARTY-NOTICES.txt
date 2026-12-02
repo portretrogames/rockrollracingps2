@@ -1,0 +1,62 @@
+Rock n' Roll Racing PS2 - avisos de terceiros
+=============================================
+
+1. Recompilação estática de Rock n' Roll Racing (núcleo do port)
+----------------------------------------------------------------
+Rock-N-Roll-Racing-SNES-Static-Recomp v1.0.0, de Junior-Jones
+https://github.com/Junior-Jones/Rock-N-Roll-Racing-SNES-Static-Recomp
+(commit 84fe9a7). Licença zlib, como declarada no repositório.
+
+O código do jogo traduzido para C (generated/current/v10_2) é usado como
+está. O runtime/ da base foi copiado para nucleo/ e alterado para o PS2;
+cada mudança está marcada "PS2:" e listada em nucleo/ORIGEM.md
+("Altered source versions must be plainly marked as such").
+
+    This software is provided 'as-is', without any express or implied
+    warranty. In no event will the authors be held liable for any damages
+    arising from the use of this software.
+
+    Permission is granted to anyone to use this software for any purpose,
+    including commercial applications, and to alter it and redistribute it
+    freely, subject to the following restrictions:
+
+    1. The origin of this software must not be misrepresented; you must not
+       claim that you wrote the original software. If you use this software
+       in a product, an acknowledgment in the product documentation would be
+       appreciated but is not required.
+    2. Altered source versions must be plainly marked as such, and must not
+       be misrepresented as being the original software.
+    3. This notice may not be removed or altered from any source distribution.
+
+Aviso da base sobre o Snes9x/byuu (THIRD-PARTY-NOTICES.txt da base):
+
+    The ahead-of-time S-SMP implementation was generated from a finite
+    semantic library derived from Snes9x/byuu S-SMP sources. The complete
+    opcode semantic library is an offline development input and is not
+    linked as an interpreter. Production contains only Rock n' Roll
+    Racing's discovered exact-PC forms and rejects unknown PCs, opcode
+    mismatches and writes to owned audio code.
+
+    The Snes9x license and copyright notice are distributed as
+    SNES9X-LICENSE.txt. Its terms apply to the derived S-SMP semantic code.
+
+2. Snes9x/byuu
+--------------
+O código do SPC700 (som) derivado do Snes9x/byuu segue a licença do
+Snes9x, em SNES9X-LICENSE.txt (junto deste arquivo). Ela proíbe o uso
+comercial: por isso o port é gratuito.
+
+3. Camada do PS2
+----------------
+Pasta Licencas/: PS2SDK, gsKit, audsrv (LGPL-2), newlib, zlib, MiniZip e
+FatFs, com o texto de cada licença.
+
+4. Jogo original
+----------------
+Rock n' Roll Racing (c) 1993 Interplay Productions / Silicon & Synapse
+(hoje Blizzard Entertainment). A ROM, as músicas, os gráficos e demais
+conteúdos do jogo não são distribuídos por este projeto: cada pessoa usa a
+própria cópia (USA, sem cabeçalho, 1.048.576 bytes, SHA-256
+9d721753301278325c851f1843d669a697aed757dcf6495a31fc31ddf664b182).
+O ícone do Memory Card e as imagens do OPL (pasta ART) são arte própria
+do port, sem a capa nem o logotipo oficiais.

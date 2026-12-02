@@ -1,0 +1,94 @@
+ROCK N' ROLL RACING PARA PLAYSTATION 2
+Retrogames Patos de Minas | @VERSAO@ (beta) | NTSC 240p/480p | 4:3 ou 16:9 | Português e inglês
+
+Port nativo: o código do jogo de SNES, traduzido para C, roda direto no
+PS2 (sem emulador). Gratuito, feito por fãs. Proibido vender.
+
+O QUE VOCÊ PRECISA
+
+- Um PS2 que abra o OPL ou o wLaunchELF (FreeMcBoot, por exemplo).
+- Um pendrive FAT32.
+- A sua própria cópia de Rock N' Roll Racing (USA) de SNES. O pacote NÃO
+  inclui o jogo. Ela precisa ser a americana, sem cabeçalho, com
+  1.048.576 bytes (CRC32 7D06F473; SHA-256 9d721753301278325c851f1843d6
+  69a697aed757dcf6495a31fc31ddf664b182). Vale o .sfc/.smc ou um .zip com
+  ele dentro.
+
+INSTALAR NO PENDRIVE
+
+1. Copie a pasta APPS/RNRR deste pacote para dentro de APPS na raiz do
+   pendrive (fica E:\APPS\RNRR\RNRR.ELF).
+2. Coloque a sua cópia do jogo dentro de APPS/RNRR com um destes nomes:
+   "Rock N' Roll Racing (USA).zip", RNRR.ZIP, RNRR.SFC, RNRR.SMC ou
+   "Rock N' Roll Racing (USA).sfc".
+3. (Opcional) Copie o conteúdo da pasta ART deste pacote para a pasta
+   ART do OPL no pendrive: aparecem capa, ícone, logo e fundo na lista.
+4. No PS2, abra o OPL > Aplicativos > Rock n Roll Racing. Se o OPL não
+   listar, abra mass:/APPS/RNRR/RNRR.ELF pelo wLaunchELF.
+
+Se a cópia do jogo for de outra versão (europeia, japonesa, hack,
+tradução ou com cabeçalho), o port avisa na tela e não abre.
+
+TELA AJUSTES
+
+Aparece ao abrir. Direcional escolhe e muda; X ou START começa.
+- Vídeo: 240p (cabo AV, qualquer TV, o mais nítido, igual ao SNES) ou
+  480p (cabo componente ou adaptador HDMI). Ao trocar, o port pergunta
+  "A IMAGEM APARECEU?"; se você não responder, volta sozinho.
+- Tela: 4:3 (TV de tubo) ou 16:9 (faixas pretas dos lados).
+- Idioma: Português (tradução do port, dinheiro em R$) ou English.
+- Trapaças: liga e desliga os códigos do TRAPACAS.TXT.
+Tudo fica salvo. Da próxima vez a tela começa sozinha em 5 segundos;
+aperte qualquer botão para mudar.
+
+Os ajustes vão para a pasta do jogo no pendrive (RNRR.OPT). Se o
+pendrive recusar, vão para o Memory Card (pasta RNRRPS2, com o ícone do
+jogo no navegador do PS2). O jogo não tem save: o progresso é pela
+senha, como no SNES.
+
+CONTROLE (cada botão do PS2 vale um do SNES)
+
+Direcional   direcional          Cruz (X)     B
+Quadrado     Y                   Círculo      A
+Triângulo    X                   L1 / R1      L / R
+Start        Start               Select       Select
+
+As funções (acelerar, atirar, turbo, armadilha) são as do jogo original
+e podem ser trocadas no menu de opções do próprio jogo.
+
+Durante o jogo, segurando L2+R2:
+- L2+R2+X        troca 4:3 / 16:9
+- L2+R2+SELECT   abre a lista de trapaças (o jogo pausa)
+- L2+R2+Triângulo mostra o medidor de desempenho
+Enquanto L2+R2 estão apertados o jogo não recebe os botões.
+
+TRAPAÇAS
+
+O arquivo TRAPACAS.TXT, ao lado do RNRR.ELF, traz 5 trapaças prontas
+(grana máxima, meta zerada, tiros, turbo e armadilhas sempre 7). Ligue
+pela tela AJUSTES ou com L2+R2+SELECT no jogo. Dá para pôr outros
+códigos Pro Action Replay de RAM (7E/7F); as instruções estão no
+começo do arquivo. Códigos Game Genie não funcionam.
+
+PROBLEMAS CONHECIDOS (BETA)
+
+- A demonstração da tela de título para depois de uns 4 minutos
+  parada; aperte START. O jogo em si não é afetado.
+- Os letreiros grandes dourados do jogo continuam em inglês.
+- O OPL pela ISO ainda não tem um jeito fácil (sem o Gravador): use o
+  APPS. Quem souber usar Python pode gerar a ISO com o
+  ps2/ferramentas/gerar_iso.py do código-fonte.
+
+Achou um erro? Conte qual tela, o que apertou e o modo de vídeo.
+
+CRÉDITOS E LICENÇAS
+
+- Port para PS2, tradução PT-BR e arte do ícone/OPL: Retrogames Patos de
+  Minas (licença zlib, arquivo LICENSE).
+- Recompilação estática do Rock n' Roll Racing: Junior-Jones (zlib).
+- Som (SPC700) derivado do Snes9x/byuu: licença não comercial
+  (SNES9X-LICENSE.txt).
+- PS2SDK, gsKit, audsrv, newlib, zlib, MiniZip, FatFs: pasta Licencas.
+- Detalhes em THIRD-PARTY-NOTICES.txt.
+- Rock n' Roll Racing (c) 1993 Interplay Productions / Silicon & Synapse
+  (hoje Blizzard Entertainment). Este projeto não tem ligação com eles.
