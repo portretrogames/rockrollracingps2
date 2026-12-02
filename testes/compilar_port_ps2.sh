@@ -69,7 +69,7 @@ compila() {
   local f="$1" dir="$2" o; o="$(objeto "$f" "$dir")"
   rm -f "$o"
   if [[ "$f" == "$AQUI/ps2/"* ]]; then
-    local extra=(-DRNRR_COM_LOG ${PS2_OPT:-}); [ "$dir" = o ] && extra=(${PS2_OPT_SEM_LOG[@]+"${PS2_OPT_SEM_LOG[@]}"} -URNRR_COM_LOG)
+    local extra=(${PS2_OPT:-} -DRNRR_COM_LOG); [ "$dir" = o ] && extra=(${PS2_OPT_SEM_LOG[@]+"${PS2_OPT_SEM_LOG[@]}"} -URNRR_COM_LOG)
     mips64r5900el-ps2-elf-gcc -std=gnu11 "${FL_PS2[@]}" "${extra[@]}" -c "$f" -o "$o"     # codigo nosso: com avisos
   elif [[ "$f" == *.cpp ]]; then
     mips64r5900el-ps2-elf-g++ -std=gnu++17 -fno-exceptions -fno-rtti -w "${FL_NUCLEO[@]}" -c "$f" -o "$o"

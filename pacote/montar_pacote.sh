@@ -1,7 +1,7 @@
 #!/bin/bash
 # Monta o pacote de lancamento: ../PACOTE/RNRR_PS2_<versao>.zip
 # Uso: bash pacote/montar_pacote.sh v0.1
-# Compila o RNRR.ELF com a versao, gera as imagens do OPL e junta LEIA-ME, licencas,
+# Compila o RNRR.ELF com a versao (sem PS2_OPT: nada de teste no pacote), gera as imagens do OPL e junta LEIA-ME, licencas,
 # APPS/RNRR (ELF, title.cfg, TRAPACAS.TXT) e ART. A ROM nunca entra: o script recusa
 # qualquer .sfc/.smc/.zip/.iso ou arquivo do tamanho da ROM dentro do pacote.
 set -euo pipefail
@@ -20,7 +20,7 @@ roda() {   # roda quieto; se falhar, mostra a saida
 }
 
 [ -z "$(git -C "$AQUI" status --porcelain)" ] || echo "AVISO: ha mudancas nao commitadas; o pacote leva o que esta no disco."
-VERSAO="$NUM" roda bash "$AQUI/testes/compilar_port_ps2.sh"
+PS2_OPT= VERSAO="$NUM" roda bash "$AQUI/testes/compilar_port_ps2.sh"
 cp "$AQUI/../ELF OU ISO TESTE/APPS/RNRR/RNRR.ELF" "$P/APPS/RNRR/"
 cp "$AQUI/pacote/title.cfg" "$AQUI/pacote/TRAPACAS.TXT" "$P/APPS/RNRR/"
 roda python3 "$AQUI/ps2/ferramentas/gerar_art.py" "$P/ART"
