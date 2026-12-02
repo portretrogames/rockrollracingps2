@@ -7,6 +7,7 @@
 # outra pasta antes dela no cartao, ajuste o numero de DOWN abaixo (confira com ps2tela).
 set -euo pipefail
 IP="${PS2HOSTNAME:-192.168.18.250}"
+[[ "${PS2LINK_POS:-5}" =~ ^[1-9][0-9]?$ ]] || { echo "PS2LINK_POS deve ser a posicao da pasta (1-99)"; exit 1; }
 pkill -x ps2client 2>/dev/null || true   # -x: so o processo ps2client (um -f casaria com o shell que chamou)
 ps2ctl reset >/dev/null || { echo "ps2ctl reset falhou"; exit 1; }
 sleep 32

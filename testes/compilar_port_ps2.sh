@@ -31,7 +31,7 @@ fi
 SOM_SPU2="${SOM_SPU2:-0}"
 [ "$SOM_SPU2" = 1 ] && OPT="$OPT -DRNRR_SOM_SPU2"
 FL_NUCLEO=(-D_EE -G0 $OPT -DSC_SMP_AOT=1 "${PS2INC[@]}" "${INC[@]}")
-FL_PS2=(-D_EE -G0 -O2 $([ "${EXATO:-0}" = 1 ] || echo -DRNRR_QUADRO) $([ "$SOM_SPU2" = 1 ] && echo -DRNRR_SOM_SPU2 || true) ${PS2_OPT:-} -fno-strict-aliasing -fwrapv -Wall -Wextra -Wno-unknown-pragmas
+FL_PS2=(-D_EE -G0 -O2 $([ "${EXATO:-0}" = 1 ] || echo -DRNRR_QUADRO) $([ "$SOM_SPU2" = 1 ] && echo -DRNRR_SOM_SPU2 || true) -fno-strict-aliasing -fwrapv -Wall -Wextra -Wno-unknown-pragmas
         -DRNRR_VERSAO="\"$VERSAO\"" "${PS2INC[@]}" "${INC[@]}" -I"$AQUI/ps2" -I"$AQUI/ps2/compat"
         -I"$AQUI/ps2/audsrv/include")
 
@@ -54,12 +54,22 @@ done
 #   RNRR.ELF      sem log e sem as ferramentas de teste (a do pacote);
 #   RNRR_LOG.ELF  com -DRNRR_COM_LOG: mensagens no PS2LINK, medidor L2+R2+Triangulo, GS/EE L2+R2+L1.
 # O nucleo e igual nas duas (compilado uma vez); so a camada ps2/ e compilada duas vezes.
+# PS2_OPT vai inteiro so no RNRR_LOG.ELF. No RNRR.ELF so entram as opcoes de funcionamento
+# (-DRNRR_TESTE_VIDEO=..., -DRNRR_GS_DESLIGADO), para a bancada poder testar os dois; as de
+# medida (PERF_LOG, MEDE_PARTES, CONTADORES_PORT, PILHA_SPR...) ficam fora dele.
+PS2_OPT_SEM_LOG=()
+for x in ${PS2_OPT:-}; do
+  case "$x" in
+    -DRNRR_TESTE_VIDEO=*|-DRNRR_GS_DESLIGADO) PS2_OPT_SEM_LOG+=("$x") ;;
+    *) echo "aviso: $x so no RNRR_LOG.ELF (o RNRR.ELF fica sem)" ;;
+  esac
+done
 objeto() { local rel="${1#"$AQUI/"}"; rel="${rel%.*}"; echo "$SAI/$2/${rel//\//__}.o"; }
 compila() {
   local f="$1" dir="$2" o; o="$(objeto "$f" "$dir")"
   rm -f "$o"
   if [[ "$f" == "$AQUI/ps2/"* ]]; then
-    local extra=(); [ "$dir" = o_log ] && extra=(-DRNRR_COM_LOG)
+    local extra=(-DRNRR_COM_LOG ${PS2_OPT:-}); [ "$dir" = o ] && extra=(${PS2_OPT_SEM_LOG[@]+"${PS2_OPT_SEM_LOG[@]}"} -URNRR_COM_LOG)
     mips64r5900el-ps2-elf-gcc -std=gnu11 "${FL_PS2[@]}" "${extra[@]}" -c "$f" -o "$o"     # codigo nosso: com avisos
   elif [[ "$f" == *.cpp ]]; then
     mips64r5900el-ps2-elf-g++ -std=gnu++17 -fno-exceptions -fno-rtti -w "${FL_NUCLEO[@]}" -c "$f" -o "$o"

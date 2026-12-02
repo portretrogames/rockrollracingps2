@@ -554,7 +554,7 @@ static uint16_t video_hotkeys(uint16_t game, uint16_t raw, uint16_t *previous) {
 
 /* O Count do EE roda a 294,912 MHz: 29491 ticks = 0,1 ms. */
 static void perf_step(bool draw, uint32_t ticks) {
-#if !defined(RNRR_COM_LOG) && !defined(RNRR_PERF_LOG)
+#ifndef RNRR_COM_LOG
   (void)draw; (void)ticks;   /* sem log: o medidor nao existe, nada a contar */
   return;
 #endif
@@ -738,6 +738,13 @@ static unsigned spr_usado(void) {
 }
 #endif
 #endif
+/* v4n: telas lentas de desenhar (o menu de jogadores e o de dificuldade: o logo usa a mistura de
+   cor, que o GS ainda nao faz, e a tela inteira vai pelo desenhador do EE: 40 ms por imagem,
+   medido no console em 240p). Com a reserva de som de 2 passos (33 ms) o som acabava durante cada
+   imagem dessas: engasgava e a musica ficava lenta (53-57 passos/s). Um passo desenhado com mais
+   de 1,5 passo de tempo (25 ms) liga a reserva maior (4 passos, 67 ms) por 3 s; na corrida (10-12
+   ms por imagem) a reserva continua de 2 passos. */
+static int ritmo_lento;   /* passos que faltam com a reserva maior */
 static void step_game(bool draw) {
   static uint16_t previous[2];
   unsigned connected = 0;
@@ -770,6 +777,8 @@ static void step_game(bool draw) {
   spr_confere();   /* a marca do fim da scratchpad, depois de cada passo (fora das medidas) */
 #endif
   perf_step(draw, gasto);
+  if (draw && gasto > 4907130u * 3u / 2u) ritmo_lento = 180;   /* RITMO_PASSO_TICKS * 1,5; 3 s */
+  else if (ritmo_lento > 0) --ritmo_lento;
   if (!ok) {
     char msg[128];
     snprintf(msg, sizeof(msg), "O jogo parou: %s", erro ? erro : "erro desconhecido");
@@ -823,6 +832,8 @@ static void step_game(bool draw) {
    som, o nivel estimado e o nivel real (antes havia ~53 ms escondidos e o anel ficava cheio) */
 #define RITMO_ALVO_TICKS (2u * RITMO_PASSO_TICKS)
 #define RITMO_MAX_TICKS (6u * RITMO_PASSO_TICKS)
+#define RITMO_ALVO_LENTO_TICKS (4u * RITMO_PASSO_TICKS)   /* v4n: telas lentas (ritmo_lento) */
+static uint32_t ritmo_alvo(void) { return ritmo_lento ? RITMO_ALVO_LENTO_TICKS : RITMO_ALVO_TICKS; }
 static uint32_t ritmo_nivel_ticks, ritmo_ultimo;
 /* Desconta o tempo que passou desde a ultima vez. */
 static uint32_t ritmo_nivel(void) {
@@ -834,19 +845,20 @@ static uint32_t ritmo_nivel(void) {
 /* Espera enquanto adiantado; devolve quantos passos pular antes do proximo desenhado (0-2). */
 static int ritmo_passos_a_pular(void) {
   uint32_t q = ritmo_nivel();
+  const uint32_t alvo = ritmo_alvo();   /* v4n */
 #ifdef RNRR_PERF_LOG
   const uint32_t e0 = cpu_ticks();
   { const int qb = (int)(q / RITMO_TICKS_AMOSTRA) * 4;
     if (qb < perf.fila_min) perf.fila_min = qb;
     if (qb > perf.fila_max) perf.fila_max = qb; }
 #endif
-  while (q > RITMO_ALVO_TICKS) {
+  while (q > alvo) {
     DelayThread(500);
     q = ritmo_nivel();
   }
   /* passos abaixo do alvo, arredondado: pula 2 com menos de meio passo de som, 1 com menos de 1,5
      (v4e: com o alvo de 2 passos, falta 2 e 1; os mesmos limites de antes) */
-  const uint32_t falta = (RITMO_ALVO_TICKS - q + RITMO_PASSO_TICKS / 2u) / RITMO_PASSO_TICKS;
+  const uint32_t falta = (alvo - q + RITMO_PASSO_TICKS / 2u) / RITMO_PASSO_TICKS;
   /* v4e: nas telas que desenham devagar (abertura e titulo: ate 45 ms por imagem, desenhador de
      software) pular 2 nao bastava: o jogo ficava a 33-40 passos/s e o som faltava (46-73 blocos
      em silencio por segundo, medido). Com menos de 1 passo de som (o audsrv so toca blocos inteiros
@@ -855,7 +867,7 @@ static int ritmo_passos_a_pular(void) {
   /* (revisao) comeca em 2 (o maximo de antes) e cresce 1 por desenho seguido com pouco som, ate 6;
      com som de novo, desce 1 por desenho (sem o dente de serra 6 -> 0 nas telas lentas) */
   static int seguidos;
-  const int pouco = q < RITMO_PASSO_TICKS;
+  const int pouco = q < alvo / 2u;   /* v4n: metade do alvo (1 passo com o alvo normal) */
   seguidos = pouco ? (seguidos < 5 ? seguidos + 1 : 5) : (seguidos > 0 ? seguidos - 1 : 0);
   /* (revisao 2) descendo, so pula enquanto ainda falta som para o alvo */
   /* (revisao v4f) descendo, no maximo o que falta para o alvo (0-2): sem rajada depois da tela lenta */
@@ -1247,7 +1259,7 @@ int main(int argc, char **argv) {
     /* revisao v4f: para de pular assim que o som chega ao alvo (o passo desenhado nao atrasa) */
     for (int i = 0; i < pending; ++i) {
       step_game(false);
-      if (sound && ritmo_nivel() >= RITMO_ALVO_TICKS) break;
+      if (sound && ritmo_nivel() >= ritmo_alvo()) break;
     }
     step_game(true);
     present();
