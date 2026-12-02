@@ -21,6 +21,14 @@ núcleo e a regra do CRC: `nucleo/ORIGEM.md`. Não existe `CHECKLISTS.md` neste 
   (`SNES/Super Mario World/Codigo/Biblioteca`, v0.13.3; origem de cada arquivo em
   `ps2/LEIA-ME.md`). `ps2/jogo.c` é a ponte com o núcleo. Compila com
   `testes/compilar_port_ps2.sh`; testada no PCSX2, ainda não no console.
+- **Laço do 65816: exceção declarada (decisão do Guilherme, 02/12/2026).** Desde a v4k quase toda
+  a lógica do jogo passa pelo laço `nucleo/quadro_cpu.inc` (lê a instrução da ROM e executa por
+  `switch`: na corrida ~5.800 instruções do 65816 por quadro, ~174 pelo código recompilado). Pela
+  regra da casa isso é interpretar o jogo, mas é o que dá 60 imagens/s e foi conferido contra o
+  código recompilado (0 diferenças em 104 milhões de instruções). **Fica assim** até aparecer um
+  caminho medido como melhor (mesmos 60 imagens/s ou mais, sem interpretar). Não remover nem
+  desligar (`-DRNRR_SEM_CPU_LACO`) por padrão. Não levar o laço para o kit
+  (`_ESTUDO/ESTUDO_KIT_SNES.md`, seção 5).
 - **Camada SNES no kit (02/12/2026):** abertura, AJUSTES, ROM/pendrive/Memory Card (`files.c`),
   trapaças, reamostragem e `compat/ints.h` saíram de `ps2/` para `kit/snes/` (base
   `PORT RETROGAMES/PS2/ps2-port-kit` 0.6.0; `kit/` é **cópia**, origem em `kit/ORIGEM.txt`).
