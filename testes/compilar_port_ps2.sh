@@ -32,7 +32,7 @@ SOM_SPU2="${SOM_SPU2:-0}"
 [ "$SOM_SPU2" = 1 ] && OPT="$OPT -DRNRR_SOM_SPU2"
 FL_NUCLEO=(-D_EE -G0 $OPT -DSC_SMP_AOT=1 "${PS2INC[@]}" "${INC[@]}")
 FL_PS2=(-D_EE -G0 -O2 $([ "${EXATO:-0}" = 1 ] || echo -DRNRR_QUADRO) $([ "$SOM_SPU2" = 1 ] && echo -DRNRR_SOM_SPU2 || true) -fno-strict-aliasing -fwrapv -Wall -Wextra -Wno-unknown-pragmas
-        -DRNRR_VERSAO="\"$VERSAO\"" "${PS2INC[@]}" "${INC[@]}" -I"$AQUI/ps2" -I"$AQUI/ps2/compat"
+        -DRNRR_VERSAO="\"$VERSAO\"" "${PS2INC[@]}" "${INC[@]}" -I"$AQUI/ps2" -I"$AQUI/kit/snes" -I"$AQUI/kit/snes/compat" -I"$AQUI/ps2/arquivos"
         -I"$AQUI/ps2/audsrv/include")
 
 # audsrv: sai do codigo em ps2/audsrv (PS2SDK com o volume do PCM corrigido, LEIA-ME.txt de la).
@@ -68,7 +68,7 @@ objeto() { local rel="${1#"$AQUI/"}"; rel="${rel%.*}"; echo "$SAI/$2/${rel//\//_
 compila() {
   local f="$1" dir="$2" o; o="$(objeto "$f" "$dir")"
   rm -f "$o"
-  if [[ "$f" == "$AQUI/ps2/"* ]]; then
+  if [[ "$f" == "$AQUI/ps2/"* || "$f" == "$AQUI/kit/snes/"* ]]; then
     local extra=(${PS2_OPT:-} -DRNRR_COM_LOG); [ "$dir" = o ] && extra=(${PS2_OPT_SEM_LOG[@]+"${PS2_OPT_SEM_LOG[@]}"} -URNRR_COM_LOG)
     mips64r5900el-ps2-elf-gcc -std=gnu11 "${FL_PS2[@]}" "${extra[@]}" -c "$f" -o "$o"     # codigo nosso: com avisos
   elif [[ "$f" == *.cpp ]]; then
@@ -78,8 +78,14 @@ compila() {
   fi
 }
 
-# Camada do PS2: todos os .c de ps2/, menos o modulo do IOP (ps2/audsrv) e as ferramentas.
-mapfile -t CAMADA < <(find "$AQUI/ps2" -name '*.c' -not -path "$AQUI/ps2/audsrv/*" -not -path "$AQUI/ps2/ferramentas/*" | sort)
+# Camada do PS2: todos os .c de ps2/ (menos o modulo do IOP, ps2/audsrv, e as ferramentas) e da
+# camada SNES do kit (kit/snes, ps2-port-kit 0.6.0; jogo_snes.h diz o que e do jogo). Ordem de
+# ligacao pelo caminho dentro da camada (abertura/intro.c, ..., trapacas.c), a mesma de quando
+# tudo estava em ps2/: o ELF saiu identico na mudanca.
+mapfile -t CAMADA < <( { find "$AQUI/ps2" -name '*.c' -not -path "$AQUI/ps2/audsrv/*" -not -path "$AQUI/ps2/ferramentas/*" \
+                           | sed "s|^$AQUI/ps2/\(.*\)|\1\t&|"
+                         find "$AQUI/kit/snes" -name '*.c' | sed "s|^$AQUI/kit/snes/\(.*\)|\1\t&|"; } \
+                       | LC_ALL=C sort | cut -f2)
 mkdir -p "$SAI/o_log"
 OBJS=(); OBJS_LOG=(); PIDS=(); FALHOU=0
 TAREFAS=()

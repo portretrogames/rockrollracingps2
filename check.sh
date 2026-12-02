@@ -77,6 +77,17 @@ else
     echo "⚠️ 7.200 quadros pulado (modo rapido); rode ./check.sh inteiro antes de commitar mudança no nucleo/"
 fi
 
+echo "=== 2b. Kit (cópia do ps2-port-kit, sem ps1/) ==="
+# kit/ é cópia da base PORT RETROGAMES/PS2/ps2-port-kit (kit/ORIGEM.txt); a camada SNES
+# (kit/snes: abertura, AJUSTES, ROM/Memory Card, trapaças, reamostragem) se corrige lá e
+# se sincroniza com --sem-ps1, nunca aqui. Sem a base (clone do GitHub), só mostra a origem.
+BASE_KIT="../../../ps2-port-kit"
+if [ -x "$BASE_KIT/ferramentas/sincronizar.sh" ]; then
+    "$BASE_KIT/ferramentas/sincronizar.sh" --conferir --sem-ps1 kit || { echo "❌ kit/ diferente da base"; exit 1; }
+else
+    echo "ℹ️  base ps2-port-kit não encontrada; kit/: $(head -1 kit/ORIGEM.txt 2>/dev/null)"
+fi
+
 echo "=== 3. Git ==="
 # -uall: arquivo dentro de pasta nova aparece com o caminho; cut tira o prefixo de
 # status; quotepath=false: acentos sem aspas

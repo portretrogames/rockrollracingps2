@@ -1,7 +1,7 @@
-/* teste_reamostra.c - PC (v4l): confere o ps2/reamostra.c.
+/* teste_reamostra.c - PC (v4l): confere o kit/snes/reamostra.c.
  * 1) em pedacos como no jogo (533/534 amostras) da o mesmo que tudo de uma vez;
  * 2) grava a saida de 48 kHz para comparar fora (testes/compara_pcm.py, Mesen).
- * Uso: gcc -O2 -Ips2 testes/teste_reamostra.c ps2/reamostra.c -o /tmp/teste_ream
+ * Uso: gcc -O2 -Ikit/snes testes/teste_reamostra.c kit/snes/reamostra.c -o /tmp/teste_ream
  *      /tmp/teste_ream entrada32k.raw saida48k.raw */
 #include <stdio.h>
 #include <stdlib.h>

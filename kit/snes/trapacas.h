@@ -1,12 +1,12 @@
-#ifndef RNRR_TRAPACAS_H
-#define RNRR_TRAPACAS_H
+#ifndef KSNES_TRAPACAS_H
+#define KSNES_TRAPACAS_H
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 /* Trapacas (v4m; copiado do port do Mario, v0.14, sem mudar o codigo):
    codigos de memoria no estilo Pro Action Replay, lidos do TRAPACAS.TXT. A
-   RAM e a WRAM do SNES do nucleo ($7E0000-$7FFFFF, rnrr_jogo_wram), entao um
+   RAM e a WRAM do SNES do nucleo ($7E0000-$7FFFFF, ksnes_jogo_wram), entao um
    codigo que escreve um valor na RAM a cada quadro funciona igual ao do
    cartucho. Codigos Game Genie mudam a ROM e nao entram aqui.
 

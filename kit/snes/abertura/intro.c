@@ -8,6 +8,7 @@
  * mesma suavizacao do jogo.
  * START pula a vinheta; na tela de apoio, X ou START (ou 20 s) seguem para
  * o jogo. Sem controle conectado, a abertura segue sozinha. */
+#include "jogo_snes.h"   /* do jogo: títulos e pastas */
 #include "intro.h"
 #include "intro_qr.h"
 #include <audsrv.h>
@@ -24,8 +25,8 @@
 #define H 224
 /* RATE: a taxa que main.c configurou no audsrv (a vinheta vai direto a ele). v4l: no som exato o
    audsrv esta a 48 kHz; no SPU2 continua a 32 kHz. O bip dos menus e outra coisa: ele vai junto com
-   o som do jogo por rnrr_som_menu (32 kHz, convertido em main.c), por isso usa BLIP_RATE. */
-#ifdef RNRR_SOM_SPU2
+   o som do jogo por ksnes_som_menu (32 kHz, convertido em main.c), por isso usa BLIP_RATE. */
+#ifdef KSNES_SOM_SPU2
 #define RATE 32000
 #else
 #define RATE 48000
@@ -265,7 +266,7 @@ static unsigned read_buttons(void) {
 /* Desenha a textura t na tela, de (x0, y0) a (x1, y1), usando u1 x v1 texels.
    suave 0: pixels nitidos; 2: filtro bilinear do GS; 1: metade de cada (o
    desenho nitido e, por cima, o suave com 50% de transparencia). */
-void rnrr_sprite_suave(GSGLOBAL *gs, GSTEXTURE *t, float x0, float y0, float x1, float y1, float u1,
+void ksnes_sprite_suave(GSGLOBAL *gs, GSTEXTURE *t, float x0, float y0, float x1, float y1, float u1,
                       float v1, int suave) {
   u8 enabled = gs->PrimAlphaEnable;
   /* O filtro bilinear le o texel vizinho: na borda, repete a ultima coluna
@@ -288,7 +289,7 @@ void rnrr_sprite_suave(GSGLOBAL *gs, GSTEXTURE *t, float x0, float y0, float x1,
 
 /* Converte o quadro para o GS (0xAABBGGRR) com o brilho 0..128 e mostra
    ocupando a tela (480p: 448 linhas centradas nas 480). */
-void rnrr_mostra_quadro(GSGLOBAL *gs, GSTEXTURE *tex, uint32_t *quadro, bool p480, int bright, int suave) {
+void ksnes_mostra_quadro(GSGLOBAL *gs, GSTEXTURE *tex, uint32_t *quadro, bool p480, int bright, int suave) {
   unsigned k = (unsigned)bright * 2;
   const int n = (int)(tex->Width * tex->Height);
   for (int i = 0; i < n; i++) {
@@ -301,7 +302,7 @@ void rnrr_mostra_quadro(GSGLOBAL *gs, GSTEXTURE *tex, uint32_t *quadro, bool p48
   gsKit_clear(gs, GS_SETREG_RGBAQ(0, 0, 0, 0, 0));
   gsKit_texture_send_inline(gs, tex->Mem, tex->Width, tex->Height, tex->Vram, tex->PSM, tex->TBW, GS_CLUT_NONE);
   float top = p480 ? 16.0f : 0.0f, height = p480 ? 2.0f * tex->Height : (float)gs->Height;
-  rnrr_sprite_suave(gs, tex, 0, top, gs->Width, top + height, tex->Width, tex->Height, suave);
+  ksnes_sprite_suave(gs, tex, 0, top, gs->Width, top + height, tex->Width, tex->Height, suave);
   gsKit_queue_exec(gs);
   gsKit_finish();
   gsKit_sync_flip(gs);
@@ -309,17 +310,17 @@ void rnrr_mostra_quadro(GSGLOBAL *gs, GSTEXTURE *tex, uint32_t *quadro, bool p48
 
 static int intro_suave;
 static void present(GSGLOBAL *gs, GSTEXTURE *tex, bool p480, int bright) {
-  rnrr_mostra_quadro(gs, tex, canvas_px, p480, bright, intro_suave);
+  ksnes_mostra_quadro(gs, tex, canvas_px, p480, bright, intro_suave);
 }
 
 /* Um "blip" curto ao trocar de opcao. Ele nao vai direto para o audsrv: o
    IOP le o buffer circular sem parar e, se nada novo chega, toca de novo o
-   que ficou nele (o bip repetia a cada 0,1 s). rnrr_som_menu() manda o bip
+   que ficou nele (o bip repetia a cada 0,1 s). ksnes_som_menu() manda o bip
    junto com o silencio de cada quadro dos menus. */
 #define BLIP_FRAMES (BLIP_RATE / 25)
 static int16_t blip_buf[BLIP_FRAMES];
 static int blip_pos = BLIP_FRAMES;  /* amostras do bip que ja tocaram */
-void rnrr_blip(bool audio_ok) {
+void ksnes_blip(bool audio_ok) {
   if (!audio_ok) return;
   if (!blip_buf[1]) {
     float a = 2 * 3.14159265f * 880.0f / BLIP_RATE;
@@ -331,7 +332,7 @@ void rnrr_blip(bool audio_ok) {
   blip_pos = 0;
 }
 
-void rnrr_som_menu(int16_t *stereo, int frames) {
+void ksnes_som_menu(int16_t *stereo, int frames) {
   for (int i = 0; i < frames; i++) {
     int16_t v = 0;
     if (blip_pos < BLIP_FRAMES) v = blip_buf[blip_pos++];
@@ -339,7 +340,7 @@ void rnrr_som_menu(int16_t *stereo, int frames) {
   }
 }
 
-void rnrr_intro(GSGLOBAL *gs, bool p480, bool audio_ok, const char *version, int suave) {
+void ksnes_intro(GSGLOBAL *gs, bool p480, bool audio_ok, const char *version, int suave) {
   enum { A_START = 20, LOCK = 110, A_FADE = 300, B_START = 330, B_FADE = 450, C_START = 480 };
   static GSTEXTURE tex;
   unsigned held = 0xFFFF;
@@ -415,8 +416,8 @@ void rnrr_intro(GSGLOBAL *gs, bool p480, bool audio_ok, const char *version, int
       if (f >= A_FADE) bright = 128 - (f - A_FADE) * 128 / (B_START - A_FADE);
     } else if (f < C_START) {
       int a = (f - B_START) * 6;
-      text_cs(56, "Rock n' Roll", scale_rgb(0xF2C14E, a), 4);
-      text_cs(94, "Racing", scale_rgb(0xFFFFFF, a), 2);
+      text_cs(56, JOGO_SNES_INTRO_L1, scale_rgb(0xF2C14E, a), 4);
+      text_cs(94, JOGO_SNES_INTRO_L2, scale_rgb(0xFFFFFF, a), 2);
       fill(W / 2 - 80, 116, 160, 1, scale_rgb(0xC8962E, a));
       text_c(132, "Port nativo para PlayStation 2", scale_rgb(0xC8D0F0, a - 120), 1);
       text_c(156, line, scale_rgb(0x8890B0, a - 200), 1);

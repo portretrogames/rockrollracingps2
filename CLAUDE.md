@@ -21,6 +21,15 @@ núcleo e a regra do CRC: `nucleo/ORIGEM.md`. Não existe `CHECKLISTS.md` neste 
   (`SNES/Super Mario World/Codigo/Biblioteca`, v0.13.3; origem de cada arquivo em
   `ps2/LEIA-ME.md`). `ps2/jogo.c` é a ponte com o núcleo. Compila com
   `testes/compilar_port_ps2.sh`; testada no PCSX2, ainda não no console.
+- **Camada SNES no kit (02/12/2026):** abertura, AJUSTES, ROM/pendrive/Memory Card (`files.c`),
+  trapaças, reamostragem e `compat/ints.h` saíram de `ps2/` para `kit/snes/` (base
+  `PORT RETROGAMES/PS2/ps2-port-kit` 0.6.0; `kit/` é **cópia**, origem em `kit/ORIGEM.txt`).
+  Nomes `rnrr_*` dessas partes viraram `ksnes_*`; o que é do jogo (pastas, ROM e CRC, títulos,
+  ícone) está em `ps2/jogo_snes.h`. Mudança nessas partes: na base, depois
+  `../../../ps2-port-kit/ferramentas/sincronizar.sh --sem-ps1 kit` e commit da cópia; editar
+  `kit/` direto faz o `check.sh` falhar. Em `ps2/` ficaram `main.c`, `gs_ps2.c`, `jogo.c`,
+  `som_spu2.c`, `log.h`, `audsrv/` (com as vozes do SNES), ícone, ferramentas e licenças.
+  Na mudança, `RNRR.ELF`, `RNRR_LOG.ELF` e o build `SOM_SPU2=1` saíram idênticos.
 - **Duas versões do ELF, sempre** (pedido do Guilherme, 02/12/2026): `RNRR.ELF` sem log (vai no
   pacote) e `RNRR_LOG.ELF` com log e ferramentas de teste (bancada). Na camada `ps2/`, mensagem
   é `LOG(...)` (`ps2/log.h`), nunca `printf`; ferramenta de teste fica em `#ifdef RNRR_COM_LOG`.

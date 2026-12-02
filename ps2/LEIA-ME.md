@@ -1,5 +1,10 @@
 # ps2/ — camada do PS2 do port Rock n' Roll Racing (RNRR)
 
+> **02/12/2026:** `abertura/`, `ajustes/`, `arquivos/files.*`, `compat/`, `trapacas.*` e
+> `reamostra.*` foram para a camada SNES do kit (`kit/snes/`, ps2-port-kit 0.6.0), com os
+> nomes `rnrr_*` → `ksnes_*` e o que é do jogo em `jogo_snes.h`. A tabela abaixo conta a
+> origem deles; mudanças agora se fazem na base (`kit/snes/README.md`).
+
 Cópias tiradas da `Biblioteca` do port do Super Mario World (`SNES/Super Mario World/Codigo/Biblioteca`),
 que por sua vez vem do **port do Mario v0.13.3**, e adaptadas ao RNRR em 27/11/2026.
 A Biblioteca continua como original: quando mudar lá, compare com cá.

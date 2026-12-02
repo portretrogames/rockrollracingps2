@@ -1,6 +1,6 @@
 #include "files.h"
 #ifdef _EE
-#include "rnrr_icon.h"
+#include JOGO_SNES_ICONE_H
 #endif
 #include <errno.h>
 #include <stdio.h>
@@ -31,28 +31,28 @@ typedef enum { CARD_READY, CARD_ABSENT, CARD_UNFORMATTED, CARD_WRONG_TYPE,
 /* Espaco que sobra num Memory Card alem do icone (KB). */
 enum { ICON_SPARE_KB = 16 };
 
-static char folder_dir[RNRR_PATH];
+static char folder_dir[KSNES_PATH];
 static bool rom_on_disc;           /* o jogo veio da ISO (cdrom0:) */
 static bool memory_card_ok;
 static int active_store = -1;
 static int card_free_kb[2];
-static const char *const kCardDirs[2] = {"mc0:/RNRRPS2/", "mc1:/RNRRPS2/"};
+static const char *const kCardDirs[2] = {"mc0:/" JOGO_SNES_PASTA_MC "/", "mc1:/" JOGO_SNES_PASTA_MC "/"};
 
-void rnrr_enable_memory_card(bool available) { memory_card_ok = available; }
+void ksnes_enable_memory_card(bool available) { memory_card_ok = available; }
 
-bool rnrr_path_is_disc(const char *path) {
+bool ksnes_path_is_disc(const char *path) {
   return path && (strncmp(path, "cdrom", 5) == 0 || strncmp(path, "cdfs", 4) == 0);
 }
 
 static bool join_path(char *out, const char *dir, const char *name) {
   size_t n = strlen(dir);
   const char *sep = n && dir[n-1] != '/' && dir[n-1] != ':' ? "/" : "";
-  int used = snprintf(out, RNRR_PATH, "%s%s%s", dir, sep, name);
-  return used >= 0 && used < RNRR_PATH;
+  int used = snprintf(out, KSNES_PATH, "%s%s%s", dir, sep, name);
+  return used >= 0 && used < KSNES_PATH;
 }
 
-bool rnrr_boot_folder(const char *elf, char folder[RNRR_PATH]) {
-  if (!elf || strlen(elf) >= RNRR_PATH) return false;
+bool ksnes_boot_folder(const char *elf, char folder[KSNES_PATH]) {
+  if (!elf || strlen(elf) >= KSNES_PATH) return false;
   strcpy(folder, elf);
   for (char *p = folder; *p; ++p)
     if (*p == '\\') *p = '/';
@@ -67,12 +67,12 @@ bool rnrr_boot_folder(const char *elf, char folder[RNRR_PATH]) {
 /* ---------------------------------------------------------------- ROM --- */
 
 static RomResult verify_rom(uint8_t *data, uint32_t *crc) {
-  *crc = (uint32_t)crc32(0, data, RNRR_ROM_BYTES);
-  return *crc == UINT32_C(0x7D06F473) ? ROM_GOOD : ROM_BAD_CRC;
+  *crc = (uint32_t)crc32(0, data, KSNES_ROM_BYTES);
+  return *crc == JOGO_SNES_ROM_CRC ? ROM_GOOD : ROM_BAD_CRC;
 }
 
 static RomResult read_zip_member(unzFile z, unsigned size, uint8_t **out, uint32_t *crc) {
-  if (size != RNRR_ROM_BYTES) return ROM_BAD_SIZE;
+  if (size != KSNES_ROM_BYTES) return ROM_BAD_SIZE;
   if (unzOpenCurrentFile(z) != UNZ_OK) return ROM_IO_ERROR;
   uint8_t *buf = malloc(size);
   if (!buf) { unzCloseCurrentFile(z); return ROM_NO_MEMORY; }
@@ -119,14 +119,14 @@ static RomResult read_rom(const char *path, uint8_t **out, uint32_t *crc) {
   if (fseek(f, 0, SEEK_END) != 0) goto done;
   long size = ftell(f);
   if (size < 0) goto done;
-  if (size != RNRR_ROM_BYTES) {
+  if (size != KSNES_ROM_BYTES) {
     result = ROM_BAD_SIZE;
     goto done;
   }
   if (fseek(f, 0, SEEK_SET) != 0) goto done;
-  uint8_t *data = malloc(RNRR_ROM_BYTES);
+  uint8_t *data = malloc(KSNES_ROM_BYTES);
   if (!data) { result = ROM_NO_MEMORY; goto done; }
-  if (fread(data, 1, RNRR_ROM_BYTES, f) == RNRR_ROM_BYTES) {
+  if (fread(data, 1, KSNES_ROM_BYTES, f) == KSNES_ROM_BYTES) {
     result = verify_rom(data, crc);
     if (result == ROM_GOOD) {
       *out = data;
@@ -142,25 +142,23 @@ done:
 /* Tenta todos os nomes conhecidos em todas as pastas. Um arquivo que existe
    mas nao e o cartucho esperado nao interrompe a busca; so e relatado se nao
    aparecer nenhuma copia valida. */
-RomResult rnrr_find_rom(const char *boot, uint8_t **rom, char path[RNRR_PATH], uint32_t *crc) {
-  const char *folders[] = {boot, "mass:/APPS/RNRR/", "mass0:/APPS/RNRR/",
+RomResult ksnes_find_rom(const char *boot, uint8_t **rom, char path[KSNES_PATH], uint32_t *crc) {
+  const char *folders[] = {boot, "mass:/APPS/" JOGO_SNES_PASTA "/", "mass0:/APPS/" JOGO_SNES_PASTA "/",
                           (boot && *boot) ? NULL : "cdrom0:/"};
-  static const char *names[] = {"Rock N' Roll Racing (USA).zip", "RNRR.ZIP", "rnrr.zip",
-    "RNRR.SFC", "RNRR.SMC", "Rock N' Roll Racing (USA).sfc", "Rock N' Roll Racing (USA).smc",
-    "rnrr.sfc", "rnrr.smc"};
+  static const char *names[] = {JOGO_SNES_ROM_NOMES};
   RomResult first_error = ROM_MISSING;
-  char error_path[RNRR_PATH] = "";
+  char error_path[KSNES_PATH] = "";
   uint32_t error_crc = 0;
   *rom = NULL;
   for (size_t i = 0; i < sizeof(folders)/sizeof(folders[0]); ++i) {
     const char *dir = folders[i];
     if (!dir || !*dir) continue;
-    bool disc = rnrr_path_is_disc(dir);
+    bool disc = ksnes_path_is_disc(dir);
     for (size_t j = 0; j < sizeof(names)/sizeof(names[0]); ++j) {
       if (!join_path(path, dir, names[j])) continue;
       bool zip = strcasecmp(strrchr(names[j], '.'), ".zip") == 0;
       RomResult result = zip ? read_zip(path, rom, crc) : read_rom(path, rom, crc);
-      if (disc && result == ROM_MISSING && strlen(path) + 2 < RNRR_PATH) {
+      if (disc && result == ROM_MISSING && strlen(path) + 2 < KSNES_PATH) {
         strcat(path, ";1");
         result = zip ? read_zip(path, rom, crc) : read_rom(path, rom, crc);
       }
@@ -336,7 +334,7 @@ static void file_remove(const char *path) {
 
 /* Renomeia dir/from para dir/to (mesma pasta). */
 static bool file_rename(const char *dir, const char *from, const char *to) {
-  char a[RNRR_PATH], b[RNRR_PATH];
+  char a[KSNES_PATH], b[KSNES_PATH];
   if (!join_path(a, dir, from) || !join_path(b, dir, to)) return false;
 #ifdef _EE
   int port;
@@ -350,7 +348,7 @@ static bool file_rename(const char *dir, const char *from, const char *to) {
 }
 
 static void make_folder(const char *dir) {
-  char folder[RNRR_PATH];
+  char folder[KSNES_PATH];
   snprintf(folder, sizeof(folder), "%s", dir);
   size_t n = strlen(folder);
   if (n && folder[n-1] == '/') folder[n-1] = '\0';
@@ -428,7 +426,7 @@ static void set_notice(const char *text) {
   ++notice_serial;
 }
 
-const char *rnrr_save_location(void) {
+const char *ksnes_save_location(void) {
   int store = active_store;
   if (store < 0) {  /* nenhum RNRR.OPT lido ainda: o primeiro lugar que aceita gravar */
     int order[STORE_COUNT], count = store_order(order);
@@ -436,14 +434,14 @@ const char *rnrr_save_location(void) {
       if (store_ok(order[i])) store = order[i];
   }
   switch (store) {
-  case STORE_FOLDER: return strncmp(folder_dir, "mass", 4) == 0 ? "pendrive (APPS/RNRR)" : folder_dir;
-  case STORE_MC0: return "Memory Card 1 (pasta RNRRPS2)";
-  case STORE_MC1: return "Memory Card 2 (pasta RNRRPS2)";
+  case STORE_FOLDER: return strncmp(folder_dir, "mass", 4) == 0 ? "pendrive (APPS/" JOGO_SNES_PASTA ")" : folder_dir;
+  case STORE_MC0: return "Memory Card 1 (pasta " JOGO_SNES_PASTA_MC ")";
+  case STORE_MC1: return "Memory Card 2 (pasta " JOGO_SNES_PASTA_MC ")";
   default: return "NENHUM - insira um Memory Card formatado";
   }
 }
 
-void rnrr_load_report(char *out, size_t size) {
+void ksnes_load_report(char *out, size_t size) {
   static const char *const kPlace[STORE_COUNT] = {"pendrive", "Memory Card 1", "Memory Card 2"};
   int used;
   if (load_info.store >= 0)
@@ -459,7 +457,7 @@ void rnrr_load_report(char *out, size_t size) {
                      load_info.bad_state[i] == COPY_UNREADABLE ? "nao pode ser lido" : "corrompido");
 }
 
-void rnrr_storage_report(char *out, size_t size) {
+void ksnes_storage_report(char *out, size_t size) {
   static const char *const kState[] = {"pronto", "sem cartao", "nao formatado",
                                        "cartao de PS1 (nao serve)", "driver nao carregou"};
   int used = snprintf(out, size, "Pendrive: %s\n",
@@ -469,7 +467,7 @@ void rnrr_storage_report(char *out, size_t size) {
                      kState[card_state(port)]);
 }
 
-const char *rnrr_notice(unsigned *serial) {
+const char *ksnes_notice(unsigned *serial) {
   if (serial) *serial = notice_serial;
   return notice;
 }
@@ -479,30 +477,32 @@ const char *rnrr_notice(unsigned *serial) {
    tiver espaco, e nunca bloqueia nem desfaz uma gravacao. */
 static void write_card_icon(const char *dir, int port) {
 #ifdef _EE
-  char path[RNRR_PATH];
-  uint8_t probe[sizeof(kRnrrIconSys) + 1];
+  char path[KSNES_PATH];
+  uint8_t probe[sizeof(JOGO_SNES_ICONE_SYS) + 1];
   /* Regrava se faltar ou se for de uma versao anterior (desenho antigo). */
   if (join_path(path, dir, "icon.sys") &&
-      (file_read(path, probe, sizeof(probe)) != (int)sizeof(kRnrrIconSys) ||
-       memcmp(probe, kRnrrIconSys, sizeof(kRnrrIconSys)) != 0)) {
-    char icon[RNRR_PATH];
+      (file_read(path, probe, sizeof(probe)) != (int)sizeof(JOGO_SNES_ICONE_SYS) ||
+       memcmp(probe, JOGO_SNES_ICONE_SYS, sizeof(JOGO_SNES_ICONE_SYS)) != 0)) {
+    char icon[KSNES_PATH];
     int iport;
     const char *name;
-    int need_kb = (int)((sizeof(kRnrrIcon) + 1023) / 1024 + 2);
-    bool named = join_path(icon, dir, RNRR_ICON_NAME);
+    int need_kb = (int)((sizeof(JOGO_SNES_ICONE) + 1023) / 1024 + 2);
+    bool named = join_path(icon, dir, JOGO_SNES_ICONE_NOME);
     card_state(port);  /* atualiza o espaco livre */
     if (named && card_free_kb[port] >= need_kb + ICON_SPARE_KB) {
       /* Apaga o icone antigo antes: a gravacao nao trunca arquivos maiores. */
       if (card_path(icon, &iport, &name)) card_delete(iport, name);
-      if (file_write(icon, kRnrrIcon, sizeof(kRnrrIcon)) &&
-          file_write(path, kRnrrIconSys, sizeof(kRnrrIconSys))) {
+      if (file_write(icon, JOGO_SNES_ICONE, sizeof(JOGO_SNES_ICONE)) &&
+          file_write(path, JOGO_SNES_ICONE_SYS, sizeof(JOGO_SNES_ICONE_SYS))) {
         /* Versoes antigas usavam o icone do Mario com este nome. So apaga depois
            que o icon.sys novo ja aponta para o rnrrps2.icn (falha antes = fica o antigo). */
-        char old[RNRR_PATH];
+#ifdef JOGO_SNES_ICONE_ANTIGO
+        char old[KSNES_PATH];
         int oport;
         const char *oname;
-        if (join_path(old, dir, "smwps2.icn") && card_path(old, &oport, &oname))
+        if (join_path(old, dir, JOGO_SNES_ICONE_ANTIGO) && card_path(old, &oport, &oname))
           card_delete(oport, oname);
+#endif
       }
     }
   }
@@ -535,11 +535,11 @@ static char *trim(char *s) {
   return s;
 }
 
-void rnrr_options_clear(RnrrOptions *o) {
-  o->tela = o->video = o->idioma = o->suave = o->compat = RNRR_OPT_ASK;
+void ksnes_options_clear(KsnesOptions *o) {
+  o->tela = o->video = o->idioma = o->suave = o->compat = KSNES_OPT_ASK;
 }
 
-static void parse_options(char *text, RnrrOptions *o) {
+static void parse_options(char *text, KsnesOptions *o) {
   char *line = text;
   while (line && *line) {
     char *next = strchr(line, '\n');
@@ -551,12 +551,12 @@ static void parse_options(char *text, RnrrOptions *o) {
       if (same_word(key, "tela")) {
         if (same_word(value, "4:3")) o->tela = 0;
         else if (same_word(value, "16:9")) o->tela = 1;
-        else if (same_word(value, "perguntar")) o->tela = RNRR_OPT_ASK;
+        else if (same_word(value, "perguntar")) o->tela = KSNES_OPT_ASK;
       } else if (same_word(key, "video")) {
-        if (same_word(value, "240p")) o->video = RNRR_VIDEO_240P;
-        else if (same_word(value, "480p")) o->video = RNRR_VIDEO_480P;
-        else if (same_word(value, "480i")) o->video = RNRR_VIDEO_480I;   /* v4m: o main.c troca por 240p, sem confirmar */
-        else if (same_word(value, "perguntar")) o->video = RNRR_OPT_ASK;
+        if (same_word(value, "240p")) o->video = KSNES_VIDEO_240P;
+        else if (same_word(value, "480p")) o->video = KSNES_VIDEO_480P;
+        else if (same_word(value, "480i")) o->video = KSNES_VIDEO_480I;   /* v4m: o main.c troca por 240p, sem confirmar */
+        else if (same_word(value, "perguntar")) o->video = KSNES_OPT_ASK;
       } else if (same_word(key, "idioma")) {
         if (same_word(value, "pt") || same_word(value, "portugues")) o->idioma = 0;
         else if (same_word(value, "en") || same_word(value, "ingles")) o->idioma = 1;
@@ -602,20 +602,20 @@ static CopyState read_text_file(const char *path, char *text, int cap, bool exig
 }
 
 /* So para o RNRR.CFG (sem linha crc=). */
-static bool read_options(const char *path, RnrrOptions *o) {
+static bool read_options(const char *path, KsnesOptions *o) {
   char text[512];
   if (read_text_file(path, text, sizeof(text), false) != COPY_VALID) return false;
   parse_options(text, o);
   return true;
 }
 
-void rnrr_read_config(RnrrOptions *o) {
-  char path[RNRR_PATH];
-  rnrr_options_clear(o);
+void ksnes_read_config(KsnesOptions *o) {
+  char path[KSNES_PATH];
+  ksnes_options_clear(o);
   if (rom_on_disc) {
-    if (!read_options("cdrom0:/RNRR.CFG", o)) read_options("cdrom0:/RNRR.CFG;1", o);
+    if (!read_options("cdrom0:/" JOGO_SNES_ARQ ".CFG", o)) read_options("cdrom0:/" JOGO_SNES_ARQ ".CFG;1", o);
   }
-  else if (folder_dir[0] && join_path(path, folder_dir, "RNRR.CFG")) read_options(path, o);
+  else if (folder_dir[0] && join_path(path, folder_dir, JOGO_SNES_ARQ ".CFG")) read_options(path, o);
 }
 
 static void note_bad(int store, const char *file, CopyState state) {
@@ -624,15 +624,15 @@ static void note_bad(int store, const char *file, CopyState state) {
   load_info.bad_store[i] = store, load_info.bad_file[i] = file, load_info.bad_state[i] = state;
 }
 
-bool rnrr_read_saved_options(RnrrOptions *o) {
-  static const char *const kFiles[2] = {"RNRR.OPT", "RNRR.TMP"};
+bool ksnes_read_saved_options(KsnesOptions *o) {
+  static const char *const kFiles[2] = {JOGO_SNES_ARQ ".OPT", JOGO_SNES_ARQ ".TMP"};
   int order[STORE_COUNT], count = store_order(order);
   load_info.store = -1, load_info.file = NULL, load_info.bad = 0;
   for (int i = 0; i < count; ++i) {
     int store = order[i];
     if (!store_ok(store)) continue;
     for (int f = 0; f < 2; ++f) {
-      char path[RNRR_PATH], text[512];
+      char path[KSNES_PATH], text[512];
       if (!join_path(path, store_dir(store), kFiles[f])) continue;
       CopyState state = read_text_file(path, text, sizeof(text), true);
       if (state == COPY_ABSENT) continue;
@@ -650,7 +650,7 @@ bool rnrr_read_saved_options(RnrrOptions *o) {
 }
 
 /* Texto do RNRR.OPT: so os campos com valor, mais a linha do CRC. */
-static int options_text(const RnrrOptions *o, char *text, size_t size) {
+static int options_text(const KsnesOptions *o, char *text, size_t size) {
   static const char *const videos[] = {"240p", "480p"};   /* v4m: sem 480i e sem suavizacao */
   int n = 0;
   if (o->tela >= 0) n += snprintf(text + n, size - n, "tela=%s\n", o->tela ? "16:9" : "4:3");
@@ -670,11 +670,11 @@ static bool write_checked(const char *path, const uint8_t *data, int n) {
 }
 
 /* Um arquivo que existe mas esta ilegivel ou corrompido vira
-   RNRR_<O|T><1-9>.BAD em vez de ser sobrescrito. */
+   KSNES_<O|T><1-9>.BAD em vez de ser sobrescrito. */
 static bool preserve_bad(const char *dir, const char *file, char letter) {
   for (int i = 1; i <= 9; ++i) {
-    char name[16], path[RNRR_PATH];
-    snprintf(name, sizeof(name), "RNRR_%c%d.BAD", letter, i);
+    char name[16], path[KSNES_PATH];
+    snprintf(name, sizeof(name), JOGO_SNES_ARQ "_%c%d.BAD", letter, i);
     uint8_t probe[1];
     if (!join_path(path, dir, name) || file_read(path, probe, sizeof(probe)) != FILE_ABSENT) continue;
     return file_rename(dir, file, name);
@@ -682,14 +682,14 @@ static bool preserve_bad(const char *dir, const char *file, char letter) {
   return false;
 }
 
-static bool write_options_to(int store, const RnrrOptions *o) {
-  char opt[RNRR_PATH], tmp[RNRR_PATH], text[192], scratch[512];
+static bool write_options_to(int store, const KsnesOptions *o) {
+  char opt[KSNES_PATH], tmp[KSNES_PATH], text[192], scratch[512];
   const char *dir = store_dir(store);
-  if (!join_path(opt, dir, "RNRR.OPT") || !join_path(tmp, dir, "RNRR.TMP")) return false;
+  if (!join_path(opt, dir, JOGO_SNES_ARQ ".OPT") || !join_path(tmp, dir, JOGO_SNES_ARQ ".TMP")) return false;
   if (store != STORE_FOLDER) make_folder(dir);
   int n = options_text(o, text, sizeof(text));
   CopyState opt_state = read_text_file(opt, scratch, sizeof(scratch), true);
-  if ((opt_state == COPY_UNREADABLE || opt_state == COPY_CORRUPT) && !preserve_bad(dir, "RNRR.OPT", 'O'))
+  if ((opt_state == COPY_UNREADABLE || opt_state == COPY_CORRUPT) && !preserve_bad(dir, JOGO_SNES_ARQ ".OPT", 'O'))
     return false;
   CopyState tmp_state = read_text_file(tmp, scratch, sizeof(scratch), true);
   if (opt_state != COPY_VALID && tmp_state == COPY_VALID) {
@@ -708,7 +708,7 @@ static bool write_options_to(int store, const RnrrOptions *o) {
   return true;
 }
 
-static RnrrOptions pending_options;
+static KsnesOptions pending_options;
 static bool options_pending;
 
 /* Tenta gravar pending_options no primeiro lugar que aceitar. */
@@ -727,18 +727,18 @@ static bool write_pending(void) {
   return false;
 }
 
-bool rnrr_save_options(const RnrrOptions *o) {
+bool ksnes_save_options(const KsnesOptions *o) {
   pending_options = *o;
   options_pending = true;
   return write_pending();
 }
 
-void rnrr_options_changed(const RnrrOptions *o) {
+void ksnes_options_changed(const KsnesOptions *o) {
   pending_options = *o;
   options_pending = true;
 }
 
-bool rnrr_options_flush(void) {
+bool ksnes_options_flush(void) {
   if (options_pending) write_pending();
   return !options_pending;
 }
@@ -748,12 +748,12 @@ bool rnrr_options_flush(void) {
 /* v4m (trapacas, como o smw_read_text do Mario): le um arquivo de texto do primeiro lugar que o
    tiver, na ordem do save (pendrive, Memory Card 1 e 2), e, com disc_too, do CD da ISO. Devolve os
    bytes lidos (ate cap) ou -1; lugar recebe de onde veio. */
-int rnrr_read_text(const char *name, char *buf, int cap, bool disc_too, char *lugar, size_t lugar_n) {
-  static const char *const kPlace[STORE_COUNT] = {"pendrive (APPS/RNRR)", "Memory Card 1", "Memory Card 2"};
+int ksnes_read_text(const char *name, char *buf, int cap, bool disc_too, char *lugar, size_t lugar_n) {
+  static const char *const kPlace[STORE_COUNT] = {"pendrive (APPS/" JOGO_SNES_PASTA ")", "Memory Card 1", "Memory Card 2"};
   int order[STORE_COUNT], count = store_order(order);
   int n = -1;
   for (int i = 0; i < count && n < 0; ++i) {
-    char path[RNRR_PATH];
+    char path[KSNES_PATH];
     if (!store_ok(order[i]) || !join_path(path, store_dir(order[i]), name)) continue;
     /* revisao: o Memory Card le no maximo um card_buf (4 KB) de uma vez; mais que isso o
        card_read recusa. Um arquivo maior sai cortado na ultima linha inteira. */
@@ -765,7 +765,7 @@ int rnrr_read_text(const char *name, char *buf, int cap, bool disc_too, char *lu
     if (n >= 0 && lugar) snprintf(lugar, lugar_n, "%s", kPlace[order[i]]);
   }
   if (n < 0 && disc_too && rom_on_disc) {
-    char path[RNRR_PATH];
+    char path[KSNES_PATH];
     snprintf(path, sizeof(path), "cdrom0:/%s", name);
     n = file_read(path, (uint8_t *)buf, cap);
     if (n < 0) {
@@ -778,11 +778,11 @@ int rnrr_read_text(const char *name, char *buf, int cap, bool disc_too, char *lu
 }
 
 /* Grava no primeiro lugar que der (o do save primeiro). */
-bool rnrr_write_text(const char *name, const char *text, int n) {
+bool ksnes_write_text(const char *name, const char *text, int n) {
   int order[STORE_COUNT], count = store_order(order);
   bool ok = false;
   for (int i = 0; i < count && !ok; ++i) {
-    char path[RNRR_PATH];
+    char path[KSNES_PATH];
     int store = order[i];
     if (!store_ok(store) || !join_path(path, store_dir(store), name)) continue;
     if (store != STORE_FOLDER) make_folder(store_dir(store));

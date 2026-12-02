@@ -1,5 +1,5 @@
-#ifndef RNRR_FORMATO_H
-#define RNRR_FORMATO_H
+#ifndef KSNES_FORMATO_H
+#define KSNES_FORMATO_H
 #include <stdbool.h>
 #include <stdint.h>
 

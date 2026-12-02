@@ -91,8 +91,8 @@ static const char *card_drivers = "nenhum";
    Guilherme, como o Mario atual): sairam o 480i da tela, a suavizacao (pixels sempre
    nitidos) e as scanlines. wide: tela == 1 (TV em 16:9). */
 static struct { int modo; bool p480, wide, compat; } video = {
-    RNRR_VIDEO_240P, false, false, false};
-static RnrrOptions opcoes;  /* o que e gravado em RNRR.OPT */
+    KSNES_VIDEO_240P, false, false, false};
+static KsnesOptions opcoes;  /* o que e gravado em RNRR.OPT */
 static bool opcoes_trocadas;  /* troca feita no jogo ainda nao gravada */
 
 /* L2+R2 + Triangulo: medidor de desempenho. A cada 60 quadros de jogo mostra
@@ -246,7 +246,7 @@ static void start_drivers(bool from_disc, bool from_host) {
   if (padInit(0) < 0) stop_with("Falha ao iniciar o controle.");
   for (int i = 0; i < 2; ++i) pad_open[i] = padPortOpen(i, 0, pad_buf[i]) != 0;
   cards = cards && mcInit(MC_TYPE_XMC) >= 0;
-  rnrr_enable_memory_card(cards);
+  ksnes_enable_memory_card(cards);
 
   sound = start_audio();
 #ifdef RNRR_SOM_SPU2
@@ -305,7 +305,7 @@ static void video_abre(int modo, bool compat) {
   gs = gsKit_init_global();
   if (!gs) stop_with("Sem memoria para iniciar o video.");
   gs->PSM = GS_PSM_CT32;
-  if (modo == RNRR_VIDEO_480P) {
+  if (modo == KSNES_VIDEO_480P) {
     gs->Mode = GS_MODE_DTV_480P;
     gs->Interlace = GS_NONINTERLACED;
     gs->Field = GS_FRAME;
@@ -315,7 +315,7 @@ static void video_abre(int modo, bool compat) {
   } else {
     gs->Mode = GS_MODE_NTSC;
     /* 480i em modo FIELD com 224 linhas: cada linha aparece nos dois campos. */
-    bool entrelacado = modo == RNRR_VIDEO_480I || modo == VIDEO_AJUSTES;
+    bool entrelacado = modo == KSNES_VIDEO_480I || modo == VIDEO_AJUSTES;
     gs->Interlace = entrelacado ? GS_INTERLACED : GS_NONINTERLACED;
     gs->Field = entrelacado ? GS_FIELD : GS_FRAME;
     gs->Width = modo == VIDEO_AJUSTES ? 640 : compat ? 512 : 1280;
@@ -346,7 +346,7 @@ static void video_abre(int modo, bool compat) {
   if (texture.Vram == GSKIT_ALLOC_ERROR || quadro_tex.Vram == GSKIT_ALLOC_ERROR)
     stop_with("Sem memoria de video para a textura.");
   video.modo = modo;
-  video.p480 = modo == RNRR_VIDEO_480P;
+  video.p480 = modo == KSNES_VIDEO_480P;
   video.compat = compat;
 #ifdef RNRR_QUADRO
   /* a VRAM foi zerada: o GS refaz os caches; sem VRAM ou alvo desalinhado, software */
@@ -370,13 +370,13 @@ static void som_menu(void) {
 #ifndef RNRR_SOM_SPU2
     int n = frames * 2 / 3 + 1;   /* entrada de 32 kHz que da ~frames de saida */
     if (n > RNRR_MAX_AMOSTRAS) n = RNRR_MAX_AMOSTRAS;
-    rnrr_som_menu(stereo, n);
+    ksnes_som_menu(stereo, n);
     const int m = (int)ream_converte(&g_ream, stereo, (unsigned)n, stereo48);
     audsrv_play_audio((const char *)stereo48, m * 4);
     frames -= m;
 #else
     int n = frames < RNRR_MAX_AMOSTRAS ? frames : RNRR_MAX_AMOSTRAS;
-    rnrr_som_menu(stereo, n);
+    ksnes_som_menu(stereo, n);
     audsrv_play_audio((const char *)stereo, n * 4);
     frames -= n;
 #endif
@@ -386,7 +386,7 @@ static void som_menu(void) {
 /* Um quadro de uma tela de ajustes (ja desenhado em quadro). */
 static void mostra_quadro(int bright) {
   som_menu();
-  rnrr_mostra_quadro(gs, &quadro_tex, quadro, video.p480, bright, 0);
+  ksnes_mostra_quadro(gs, &quadro_tex, quadro, video.p480, bright, 0);
 }
 
 /* Mensagens pequenas na tela: de onde os ajustes foram lidos e a
@@ -424,7 +424,7 @@ static void draw_text(unsigned x, unsigned y, const char *msg, uint32_t bg) {
 static void draw_notice(void) {
   static unsigned shown_serial = ~0u, frames;
   unsigned serial;
-  const char *text = rnrr_notice(&serial);
+  const char *text = ksnes_notice(&serial);
   if (serial != shown_serial) shown_serial = serial, frames = 240;
   if (!frames || !text[0]) return;
   --frames;
@@ -507,7 +507,7 @@ static void present(void) {
      lados); a TV em modo largo estica de volta e a proporcao fica certa. */
   float x0 = video.wide ? gs->Width / 8.0f : 0.0f;
   float x1 = video.wide ? gs->Width * 7.0f / 8.0f : (float)gs->Width;
-  rnrr_sprite_suave(gs, &texture, x0, top, x1, top + height, RNRR_LARGURA, RNRR_ALTURA, 0);   /* v4m: sempre nitido */
+  ksnes_sprite_suave(gs, &texture, x0, top, x1, top + height, RNRR_LARGURA, RNRR_ALTURA, 0);   /* v4m: sempre nitido */
   gsKit_queue_exec(gs);
   gsKit_finish();
   const uint32_t t1 = cpu_ticks();
@@ -546,7 +546,7 @@ static uint16_t video_hotkeys(uint16_t game, uint16_t raw, uint16_t *previous) {
   if (pressed & PAD_CROSS) {
     video.wide = !video.wide;
     opcoes.tela = video.wide;
-    rnrr_options_changed(&opcoes);
+    ksnes_options_changed(&opcoes);
     opcoes_trocadas = true;
   }
   return 0;
@@ -923,7 +923,7 @@ static void carregando(const char *etapa, int passo) {
 /* Modos de video na tela: so 240p e 480p (v4m). */
 static int outro_video(int v, int dir) {
   (void)dir;
-  return v == RNRR_VIDEO_480P ? RNRR_VIDEO_240P : RNRR_VIDEO_480P;
+  return v == KSNES_VIDEO_480P ? KSNES_VIDEO_240P : KSNES_VIDEO_480P;
 }
 
 /* ---- trapacas (v4m, como no Mario): TRAPACAS.TXT, as ligadas no TRAPACAS.LIG ---- */
@@ -940,7 +940,7 @@ static void aplica_trapacas(uint8_t *wram) {
 static void trapacas_carrega(void) {
   static char texto[TRAPACAS_BYTES + 1];  /* o TRAPACAS.TXT, depois o TRAPACAS.LIG */
   trapacas.n = 0;
-  int n = rnrr_read_text("TRAPACAS.TXT", texto, sizeof(texto), true, trapacas_lugar, sizeof(trapacas_lugar));
+  int n = ksnes_read_text("TRAPACAS.TXT", texto, sizeof(texto), true, trapacas_lugar, sizeof(trapacas_lugar));
   if (n <= 0) {
     trapacas_lugar[0] = '\0';
     LOG("RNRR: trapacas: sem TRAPACAS.TXT\n");
@@ -953,7 +953,7 @@ static void trapacas_carrega(void) {
     }
     LOG("RNRR: trapacas: %d no TRAPACAS.TXT (%s); %d sem codigo valido, %d codigos recusados%s\n",
            trapacas.n, trapacas_lugar, sem_codigo, recusados, trapacas.ignoradas ? ", linhas demais" : "");
-    int m = rnrr_read_text("TRAPACAS.LIG", texto, sizeof(texto), false, NULL, 0);
+    int m = ksnes_read_text("TRAPACAS.LIG", texto, sizeof(texto), false, NULL, 0);
     if (m > 0) trapacas_liga_salvas(&trapacas, texto, trapacas_corte(texto, (size_t)m));
   }
   trapacas_on = trapacas_ligadas(&trapacas);
@@ -966,7 +966,7 @@ static void trapacas_grava(void) {
   if (!trapacas_mudou) return;
   static char texto[TRAPACAS_BYTES];
   int n = trapacas_texto_ligadas(&trapacas, texto, sizeof(texto));
-  bool ok = rnrr_write_text("TRAPACAS.LIG", texto, n);
+  bool ok = ksnes_write_text("TRAPACAS.LIG", texto, n);
   LOG("RNRR: trapacas ligadas: %d (TRAPACAS.LIG %s)\n", trapacas_ligadas(&trapacas), ok ? "gravado" : "nao gravado");
   if (ok) trapacas_mudou = false;
 }
@@ -993,17 +993,17 @@ static void tela_trapacas(bool no_jogo, int idioma) {
     held = agora;
     if (apertou & voltar) break;
     if (l.n > 0) {
-      if (apertou & PAD_UP) l.marcada = (l.marcada + l.n - 1) % l.n, rnrr_blip(sound);
-      if (apertou & PAD_DOWN) l.marcada = (l.marcada + 1) % l.n, rnrr_blip(sound);
-      if (apertou & PAD_LEFT) l.marcada = l.marcada >= 10 ? l.marcada - 10 : 0, rnrr_blip(sound);
-      if (apertou & PAD_RIGHT) l.marcada = l.marcada + 10 < l.n ? l.marcada + 10 : l.n - 1, rnrr_blip(sound);
+      if (apertou & PAD_UP) l.marcada = (l.marcada + l.n - 1) % l.n, ksnes_blip(sound);
+      if (apertou & PAD_DOWN) l.marcada = (l.marcada + 1) % l.n, ksnes_blip(sound);
+      if (apertou & PAD_LEFT) l.marcada = l.marcada >= 10 ? l.marcada - 10 : 0, ksnes_blip(sound);
+      if (apertou & PAD_RIGHT) l.marcada = l.marcada + 10 < l.n ? l.marcada + 10 : l.n - 1, ksnes_blip(sound);
       Trapaca *t = &trapacas.t[l.marcada];
       if ((apertou & PAD_CROSS) && t->codigos > 0) {
         t->ligada = !t->ligada;
         trapacas_on = trapacas_ligadas(&trapacas);
         trapacas_mudou = true;
         LOG("RNRR: trapaca %s: %s\n", t->ligada ? "ligada" : "desligada", t->nome);
-        rnrr_blip(sound);
+        ksnes_blip(sound);
       }
     }
     for (int i = 0; i < l.n; ++i)
@@ -1020,8 +1020,8 @@ static void tela_trapacas(bool no_jogo, int idioma) {
 
 /* Tela AJUSTES. contagem: comeca sozinha em 5 s (ajustes ja salvos) ate o
    jogador apertar um botao. Volta com X ou START (ou no fim da contagem). */
-static void tela_ajustes(RnrrOptions *o, bool contagem, const char *aviso, const char *situacao) {
-  Ajustes a = {contagem ? AJUSTE_JOGAR : AJUSTE_VIDEO, o->video == RNRR_VIDEO_480P, o->tela, o->idioma,
+static void tela_ajustes(KsnesOptions *o, bool contagem, const char *aviso, const char *situacao) {
+  Ajustes a = {contagem ? AJUSTE_JOGAR : AJUSTE_VIDEO, o->video == KSNES_VIDEO_480P, o->tela, o->idioma,
                -1, trapacas_on, trapacas.n, aviso, situacao};
   unsigned held = botoes();
   int saindo = -1;
@@ -1033,7 +1033,7 @@ static void tela_ajustes(RnrrOptions *o, bool contagem, const char *aviso, const
       contagem = false;
       int dir = (apertou & PAD_LEFT) ? -1 : (apertou & PAD_RIGHT) ? 1 : 0;
       if (a.linha == AJUSTE_TRAPACAS && (apertou & (PAD_CROSS | PAD_RIGHT))) {   /* v4m */
-        rnrr_blip(sound);
+        ksnes_blip(sound);
         tela_trapacas(false, a.idioma);
         trapacas_grava();
         a.trapacas = trapacas_on;
@@ -1042,13 +1042,13 @@ static void tela_ajustes(RnrrOptions *o, bool contagem, const char *aviso, const
         saindo = frame;
       } else if (apertou & (PAD_UP | PAD_DOWN)) {
         a.linha = (a.linha + ((apertou & PAD_UP) ? AJUSTE_LINHAS - 1 : 1)) % AJUSTE_LINHAS;
-        rnrr_blip(sound);
+        ksnes_blip(sound);
       } else if (dir && a.linha != AJUSTE_JOGAR && a.linha != AJUSTE_TRAPACAS) {
-        if (a.linha == AJUSTE_VIDEO) a.video = outro_video(a.video ? RNRR_VIDEO_480P : RNRR_VIDEO_240P, dir) == RNRR_VIDEO_480P, mexeu_video = true;
+        if (a.linha == AJUSTE_VIDEO) a.video = outro_video(a.video ? KSNES_VIDEO_480P : KSNES_VIDEO_240P, dir) == KSNES_VIDEO_480P, mexeu_video = true;
         if (a.linha == AJUSTE_TELA) a.tela = !a.tela;
         if (a.linha == AJUSTE_IDIOMA) a.idioma = !a.idioma;
         a.aviso = NULL;
-        rnrr_blip(sound);
+        ksnes_blip(sound);
       }
     }
     if (saindo < 0 && contagem && frame >= 5 * 60) saindo = frame;
@@ -1061,7 +1061,7 @@ static void tela_ajustes(RnrrOptions *o, bool contagem, const char *aviso, const
     }
     mostra_quadro(bright < 0 ? 0 : bright);
   }
-  if (mexeu_video) o->video = a.video ? RNRR_VIDEO_480P : RNRR_VIDEO_240P;
+  if (mexeu_video) o->video = a.video ? KSNES_VIDEO_480P : KSNES_VIDEO_240P;
   o->tela = a.tela, o->idioma = a.idioma;
 }
 
@@ -1078,7 +1078,7 @@ static bool confirma_video(int idioma) {
   return false;
 }
 
-static bool mesmas_opcoes(const RnrrOptions *a, const RnrrOptions *b) {
+static bool mesmas_opcoes(const KsnesOptions *a, const KsnesOptions *b) {
   return a->tela == b->tela && a->video == b->video && a->idioma == b->idioma &&
          (a->compat == 1) == (b->compat == 1);
 }
@@ -1103,9 +1103,9 @@ static void trapacas_no_jogo(void) {
 }
 
 int main(int argc, char **argv) {
-  char folder[RNRR_PATH] = "", actual[RNRR_PATH] = "", report[1024], msg[RNRR_PATH + 128];   /* caminho inteiro + o texto (o -Wformat-truncation apontou corte) */
-  if (argc && argv && argv[0]) rnrr_boot_folder(argv[0], folder);
-  bool from_disc = rnrr_path_is_disc(folder);
+  char folder[KSNES_PATH] = "", actual[KSNES_PATH] = "", report[1024], msg[KSNES_PATH + 128];   /* caminho inteiro + o texto (o -Wformat-truncation apontou corte) */
+  if (argc && argv && argv[0]) ksnes_boot_folder(argv[0], folder);
+  bool from_disc = ksnes_path_is_disc(folder);
   video_abre(VIDEO_AJUSTES, false);
   carregando(from_disc ? "Controles e Memory Card..." : "Pendrive, controles e Memory Card...", 1);
   start_drivers(from_disc, strncmp(folder, "host", 4) == 0);
@@ -1115,7 +1115,7 @@ int main(int argc, char **argv) {
   uint32_t crc = 0;
   RomResult result = ROM_MISSING;
   for (int i = 0; i < 25 && result == ROM_MISSING; ++i) {
-    result = rnrr_find_rom(folder, &rom, actual, &crc);
+    result = ksnes_find_rom(folder, &rom, actual, &crc);
     if (result == ROM_MISSING) usleep(200000);
   }
   if (result == ROM_MISSING)
@@ -1140,35 +1140,35 @@ int main(int argc, char **argv) {
   /* Ajustes: o padrao, depois o RNRR.CFG (Gravador no PC) e por cima o
      RNRR.OPT (o que foi escolhido no PS2). Com tudo salvo, a tela AJUSTES
      comeca sozinha em 5 s. */
-  RnrrOptions cfg, salvo;
-  rnrr_read_config(&cfg);
-  rnrr_options_clear(&salvo);
-  rnrr_read_saved_options(&salvo);
+  KsnesOptions cfg, salvo;
+  ksnes_read_config(&cfg);
+  ksnes_options_clear(&salvo);
+  ksnes_read_saved_options(&salvo);
   /* Os relatorios depois da leitura: antes dela o lugar ainda nao e conhecido. */
-  rnrr_storage_report(report, sizeof(report));
+  ksnes_storage_report(report, sizeof(report));
   LOG("RNRR: drivers de controle e Memory Card: %s\n%s", card_drivers, report);
-  rnrr_load_report(report, sizeof(report));
-  LOG("RNRR: %sOs ajustes vao para: %s\n", report, rnrr_save_location());
+  ksnes_load_report(report, sizeof(report));
+  LOG("RNRR: %sOs ajustes vao para: %s\n", report, ksnes_save_location());
   trapacas_carrega();   /* v4m: depois de achar o lugar do save (o TRAPACAS.TXT fica ao lado) */
-  opcoes = (RnrrOptions){0, RNRR_VIDEO_240P, 0, 0, 0};
-  const RnrrOptions *fontes[2] = {&cfg, &salvo};
+  opcoes = (KsnesOptions){0, KSNES_VIDEO_240P, 0, 0, 0};
+  const KsnesOptions *fontes[2] = {&cfg, &salvo};
   for (int i = 0; i < 2; ++i) {
     if (fontes[i]->tela >= 0) opcoes.tela = fontes[i]->tela;
-    if (fontes[i]->video >= 0) opcoes.video = fontes[i]->video == RNRR_VIDEO_480I ? RNRR_VIDEO_240P : fontes[i]->video;
+    if (fontes[i]->video >= 0) opcoes.video = fontes[i]->video == KSNES_VIDEO_480I ? KSNES_VIDEO_240P : fontes[i]->video;
     if (fontes[i]->idioma >= 0) opcoes.idioma = fontes[i]->idioma;
     if (fontes[i]->compat >= 0) opcoes.compat = fontes[i]->compat;
   }
   /* revisao v4m: um 480i salvo (o modo saiu da tela) abre como 240p, mas nao vale como confirmado:
      a tela AJUSTES aparece sem contagem e o 240p passa pelo "a imagem apareceu?" (volta sozinho). */
-  if (salvo.video == RNRR_VIDEO_480I) salvo.video = RNRR_OPT_ASK;
+  if (salvo.video == KSNES_VIDEO_480I) salvo.video = KSNES_OPT_ASK;
 #ifdef RNRR_TESTE_VIDEO
   /* so na bancada (testes/rodar_port_ps2.sh): modo fixo, sem confirmar e sem gravar */
   opcoes.video = salvo.video = RNRR_TESTE_VIDEO;
   salvo.tela = opcoes.tela; salvo.compat = opcoes.compat;
 #endif
   const bool conhecido = salvo.video >= 0 && salvo.tela >= 0;
-  const RnrrOptions inicio = opcoes;
-  const char *lugar = rnrr_save_location();
+  const KsnesOptions inicio = opcoes;
+  const char *lugar = ksnes_save_location();
   char situacao[96], aviso_texto[64];
   if (strncmp(lugar, "NENHUM", 6) == 0)
     snprintf(situacao, sizeof(situacao), "Sem lugar para salvar os ajustes.");
@@ -1206,13 +1206,13 @@ int main(int argc, char **argv) {
     video_abre(VIDEO_AJUSTES, false);
   }
   /* Se nao gravou agora (sem lugar ainda), o laco tenta de novo a cada 300 quadros. */
-  if ((!conhecido || !mesmas_opcoes(&opcoes, &inicio)) && !rnrr_save_options(&opcoes))
+  if ((!conhecido || !mesmas_opcoes(&opcoes, &inicio)) && !ksnes_save_options(&opcoes))
     opcoes_trocadas = true;
   /* v4m: Idioma = portugues traduz o jogo tambem (ptbr.c: textos na copia da ROM em memoria e
      letras acentuadas na VRAM); em ingles a ROM fica como veio. */
   if (!ptbr_rom(rom, RNRR_ROM_BYTES, opcoes.idioma == 0)) LOG("RNRR: traducao nao aplicada (ROM diferente)\n");
 
-  rnrr_intro(gs, video.p480, sound, RNRR_VERSAO, 0);
+  ksnes_intro(gs, video.p480, sound, RNRR_VERSAO, 0);
   video.wide = opcoes.tela == 1;
 #ifdef RNRR_CONTADORES_PORT
   contadores_liga();
@@ -1270,7 +1270,7 @@ int main(int argc, char **argv) {
     /* Ajuste trocado no jogo: grava no maximo uma vez a cada 300 quadros. */
     if (desde_flush < 300) ++desde_flush;
     if (opcoes_trocadas && desde_flush >= 300) {
-      if (rnrr_options_flush()) opcoes_trocadas = false;
+      if (ksnes_options_flush()) opcoes_trocadas = false;
       desde_flush = 0;
     }
   }

@@ -1,7 +1,7 @@
 /* reamostra.h - PS2 v4l: som de 32 kHz (DSP do SNES) para 48 kHz (o SPU2), com filtro.
  * Veja reamostra.c. */
-#ifndef RNRR_REAMOSTRA_H
-#define RNRR_REAMOSTRA_H
+#ifndef KSNES_REAMOSTRA_H
+#define KSNES_REAMOSTRA_H
 #include <stdint.h>
 
 #define REAM_TAPS 8    /* coeficientes por fase (4 de cada lado) */

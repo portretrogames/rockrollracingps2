@@ -8,6 +8,7 @@
  * O circulo do teste da tela so fica redondo quando a TV esta no modo certo
  * para a opcao marcada: no 16:9 ele e desenhado espremido, e a TV em modo
  * Wide (que estica a imagem 4:3 em 4/3) o deixa redondo de novo. */
+#include "jogo_snes.h"   /* do jogo: títulos e pastas */
 #include "formato.h"
 #include <math.h>
 #include <stdbool.h>
@@ -368,10 +369,10 @@ void formato_trapacas(uint32_t *destino, const unsigned char *letras, const List
                       : (l->no_jogo ? "X: liga/desliga  O: volta ao jogo" : "X: liga/desliga  O: volta");
   if (l->n <= 0) {
     static const char *const pt[] = {"Nenhum TRAPACAS.TXT achado.", "Ponha o arquivo ao lado do save",
-                                     "(APPS/RNRR ou RNRRPS2 no Memory Card).",
+                                     "(APPS/" JOGO_SNES_PASTA " ou " JOGO_SNES_PASTA_MC " no Memory Card).",
                                      "Formato e lista: LEIA-ME."};
     static const char *const in[] = {"No TRAPACAS.TXT found.", "Put the file next to the save",
-                                     "(APPS/RNRR or RNRRPS2 on the Memory Card).",
+                                     "(APPS/" JOGO_SNES_PASTA " or " JOGO_SNES_PASTA_MC " on the Memory Card).",
                                      "Format and list: LEIA-ME."};
     for (int i = 0; i < 4; i++) texto_em(0, W, 60 + i * 14, en ? in[i] : pt[i], i ? BRANCO : LARANJA);
     texto_em(0, W, 202, en ? "O: back" : "O: volta", BRANCO);
@@ -408,7 +409,7 @@ void formato_carregando(uint32_t *destino, const unsigned char *letras, const ch
   px = destino;
   fonte = letras;
   fundo(frame);
-  texto_sombra(64, "ROCK N' ROLL RACING", DOURADO, 2);
+  texto_sombra(64, JOGO_SNES_TITULO_AJUSTES, DOURADO, 2);
   fill(W / 2 - 100, 83, 200, 1, 0xC8962E);
   texto_em(0, W, 90, "Port nativo para PlayStation 2", TEXTO);
   const int bx = 70, by = 124, bw = W - 140, bh = 6;

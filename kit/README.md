@@ -1,0 +1,122 @@
+# ps2-port-kit — bibliotecas compartilhadas dos ports para PS2
+
+Módulos em C para ports nativos de jogos para o PlayStation 2 (ps2sdk).
+Começou no port do Tekken 3; a ideia é reusar no Yu-Gi-Oh, no Mario e nos
+próximos. **O kit não sabe nada de jogo nenhum**: nomes de arquivos, pastas
+e versões ficam no projeto (no Tekken: `ps2/runtime/jogo.h`).
+
+**Desde 02/12/2026 (0.4.0) este é o repositório próprio do kit**, em
+`PORT RETROGAMES/PS2/ps2-port-kit` (histórico trazido do `kit/` do Tekken 3).
+Plano completo: `ps2/docs/PLANO_KIT.md` do Tekken 3.
+
+### Como os ports usam
+
+**Decisão do Guilherme (02/12/2026): a base é de uso interno — não publicar
+este repositório no GitHub nem transformá-lo em submódulo.** Cada port guarda
+uma **cópia** em `Codigo/kit`, para o repositório dele compilar sozinho:
+
+```sh
+# corrigir AQUI, commitar, e copiar para cada port:
+ferramentas/sincronizar.sh --sem-snes "../Playstation 1/Tekken 3/Codigo/kit"
+# SNES: sem a camada ps1/ (não usam)
+ferramentas/sincronizar.sh --sem-ps1 "../SNES/Rock n' Roll Racing/Codigo/kit"
+# SOTN: sem a camada ps1/ (licença PolyForm NC não combina com a AGPL dele)
+ferramentas/sincronizar.sh --sem-ps1 --sem-snes "../Playstation 1/Castlevania Symphony of the Night/Codigo/kit"
+# conferir que a cópia não foi editada (o check.sh dos ports roda isto):
+ferramentas/sincronizar.sh --conferir [--sem-ps1] [--sem-snes] <kit do port>
+```
+
+`kit/ORIGEM.txt` em cada port diz de qual commit da base a cópia veio.
+Nunca editar o `kit/` de um port direto.
+
+### Novidades e erros: registrar sempre (regra do Guilherme, 02/12/2026)
+
+Toda mudança no kit vai com o registro, no mesmo commit da base:
+1. **novidade** → `CHANGELOG.md` (o que mudou, por quê, qual port usa);
+2. **erro** achado ou corrigido → `ERROS.md` (problema, causa, correção, versão e
+   onde foi testado: host, PCSX2 ou PS2);
+3. o resumo datado também em
+   `PORT RETROGAMES/PS2/Playstation 2/_ESTUDO/ESTUDO_KIT_PS2_PORT.md`;
+4. `ferramentas/sincronizar.sh` em **todos** os ports que usam a base (Tekken 3 com
+   `--sem-snes`, SOTN com `--sem-ps1 --sem-snes`, Rock n' Roll Racing com `--sem-ps1`)
+   e commit da cópia em cada um, para o `check.sh` deles continuar passando.
+
+### Um agente atualiza, os outros ficam sabendo
+
+- **Mural** `PORT RETROGAMES/PS2/MURAL.md`: cada commit na base e nos ports acrescenta uma
+  linha sozinho (gancho `post-commit` de `ferramentas/aviso/`, instalado em todos os
+  repositórios por `ferramentas/instalar_aviso.sh`; repositório novo ou clone novo: rodar de
+  novo). Quem começa uma tarefa lê o fim do mural.
+- **`check.sh` dos ports:** com a cópia do kit mais velha que a base, o
+  `sincronizar.sh --conferir` falha e lista os commits novos da base.
+
+### Camadas
+- `include/`, `src/`, `iop/`, `kit.mk` — **base PS2** (qualquer port: PS1, SNES…).
+- `ps1/` — **compatibilidade PS1** para ports recompilados (modelo psxrecomp):
+  GPU→GS, CD, BIOS HLE, IRQ/timers/DMA, GTE, MDEC, SPU→SPU2, XA/CD-DA, controle,
+  memória e memory card do PS1; o jogo só fornece o `jogo.h`. Licença
+  PolyForm Noncommercial (ver `ps1/README.md`). Usado pelo Tekken 3.
+- `snes/` — **camada SNES** (0.6.0): abertura, AJUSTES, ROM/pendrive/Memory Card,
+  trapaças, reamostragem do som; o jogo fornece o `jogo_snes.h`. zlib/MIT (ver
+  `snes/README.md`). Usado pelo Rock n' Roll Racing.
+
+## Módulos (etapa 1 — camada "base PS2")
+
+| módulo | header | o que faz |
+|---|---|---|
+| controle | `kit/controle.h` | libpad: abre 1 ou 2 portas, lê botões (ativo em 0, layout PS1/PS2), estado de conexão; 0.3.3: DualShock em modo analógico (sem trava) e sticks `lx/ly/rx/ry` |
+| cartao | `kit/cartao.h` | 0.3.3: memory card do PS2 (rom0:MCMAN/MCSERV + libmc): leitura síncrona; gravação em etapas sem travar o jogo, por `~NOME` (o rom0:MCSERV não renomeia) |
+| armazenamento | `kit/armazenamento.h` | caminho `host:` (PCSX2) ou USB do console: reinicia o IOP, carrega iomanX, fileXio, usbd, bdm, bdmfs_fatfs (FAT32/exFAT) e usbmass_bd embutidos no ELF, espera o pendrive montar |
+| diagnóstico | `kit/diagnostico.h` | log em arquivo no pendrive (printf → buffer na RAM, abre/acrescenta/fecha quando o jogo pede, no Tekken a cada ~30 s), estado curto para painel, relógio do EE |
+| som | `kit/som.h` | PCM 16 bits estéreo pelo audsrv: carrega o freesd e o audsrv do kit (`iop/audsrv`, o do PS2SDK com o volume do PCM corrigido, vindo do port SMW PS2; LGPL-2) embutidos no ELF; envia sem nunca esperar o IOP e completa com silêncio (o IOP repete o buffer dele se ninguém mandar nada) |
+
+Camada PS1 (`ps1/`, desde o 0.5.0): ver `ps1/README.md`. Pendências e erros
+conhecidos: `ERROS.md`.
+
+## Como usar
+
+No Makefile do projeto (ps2sdk), antes de montar `EE_OBJS`:
+
+```make
+KIT_DIR := ../kit
+KIT_BUILD := build
+include $(KIT_DIR)/kit.mk
+EE_OBJS += $(KIT_OBJS)
+EE_INCS += $(KIT_INCS)
+EE_LIBS += $(KIT_LIBS)
+```
+
+Exemplo mínimo (sem assets de jogo nenhum): `exemplo/main.c`.
+
+```c
+kit_arm_pasta_do_elf(argv[0], pasta, sizeof(pasta));
+if (kit_arm_preparar(argv[0], 0) == KIT_ARM_OK)      /* console: USB */
+    kit_arm_esperar(caminhos, 10000, NULL, 0);        /* espera montar */
+kit_log_iniciar(caminho_do_log);                      /* printf -> log */
+kit_controle_iniciar(1);
+/* a cada quadro: */ kit_controle_ler(0, &estado);
+/* de tempos em tempos (CD parado): */ kit_log_gravar();
+```
+
+## Dependências e limitações
+
+- ps2sdk (libpad, libfileXio, libpatches, libaudsrv); os IRX vêm de `$(PS2SDK)/iop/irx`, menos o
+  audsrv, compilado de `iop/audsrv` pelo `kit.mk` (precisa do toolchain do IOP, `mipsel-none-elf`).
+- Controle: só digital (sem analógico/vibração).
+- Armazenamento: só USB (sem HDD/MX4SIO); a espera é por polling de `fopen`.
+- Log: buffer de 256 KB entre gravações (`KIT_LOG_BUF`); o excedente é descartado, contado e
+  avisado no arquivo na gravação seguinte.
+- Quem usa leitura assíncrona do fileXio deve registrar
+  `kit_log_antes_de_gravar()` para terminar a leitura antes de o log usar o
+  fileXio (o Tekken faz isso com o CD).
+
+## Testes
+
+Registrar sempre onde foi testado: **host** (gcc no PC), **PCSX2** e
+**PS2 físico** — o PCSX2 não prova o console.
+
+## Origem e licença
+
+Código escrito para os ports da Retrogames (uso livre e não comercial, como
+os projetos que o usam). Base dos exemplos do ps2sdk (`samples/rpc/pad`).
+Não contém dump, código recompilado nem nada de jogo.

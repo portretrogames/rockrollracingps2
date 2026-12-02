@@ -22,7 +22,7 @@
 #include "ptbr.h"   /* v4m; so no modo quadro (BASE=1 nao tem) */
 #endif
 #ifndef _EE
-#include "../ps2/trapacas.h"   /* v4m: RNRR_TRAPACAS (so no PC) */
+#include "../kit/snes/trapacas.h"   /* v4m: RNRR_TRAPACAS (so no PC) */
 #endif
 #include "v10_2_machine.h"
 #ifdef RNRR_SOM_SPU2

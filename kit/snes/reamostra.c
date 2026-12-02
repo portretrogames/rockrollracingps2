@@ -42,7 +42,7 @@ _Static_assert(REAM_TAPS == 8, "ream_um desenrola 8 taps: mude os dois juntos");
 
 /* v4l: a historia (REAM_TAPS amostras estereo) e a entrada ficam seguidas num buffer de trabalho; a janela de
  * cada entrada e um ponteiro nele (antes a historia andava uma amostra por vez com memmove). */
-#define REAM_MAX 2048u   /* entradas por chamada (RNRR_MAX_AMOSTRAS); mais que isso vai em partes */
+#define REAM_MAX 2048u   /* entradas por chamada (KSNES_MAX_AMOSTRAS); mais que isso vai em partes */
 static int16_t g_ream_buf[(REAM_TAPS + REAM_MAX) * 2];
 
 unsigned ream_converte(Reamostra *r, const int16_t *in, unsigned n, int16_t *out) {

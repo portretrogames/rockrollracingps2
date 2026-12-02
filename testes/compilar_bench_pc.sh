@@ -23,7 +23,7 @@ compila() {
 }
 OBJS=(); PIDS=(); FALHOU=0
 EXTRA_SRC=(); [[ "$OPT" == *RNRR_SOM_SPU2* ]] && EXTRA_SRC=("$AQUI/testes/spu2_sim.c")   # v4a
-EXTRA_SRC+=("$AQUI/ps2/trapacas.c")   # v4m: RNRR_TRAPACAS no bench (o mesmo leitor do PS2)
+EXTRA_SRC+=("$AQUI/kit/snes/trapacas.c")   # v4m: RNRR_TRAPACAS no bench (o mesmo leitor do PS2)
 for f in "${FONTES_NUCLEO[@]}" "$AQUI/testes/bench_pc.c" "${EXTRA_SRC[@]}"; do
   OBJS+=("$(objeto "$f")"); compila "$f" & PIDS+=($!)
   if (( ${#PIDS[@]} >= JOBS )); then for p in "${PIDS[@]}"; do wait "$p" || FALHOU=1; done; PIDS=(); fi
