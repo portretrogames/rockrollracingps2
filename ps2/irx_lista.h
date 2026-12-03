@@ -4,7 +4,9 @@
  *   - o main.c declara <nome>_irx e size_<nome>_irx de cada um;
  *   - o compilar_port_ps2.sh le as linhas X(...) daqui (na ordem: ela e a ordem de ligacao).
  * Origem: o do PS2SDK (iop/irx/<nome>.irx), menos o audsrv, que sai de ps2/audsrv.
- * Mudar a ordem muda o lugar dos dados no ELF (o .irx fica no .data). */
+ * Mudar a ordem muda o lugar dos dados no ELF (o .irx fica no .data).
+ * desembaracar C (kit 0.9.3): sairam sio2man, padman, mcman e mcserv (reserva para BIOS sem os modulos X;
+ * o controle e o cartao agora vem do kit, que cai nos rom0:SIO2MAN/PADMAN/MCMAN/MCSERV). */
 #ifndef RNRR_IRX_LISTA_H
 #define RNRR_IRX_LISTA_H
 
@@ -13,10 +15,6 @@
     X(bdmfs_fatfs)        \
     X(usbd)               \
     X(usbmass_bd)         \
-    X(sio2man)            \
-    X(padman)             \
-    X(mcman)              \
-    X(mcserv)             \
     X(freesd)             \
     X(audsrv)
 

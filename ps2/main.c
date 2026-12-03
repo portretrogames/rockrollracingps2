@@ -42,7 +42,6 @@
 #include <dmaKit.h>
 #include <gsKit.h>
 #include <kernel.h>
-#include <libmc.h>
 #include <libpad.h>
 #include <loadfile.h>
 #include <sifrpc.h>
@@ -57,11 +56,12 @@
 #endif
 
 #include "kit/iop.h"      /* desembaracar C: reinicio do IOP e carga dos IRX pelo kit */
+#include "kit/controle.h" /* desembaracar C: controle e Memory Card pelo kit */
+#include "kit/cartao.h"
 #include "irx_lista.h"   /* desembaracar D: a mesma lista que o compilar_port_ps2.sh embute */
 #define DECLARE_DRIVER(n) extern unsigned char n##_irx[]; extern unsigned int size_##n##_irx;
 RNRR_IRX_LISTA(DECLARE_DRIVER)
 
-static unsigned char pad_buf[2][256] __attribute__((aligned(64)));
 /* O quadro do jogo: sempre 256 colunas por 224 linhas (a textura tem TBW 4). */
 static uint32_t pixels[RNRR_LARGURA * RNRR_ALTURA] __attribute__((aligned(64)));
 static int16_t stereo[RNRR_MAX_AMOSTRAS * 2] __attribute__((aligned(64)));
@@ -85,7 +85,6 @@ static bool gs_desenho, gs_quer = false;   /* teste: comeca no desenhador de sof
 #else
 static bool gs_desenho, gs_quer = true;
 #endif
-static bool pad_open[2];
 static bool sound;
 static int audio_capacity;  /* bytes no buffer circular do audsrv */
 static const char *card_drivers = "nenhum";
@@ -225,36 +224,14 @@ static void start_drivers(bool from_disc, bool from_host) {
     if (!(block && fat && usb && storage))
       LOG("RNRR: USB: tentando os dispositivos ja montados.\n");
   }
-  /* Drivers de controle e Memory Card: primeiro os modulos da propria BIOS do
-     console, exatamente como os jogos comerciais os carregam. O modo ISO do
-     OPL e feito para esse arranjo. As copias do SDK embutidas no ELF so
-     servem de reserva para consoles cuja BIOS nao tem os modulos X. */
-  bool cards;
-  if (SifLoadModule("rom0:XSIO2MAN", 0, NULL) >= 0) {
-    if (SifLoadModule("rom0:XPADMAN", 0, NULL) < 0 && !LOAD(padman))
-      stop_with("Falha ao iniciar o controle.");
-    cards = SifLoadModule("rom0:XMCMAN", 0, NULL) >= 0;
-    if (!cards) {  /* o XMCMAN precisa do SECRMAN; carrega se o reset o deixou de fora */
-      SifLoadModule("rom0:SECRMAN", 0, NULL);
-      cards = SifLoadModule("rom0:XMCMAN", 0, NULL) >= 0;
-    }
-    cards = cards && SifLoadModule("rom0:XMCSERV", 0, NULL) >= 0;
-    card_drivers = "BIOS";
-  } else {
-    if (!LOAD(sio2man) || !LOAD(padman))
-      stop_with("Falha ao iniciar o controle.");
-    cards = LOAD(mcman);
-    if (!cards) {  /* o mcman precisa do SECRMAN; carrega da BIOS se faltar */
-      SifLoadModule("rom0:SECRMAN", 0, NULL);
-      cards = LOAD(mcman);
-    }
-    cards = cards && LOAD(mcserv);
-    card_drivers = "embutidos";
-  }
-  if (padInit(0) < 0) stop_with("Falha ao iniciar o controle.");
-  for (int i = 0; i < 2; ++i) pad_open[i] = padPortOpen(i, 0, pad_buf[i]) != 0;
-  cards = cards && mcInit(MC_TYPE_XMC) >= 0;
-  ksnes_enable_memory_card(cards);
+  /* Controle e Memory Card pelo kit (desembaracar C, kit 0.9.3): os modulos X da BIOS do console
+     (XSIO2MAN/XPADMAN, XMCMAN/XMCSERV e mcInit(MC_TYPE_XMC)), exatamente como os jogos comerciais
+     os carregam; o modo ISO do OPL e feito para esse arranjo. BIOS sem XSIO2MAN: o kit usa os
+     rom0:SIO2MAN/PADMAN/MCMAN/MCSERV. As copias do SDK embutidas no ELF (reserva de antes) sairam. */
+  kit_controle_modulos_x(1);
+  if (kit_controle_iniciar(2) == 0) stop_with("Falha ao iniciar o controle.");
+  card_drivers = kit_controle_usa_x() == 1 ? "BIOS" : "BIOS sem modulos X";
+  ksnes_enable_memory_card(kit_cartao_iniciar() == 1);   /* depois do controle (regra do kit) */
 
   sound = start_audio();
 #ifdef RNRR_SOM_SPU2
@@ -265,21 +242,26 @@ static void start_drivers(bool from_disc, bool from_host) {
 /* A palavra de entrada usa a ordem serial do SNES: bit 0 = B ... bit 11 = R
    (jogo.h faz o resto da conversao). */
 static uint16_t read_pad(int port, unsigned *connected, uint16_t *raw) {
-  if (!pad_open[port]) return 0;
-  int state = padGetState(port, 0);
-  if (state != PAD_STATE_STABLE && state != PAD_STATE_FINDCTP1) return 0;
-  struct padButtonStatus pad;
-  if (padRead(port, 0, &pad) <= 0) return 0;
+  kit_controle_estado e;
+  if (!kit_controle_ler(port, &e)) return 0;   /* o kit le pela libpad (estavel ou procurando) */
   *connected |= 1u << port;
-  uint16_t held = (uint16_t)~pad.btns;
+  uint16_t held = (uint16_t)~e.botoes;
   if (raw) *raw = held;
-  static const uint16_t mapping[12] = {PAD_CROSS, PAD_SQUARE, PAD_SELECT, PAD_START,
-       PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_CIRCLE, PAD_TRIANGLE, PAD_L1, PAD_R1};
+  /* PS2 -> SNES: a tabela e do port, por cima do kit_controle_ler */
+  static const uint16_t mapping[12] = {KIT_BOTAO_X, KIT_BOTAO_QUADRADO, KIT_BOTAO_SELECT, KIT_BOTAO_START,
+       KIT_BOTAO_CIMA, KIT_BOTAO_BAIXO, KIT_BOTAO_ESQUERDA, KIT_BOTAO_DIREITA, KIT_BOTAO_CIRCULO,
+       KIT_BOTAO_TRIANGULO, KIT_BOTAO_L1, KIT_BOTAO_R1};
   uint16_t result = 0;
   for (int i = 0; i < 12; ++i)
     if (held & mapping[i]) result |= (uint16_t)(1u << i);
   return result;
 }
+/* Os menus e atalhos usam os PAD_* da libpad sobre o raw do kit: mesmo layout (kit/controle.h). */
+_Static_assert(PAD_SELECT == KIT_BOTAO_SELECT && PAD_START == KIT_BOTAO_START && PAD_UP == KIT_BOTAO_CIMA &&
+               PAD_RIGHT == KIT_BOTAO_DIREITA && PAD_DOWN == KIT_BOTAO_BAIXO && PAD_LEFT == KIT_BOTAO_ESQUERDA &&
+               PAD_L2 == KIT_BOTAO_L2 && PAD_R2 == KIT_BOTAO_R2 && PAD_L1 == KIT_BOTAO_L1 &&
+               PAD_TRIANGLE == KIT_BOTAO_TRIANGULO && PAD_CIRCLE == KIT_BOTAO_CIRCULO &&
+               PAD_CROSS == KIT_BOTAO_X && PAD_SQUARE == KIT_BOTAO_QUADRADO, "layout dos botoes");
 
 /* Telas de ajustes (quadro de 320 x 224, formato.c). */
 static uint32_t quadro[FORMATO_W * FORMATO_H] __attribute__((aligned(64)));

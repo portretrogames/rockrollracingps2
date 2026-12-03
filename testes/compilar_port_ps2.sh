@@ -78,8 +78,8 @@ if [ "$MONITOR" = 1 ]; then
   IRX_OBJS+=("$SAI/irx/kit_monitor.o")
 fi
 # Modulos do kit que o port usa (desembaracar C): kit/src/iop.c (reinicio do IOP e carga dos IRX; o
-# monitor tambem usa). Compilados como o kit.mk compila (-O2), nas tres versoes.
-for n in iop; do
+# monitor tambem usa), controle.c e cartao.c. Compilados como o kit.mk compila (-O2), nas tres versoes.
+for n in iop controle cartao; do
   mips64r5900el-ps2-elf-gcc -D_EE -G0 -O2 -Wall -I"$AQUI/kit/include" "${PS2INC[@]}" -c "$AQUI/kit/src/$n.c" -o "$SAI/irx/kit_$n.o"
   IRX_OBJS+=("$SAI/irx/kit_$n.o")
 done
