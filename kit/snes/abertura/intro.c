@@ -339,6 +339,12 @@ void ksnes_som_menu(int16_t *stereo, int frames) {
 }
 
 void ksnes_intro(GSGLOBAL *gs, bool p480, bool audio_ok, const char *version, int suave) {
+  ksnes_intro_em(gs, 0, p480, audio_ok, version, suave);
+}
+
+/* 0.9.5: vram != 0 = usa essa área (do port, livre durante a abertura) em vez de pedir uma ao gsKit. No 480p do
+   RnRR sobravam só 80 KB e a abertura era pulada (pedido do agente do RnRR, 03/12/2026). */
+void ksnes_intro_em(GSGLOBAL *gs, u32 vram, bool p480, bool audio_ok, const char *version, int suave) {
   enum { A_START = 20, LOCK = 110, A_FADE = 300, B_START = 330, B_FADE = 450, C_START = 480 };
   static GSTEXTURE tex;
   unsigned held = 0xFFFF;
@@ -352,7 +358,7 @@ void ksnes_intro(GSGLOBAL *gs, bool p480, bool audio_ok, const char *version, in
   tex.Filter = GS_FILTER_NEAREST;
   tex.TBW = W / 64;
   tex.Mem = (u32 *)canvas_px;
-  tex.Vram = gsKit_vram_alloc(gs, gsKit_texture_size(W, H, GS_PSM_CT32), GSKIT_ALLOC_USERBUFFER);
+  tex.Vram = vram ? vram : gsKit_vram_alloc(gs, gsKit_texture_size(W, H, GS_PSM_CT32), GSKIT_ALLOC_USERBUFFER);
   if (tex.Vram == GSKIT_ALLOC_ERROR) return;  /* sem VRAM: vai direto ao jogo */
 
   sound = audio_ok ? malloc(SOUND_FRAMES * 4) : NULL;

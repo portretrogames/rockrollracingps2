@@ -9,6 +9,10 @@
    na tela de apoio (ou depois de 20 s). suave: a suavizacao escolhida
    (0 desligada, 1 media, 2 forte), a mesma do jogo. */
 void ksnes_intro(GSGLOBAL *gs, bool p480, bool audio_ok, const char *version, int suave);
+/* 0.9.5: igual, mas desenha na VRAM 'vram' do port (0 = pede ao gsKit, como o ksnes_intro). A área tem de ter
+   KSNES_INTRO_VRAM_BYTES (textura 320 x 224 CT32) e ficar livre durante a abertura; o port a reusa depois. */
+#define KSNES_INTRO_VRAM_BYTES (320u * 224u * 4u)
+void ksnes_intro_em(GSGLOBAL *gs, u32 vram, bool p480, bool audio_ok, const char *version, int suave);
 
 /* Desenha a textura t de (x0, y0) a (x1, y1), usando u1 x v1 texels, com a
    suavizacao suave (0 nitida, 1 media, 2 forte). */

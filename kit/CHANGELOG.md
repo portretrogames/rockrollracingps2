@@ -1,5 +1,16 @@
 # Changelog — ps2-port-kit
 
+## 0.9.5 — 03/12/2026 (relatório do RnRR depois da 0.9.4)
+- `desligar_ps2.sh`: a prova principal de "ligado" passa a ser o contador de leituras dos controles da ps2bot
+  (`ps2ctl status`, `p1/p2_leituras` sobe com o PS2 lendo os controles — OSD, uLaunchELF, jogos), mais o ping (o
+  PS2LINK parado não lê os controles, mas responde na rede). A captura não decide mais (errou nos dois sentidos).
+  Sem prova, olha de novo 6 s depois (pode estar ligando) e só então considera desligado; cada `off` a mais
+  precisa de prova nova (o 1º `off` no navegador do sistema só volta ao menu). Ideia do agente do RnRR. PS2 real:
+  já desligado (nada), uLaunchELF (desligou), PS2LINK (desligou pelo ping; o contador fica parado ali).
+- `snes/abertura`: `ksnes_intro_em(gs, vram, ...)` desenha a abertura numa área de VRAM do port
+  (`KSNES_INTRO_VRAM_BYTES`, 320 x 224 CT32); `ksnes_intro` chama com 0 (pede ao gsKit, como antes). No 480p do
+  RnRR sobravam 80 KB e a abertura era pulada sem aviso.
+
 ## 0.9.4 — 03/12/2026 (pedidos do RnRR depois do item C)
 - `desligar_ps2.sh` com duas provas: ping (rede do PS2LINK, testes por `host:`) e captura (`ps2tela --sinal`). Ligado
   = ping responde OU a captura tem imagem; sem prova de que está ligado, não manda o `off` (que liga um PS2

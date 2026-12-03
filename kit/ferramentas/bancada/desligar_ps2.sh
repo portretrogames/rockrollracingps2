@@ -1,50 +1,39 @@
 #!/bin/bash
-# desligar_ps2.sh — desliga o PS2 da bancada e confere (kit 0.9.1; 0.9.3; 0.9.4 com ping).
-# O "off" da ps2bot só segura o botão: com o PS2 JÁ desligado isso o LIGA. Então só manda o off quando há prova
-# de que está ligado, e nunca manda offs em sequência às cegas.
-# Duas provas, porque cada uma erra num caso (03/12/2026, RnRR):
-#   - ping: o PS2 responde pela rede do PS2LINK (testes por host:); some quando ele desliga. Não serve para jogo
-#     rodando sem rede (pendrive/OPL).
-#   - captura (ps2tela --sinal): "No Signal" da UGREEN = sem imagem. Erra com jogo em 240p que a placa não pega
-#     (mostra No Signal com o PS2 ligado) e, no ps2tela antigo, ficava num quadro velho depois de desligar.
-# Ligado = ping responde OU a captura tem imagem. Depois do off: se o ping respondia, vale o ping (espera ele
-# sumir); senão, vale a captura. Saída: 0 desligado (ou já estava); 3 não deu para garantir (confira à mão).
+# desligar_ps2.sh — desliga o PS2 da bancada e confere (kit 0.9.1 ... 0.9.5).
+# O "off" da ps2bot só segura o botão: com o PS2 JÁ desligado isso o LIGA. Então só manda off com PROVA de que
+# está ligado, e cada off a mais também precisa de prova nova.
+# Provas de "ligado" (0.9.5, achado do agente do RnRR):
+#   1) os controles: o PS2 ligado lê os controles (OSD, uLaunchELF, jogos) e o contador p1/p2_leituras do
+#      "ps2ctl status" sobe; desligado, fica parado. Não depende de vídeo nem de rede. (O PS2LINK parado pode não
+#      ler os controles.)
+#   2) o ping: a rede do PS2LINK (testes por host:) responde; some quando desliga.
+# A captura (ps2tela --sinal) NÃO decide mais: hoje ela disse "No Signal" com o PS2 ligado (RnRR em 240p) e
+# "imagem" com ele desligado (quadro velho/preto). Só entra no log.
+# Sem nenhuma prova: espera um pouco (o console pode estar ligando) e olha de novo; continuando sem prova, considera
+# desligado e NÃO manda off. Saída: 0 desligado; 3 continua ligado depois de 3 offs (confira à mão).
 # Use com a trava da bancada já pega por quem chamou.
 set -uo pipefail
 CONF="${RG_BANCADA_CONF:-$HOME/.config/retrogames/bancada.conf}"
 _amb_ip="${PS2_IP-}"; [ -f "$CONF" ] && . "$CONF"; [ -n "$_amb_ip" ] && PS2_IP="$_amb_ip"
 IP="${PS2HOSTNAME:-${PS2_IP:-192.168.18.250}}"
 responde() { ping -c1 -W1 "$IP" >/dev/null 2>&1; }
-tem_sinal=0
-grep -q -- '--sinal' "$(command -v ps2tela 2>/dev/null || echo /nao/existe)" 2>/dev/null && tem_sinal=1
-sinal() { [ "$tem_sinal" = 1 ] && timeout 40 ps2tela --sinal 2>/dev/null | tail -n 1; }
+leituras() { ps2ctl status 2>/dev/null | tr ' ' '\n' | sed -n 's/^p[12]_leituras=\([0-9]*\)$/\1/p' | paste -sd+ | bc 2>/dev/null; }
+lendo() {   # 0 = o contador de leituras dos controles subiu em ~2 s
+  local a b; a="$(leituras)"; sleep 2; b="$(leituras)"
+  [ -n "$a" ] && [ -n "$b" ] && [ "$b" -gt "$a" ]
+}
+ligado() { lendo && return 0; responde; }
 
-ping_antes=0; responde && ping_antes=1
-cap_antes="$(sinal)"
-if [ "$ping_antes" = 0 ] && [ "$cap_antes" != sim ]; then
-  # sem prova de que está ligado: não mexe (um off aqui poderia LIGAR o console)
-  [ "$tem_sinal" = 1 ] && exit 0
-  echo "desligar_ps2: sem ping e sem ps2tela --sinal: não dá para saber se está ligado; não mandei off" >&2
-  exit 3
+if ! ligado; then
+  sleep 6                                              # pode estar ligando: olha de novo antes de concluir
+  ligado || exit 0                                     # sem prova: desligado, e não mexe
 fi
-
-ps2ctl clear >/dev/null 2>&1
-ps2ctl off >/dev/null 2>&1 || echo "desligar_ps2: ps2ctl off falhou (placa?)" >&2
-
-if [ "$ping_antes" = 1 ]; then
-  for tentativa in 1 2; do
-    for _ in $(seq 1 20); do responde || break; sleep 1; done
-    if ! responde; then sleep 2; responde || exit 0; fi           # sumiu e não voltou: desligado
-    [ "$tentativa" = 2 ] && break
-    echo "desligar_ps2: ainda responde ao ping 20 s depois do off; mais um off" >&2
-    ps2ctl off >/dev/null 2>&1
-  done
-  echo "desligar_ps2: o PS2 continua respondendo ao ping — confira e desligue à mão" >&2
-  exit 3
-fi
-
-# sem ping antes: vale a captura (que tinha imagem)
-sleep 8
-[ "$(sinal)" = nao ] && exit 0
-echo "desligar_ps2: a captura ainda mostra imagem depois do off — confira à mão (não mando outro off às cegas)" >&2
+for tentativa in 1 2 3; do
+  ps2ctl clear >/dev/null 2>&1
+  ps2ctl off >/dev/null 2>&1 || echo "desligar_ps2: ps2ctl off falhou (placa?)" >&2
+  sleep 8
+  ligado || { sleep 4; ligado || exit 0; }             # sem prova duas vezes seguidas: desligou
+  echo "desligar_ps2: ainda ligado depois do off $tentativa (controles lidos ou ping)" >&2
+done
+echo "desligar_ps2: o PS2 continua ligado depois de 3 offs — desligue à mão" >&2
 exit 3
