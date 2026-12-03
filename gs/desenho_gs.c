@@ -174,7 +174,7 @@ static int suportada(const JSV10_2Ppu *p) {
     }
     if ((cgw >> 6) & 3u) NAO(4);                            /* recorte para preto */
     if ((cga & 0x3fu) && ((cgw >> 4) & 3u) != 3u && !mistura_simples(p)) NAO(5);   /* mistura de cor possivel (v4n: menos a simples) */
-    if ((mode == 3u || mode == 4u) && (cgw & 1u)) NAO(6);   /* cor direta (v4n: tambem no modo 4) */
+    if ((mode == 3u || mode == 4u || mode == 7u) && (cgw & 1u)) NAO(6);   /* cor direta (v4n: tambem no modo 4; revisao geral 03/12: e no 7, que o linha_m7 nao faz) */
     if (r[0x33] & 0x0fu) NAO(7);                            /* hires, entrelacado, overscan */
     return 1;
 }

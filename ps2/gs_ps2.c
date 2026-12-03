@@ -168,6 +168,9 @@ void gs_ps2_devolve(void) {
 static void cabe(unsigned qw) { if (g_n / 2u + qw + 16u > PAC_QW) envia(); }
 static void ad(unsigned reg, u64x v) {
     if (g_n / 2u + 20u > PAC_QW) envia();
+    /* revisao geral 03/12: o NLOOP do GIFtag tem 15 bits (o bit 15 e o EOP); um bloco A+D com
+     * 32.767 registros fecha e abre outro (muitos sprites numa faixa so; nao acontece no jogo hoje) */
+    if (g_ad && (g_n - g_ad - 1u) / 2u >= 32767u) fecha_ad();
     if (!g_ad) { g_pac[g_n++] = TAG(0, 0, 0, 1); g_pac[g_n++] = 0xe; g_ad = g_n - 1u; }
     g_pac[g_n++] = v; g_pac[g_n++] = reg;
 }

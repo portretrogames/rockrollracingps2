@@ -1,5 +1,6 @@
 #ifndef RNRR_JOGO_SNES_H
 #define RNRR_JOGO_SNES_H
+#include <stdint.h>   /* UINT32_C do CRC (revisao geral 03/12) */
 /* jogo_snes.h - o que a camada SNES do kit (kit/snes, ps2-port-kit) precisa saber do
    Rock n' Roll Racing: pastas, nomes e conferencia da ROM, titulos e icone do Memory
    Card. A camada nao conhece o jogo; tudo o que e dele fica aqui. (02/12/2026) */

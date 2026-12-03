@@ -396,7 +396,11 @@ static int q_interrupcao(JSV10_2Machine *m, int nmi) {
     }
     m->cpu.p = (uint8_t)((m->cpu.p | JS_P_I) & (uint8_t)~JS_P_D);
     m->cpu.pbr = 0u;
-    m->cpu.pc = (uint16_t)(q_le(m, vetor) | ((uint16_t)q_le(m, (uint16_t)(vetor + 1u)) << 8));
+    {   /* PS2 (revisao geral 03/12): o byte baixo e lido antes, como no SNES (a ordem dos operandos
+         * de | nao e garantida em C e o ultimo lido fica no barramento aberto) */
+        const uint8_t baixo = q_le(m, vetor);
+        m->cpu.pc = (uint16_t)(baixo | ((uint16_t)q_le(m, (uint16_t)(vetor + 1u)) << 8));
+    }
     js_cpu_normalize(&m->cpu);
     Q.vclock += 8u * 7u;   /* 7-8 ciclos da entrada */
     if (nmi) Q.info.nmis++; else Q.info.irqs++;

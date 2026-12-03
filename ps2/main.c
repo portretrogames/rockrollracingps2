@@ -166,6 +166,9 @@ static unsigned spr_usado(void);
 /* Erros fatais usam a tela de texto do PS2SDK, que nao precisa de outro video. */
 static void flip_assincrono(bool ligado);
 static void stop_with(const char *reason) {
+#ifdef RNRR_QUADRO
+  gs_ps2_devolve();   /* revisao geral 03/12: o envio do quadro ao GIF termina antes do init_scr mexer no GS */
+#endif
   flip_assincrono(false);   /* a tela de erro troca o modo de video */
   init_scr();
   scr_printf("RETROGAMES  |  ROCK N' ROLL RACING  |  PS2 v" RNRR_VERSAO "\n\n%s\n", reason);
@@ -1114,6 +1117,10 @@ static bool mesmas_opcoes(const KsnesOptions *a, const KsnesOptions *b) {
    mostra a lista de trapacas no mesmo modo de video e volta com o ritmo zerado (o tempo parado
    nao vira passos a pular). */
 static void trapacas_no_jogo(void) {
+  /* Revisao geral 03/12: o revisor sugeriu um gsKit_switch_context aqui (a lista comeca no buffer
+     que esta na TV). Ele troca tambem o PrimContext do gsKit; nos dois testes com ele a lista nao
+     apareceu na corrida (nao ficou provado que foi ele: o momento do botao tambem mudou). Ficou a
+     versao abaixo, conferida no PS2 com a lista aberta e fechada na corrida. */
   flip_espera();
   flip_assincrono(false);
 #ifdef RNRR_QUADRO
