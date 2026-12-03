@@ -14,7 +14,7 @@ Os contadores PCR0/PCR1 contam o evento escolhido no jogo (padrão 6 = falhas de
 dois é instrução e qual é dado está anotado no ESTUDO do kit depois do teste no PS2 real).
 O PCSX2 não conta falhas de cache: no emulador esses campos ficam em 0.
 """
-import argparse, csv, socket, struct, sys, time
+import argparse, csv, os, socket, struct, sys, time
 
 EE_HZ = 294_912_000
 CAB = struct.Struct('<4sBBHIII')          # 20 bytes
@@ -208,12 +208,28 @@ def hexdump(base, d):
                                   ''.join(chr(x) if 32 <= x < 127 else '.' for x in b)))
 
 
+def bancada():
+    """Padrões do ~/.config/retrogames/bancada.conf (um lugar só para a bancada, kit 0.7.1)."""
+    conf = {}
+    try:
+        with open(os.environ.get('RG_BANCADA_CONF', os.path.expanduser('~/.config/retrogames/bancada.conf'))) as f:
+            for linha in f:
+                linha = linha.strip()
+                if linha and not linha.startswith('#') and '=' in linha:
+                    k, v = linha.split('=', 1)
+                    conf[k.strip()] = v.strip()
+    except OSError:
+        pass
+    return conf
+
+
 def main():
+    cb = bancada()
     ap = argparse.ArgumentParser(description='monitor da Retrogames (PC)')
     ap.add_argument('acao', nargs='?', default='painel', choices=['painel', 'ler', 'ler-iop', 'dump'])
     ap.add_argument('resto', nargs='*')
-    ap.add_argument('--porta', type=int, default=7700)
-    ap.add_argument('--ps2', default='192.168.18.250')
+    ap.add_argument('--porta', type=int, default=int(cb.get('MONITOR_PORTA', 7700)))
+    ap.add_argument('--ps2', default=cb.get('PS2_IP', '192.168.18.250'))
     ap.add_argument('--csv')
     ap.add_argument('--sem-painel', action='store_true')
     ap.add_argument('--por', type=float, default=0, help='segundos (0 = até Ctrl+C)')

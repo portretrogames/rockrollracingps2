@@ -23,14 +23,30 @@
 
 #define KIT_MON_SECOES 8
 #define KIT_MON_VALORES 3
+/* Padrões da bancada. O kit.mk passa os valores do ~/.config/retrogames/bancada.conf
+ * (PS2_IP, PS2_MASCARA, PS2_GATEWAY, PC_IP, MONITOR_PORTA) quando o arquivo existe (0.7.1). */
+#ifndef KIT_MON_IP_PS2
+#define KIT_MON_IP_PS2  "192.168.18.250"
+#endif
+#ifndef KIT_MON_MASCARA
+#define KIT_MON_MASCARA "255.255.255.0"
+#endif
+#ifndef KIT_MON_GATEWAY
+#define KIT_MON_GATEWAY "192.168.18.1"
+#endif
+#ifndef KIT_MON_IP_PC
+#define KIT_MON_IP_PC   "192.168.18.114"
+#endif
+#ifndef KIT_MON_PORTA
 #define KIT_MON_PORTA 7700
+#endif
 
 typedef struct {
-    const char *ip_ps2;     /* usado só se a rede não estiver carregada (padrão 192.168.18.250) */
-    const char *mascara;    /* padrão 255.255.255.0 */
-    const char *gateway;    /* padrão 192.168.18.1 */
-    const char *ip_pc;      /* para onde vão os dados (padrão 192.168.18.114, o PC da bancada) */
-    int porta;              /* UDP no PC e no PS2 (padrão 7700) */
+    const char *ip_ps2;     /* usado só se a rede não estiver carregada (padrão KIT_MON_IP_PS2) */
+    const char *mascara;    /* padrão KIT_MON_MASCARA */
+    const char *gateway;    /* padrão KIT_MON_GATEWAY */
+    const char *ip_pc;      /* para onde vão os dados (padrão KIT_MON_IP_PC, o PC da bancada) */
+    int porta;              /* UDP no PC e no PS2 (padrão KIT_MON_PORTA) */
     int evento0, evento1;   /* eventos dos contadores PCR0/PCR1 do EE (padrão 6 e 6: falhas de cache) */
 } kit_monitor_cfg;
 

@@ -1,5 +1,46 @@
 # Changelog — ps2-port-kit
 
+## 0.8.1 — 03/12/2026
+- `ps1/io.c`: o `#include "kit/diagnostico.h"` da 0.7.1 (C) quebrou o `make test` do Tekken 3 (testes no PC
+  compilam `io.c` sem `-I kit/include`). O include passou para dentro do `#ifdef _EE`, único lugar que usa
+  `kit_relogio`. Achado ao sincronizar a 0.8.0; `make test` e `make` do Tekken OK.
+
+## 0.8.0 — 03/12/2026 (desembaraçar A: IOP num lugar só)
+- **`kit/iop.h` + `src/iop.c`:** reiniciar o IOP com prazo (`kit_iop_reiniciar`, máx. 10 min), preparar
+  (`kit_iop_preparar`: `SifInitRpc` + patches do sbv **uma vez por reinício**, só marca se os dois deram certo),
+  `kit_iop_invalidar` (para port que reinicia o IOP por conta própria), `kit_iop_carregar` com 3 resultados
+  (`KIT_IRX_CARREGOU` / `NAO_LIGOU` / `RECUSOU`), `kit_iop_ultimo(id, res)` e `kit_iop_ultima_msg()`.
+  Armazenamento, som e monitor deixam de ter cada um o seu `carregar` e o seu `SifInitRpc` + `sbv_patch_*`.
+  **Mensagens e passos do log iguais à 0.7.1.**
+- Diferença: o som e o monitor agora também aplicam `sbv_patch_disable_prefix_check` (o armazenamento sempre
+  aplicou); inofensivo para carga por buffer.
+- `kit.mk`: `KIT_IOP_OBJ` (`kit_iop.o`) entra no `KIT_OBJS` **e** no `KIT_MONITOR_OBJS`; as funções são *weak*,
+  então quem soma os dois não tem símbolo duplicado (testado). Não é `.a`: Makefiles que fazem
+  `-include $(EE_OBJS:.o=.d)` leriam o `.a` como Makefile (visto no Tekken 3).
+- **Ports que listam os fontes do kit à mão** (SOTN pelo patch do psyz, RnRR pelo `compilar_port_ps2.sh`):
+  somar `kit/src/iop.c`.
+- Testado num ramo à parte (`teste/iop-unico`) antes de entrar: compila o exemplo, o demo rg_vu1 (só monitor e
+  monitor + armazenamento + som) e o Tekken 3 completo; PS2 real, demo com `kit_arm_preparar` + `kit_som_iniciar`
+  + monitor: 5/5 iguais ao kit 0.7.1 (USB ok, som ok, monitor ok, 16,68 ms/quadro). Duas revisões da equipe
+  (ChatGPT + Gemini): 11 + 3 achados, corrigidos (um fica documentado: os patches rodam fora do prazo do reset,
+  como na 0.7.1).
+- K11: 10/10 sem travar no laço de diagnóstico (marcas por passo); segue aberto como intermitente.
+
+## 0.7.1 — 03/12/2026 (desembaraçar B e C)
+Primeiras correções da verificação `rg-desembaracar` (`_ESTUDO/estudos/desembaracar/kit-e-ferramentas-2026-12-03.md`).
+- **C — relógio do EE num lugar só:** `ps1/video_gs.c` (`agora_ee`), `ps1/io.c` (`ee_count`) e `src/monitor.c`
+  (`relogio`) passam a usar `kit_relogio()` de `kit/diagnostico.h`; `294912000u / 30u` virou
+  `KIT_CICLOS_POR_MS * 1000u / 30u`. **Código de máquina idêntico** (objdump de `video_gs.o`, `io.o` do Tekken 3 e de
+  `monitor.o`, antes e depois).
+- **B — configuração da bancada num lugar só:** `~/.config/retrogames/bancada.conf` (modelo em
+  `ferramentas/bancada/bancada.conf.exemplo`: IP do PS2, máscara, gateway, IP do PC, porta do monitor, vídeo,
+  posição do PS2LINK). Lido pelo `kit.mk` (padrões do monitor, só no `monitor.o`), pelo `rgmon.py`, pelo `rgforge` e
+  pelo `ferramentas/bancada/abrir_ps2link_mc0.sh` — que veio do port do RnRR (o `rgforge` ia buscá-lo dentro do port).
+  Sem o arquivo, valem os padrões de antes. Testado: `kit.mk` com o arquivo real e com um de teste (só os valores
+  presentes mudam); `rgforge console` + `rgmon.py` no PS2 real (1.090 quadros, 0 perdidos).
+- Achado no teste: o monitor **travou 1 vez em ~10 execuções** logo depois de carregar o `rgmon.irx` (antes da
+  mensagem "monitor: ativo"). Não é do B/C (código idêntico). Em investigação: ver `ERROS.md` K11.
+
 ## 0.7.0 — 03/12/2026 (monitor pela rede)
 - `kit/monitor.h` + `src/monitor.c` + `iop/rgmon` + `ferramentas/rgmon.py`: monitor de
   desempenho pela rede, **opcional** (`EE_OBJS += $(KIT_MONITOR_OBJS)` e `-DKIT_MONITOR`; sem

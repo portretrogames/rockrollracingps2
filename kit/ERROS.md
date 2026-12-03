@@ -14,6 +14,7 @@ o console.
 
 | ID | Módulo | Problema | Situação |
 |---|---|---|---|
+| K11 | `src/monitor.c` + `iop/rgmon` | Travamento intermitente (1 em ~10 no PS2 real, 03/12) logo depois de o `rgmon.irx` carregar: o EE não chega ao "monitor: ativo" e a tela fica no PS2LINK. | Aberto, intermitente: o laço de diagnóstico com marcas `printf` por passo rodou 10/10 sem travar (03/12) — não reproduziu. Se voltar, rodar com as marcas para ver o passo. |
 | K1 | `ps1/gs_render.c`, `ps1/gpu.c` | Pendências da extração (PLANO_KIT, etapa 2): leitura VRAM→CPU só pela sombra em RAM; render-to-texture em páginas de 4/8 bits; sprites espelhados (bits 12/13 do E1 ignorados no caminho do GS; o caminho em software trata); custo por polígono (RGBAQ repetido em cada vértice de polígono de cor única). | Aberto. O Tekken 3 não depende disso; outro jogo pode depender. |
 | K2 | `ps1/io.c` | O contador dos timers usa a diferença de ciclos em 32 bits (33,8688 MHz): dá a volta a cada 126,8 s. Um timer livre, com IRQ em modo repetir, que fique mais que isso sem ser reescrito pode receber uma rajada de até 64 IRQs e saltar de fase. | Aberto. O Tekken rearma o timer 2 todo quadro (não sente). Revisão da equipe, 01/12. |
 | K3 | `ps1/io.c` | Pulo de quadro do orçamento da GPU: decide pelo 1º comando do nó da OT e descarta o nó inteiro; um comando de estado (E1–E6) que venha depois de um desenho no mesmo nó se perde. | Aberto. Só age com o EE acima do orçamento. Revisão 01/12. |

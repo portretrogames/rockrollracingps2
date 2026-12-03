@@ -68,6 +68,7 @@ Toda mudança no kit vai com o registro, no mesmo commit da base:
 | cartao | `kit/cartao.h` | 0.3.3: memory card do PS2 (rom0:MCMAN/MCSERV + libmc): leitura síncrona; gravação em etapas sem travar o jogo, por `~NOME` (o rom0:MCSERV não renomeia) |
 | armazenamento | `kit/armazenamento.h` | caminho `host:` (PCSX2) ou USB do console: reinicia o IOP, carrega iomanX, fileXio, usbd, bdm, bdmfs_fatfs (FAT32/exFAT) e usbmass_bd embutidos no ELF, espera o pendrive montar |
 | diagnóstico | `kit/diagnostico.h` | log em arquivo no pendrive (printf → buffer na RAM, abre/acrescenta/fecha quando o jogo pede, no Tekken a cada ~30 s), estado curto para painel, relógio do EE |
+| iop | `kit/iop.h` | 0.8.0: reiniciar o IOP com prazo, patches do sbv uma vez por reinício, carregar IRX embutido com 3 resultados (carregou / não ligou / recusou). Usado pelo armazenamento, som e monitor; o port pode usar também |
 | monitor | `kit/monitor.h` | 0.7.0, **opcional**: desempenho pela rede. O jogo anota 64 bytes por quadro (tempo, seções `KIT_MARCA`, falhas de cache de instrução/dados, heap) num anel não-cacheado; o `iop/rgmon` manda ao PC por UDP; `ferramentas/rgmon.py` mostra o painel e lê memória do EE/IOP. Custo medido no PS2: 1,9 µs/quadro. Entra só com `EE_OBJS += $(KIT_MONITOR_OBJS)` e `-DKIT_MONITOR` |
 | som | `kit/som.h` | PCM 16 bits estéreo pelo audsrv: carrega o freesd e o audsrv do kit (`iop/audsrv`, o do PS2SDK com o volume do PCM corrigido, vindo do port SMW PS2; LGPL-2) embutidos no ELF; envia sem nunca esperar o IOP e completa com silêncio (o IOP repete o buffer dele se ninguém mandar nada) |
 
@@ -113,7 +114,7 @@ KIT_MON_NOME(1, "fisica"); KIT_MON_NOME(2, "desenho");
 ```
 No PC: `python3 kit/ferramentas/rgmon.py` (painel), `--sem-painel --por 20` (texto),
 `ler 0x00100000 256`, `dump ini tam arquivo`. Padrão: PS2 192.168.18.250, PC 192.168.18.114,
-porta 7700 (mude em `kit_monitor_cfg`). Pela ps2run usa a rede do PS2LINK; pelo OPL/USB carrega a
+porta 7700: vêm do `~/.config/retrogames/bancada.conf` (0.7.1; modelo em `ferramentas/bancada/`) ou de `kit_monitor_cfg`. Pela ps2run usa a rede do PS2LINK; pelo OPL/USB carrega a
 rede (ps2dev9, netman, smap, ps2ip-nm: ~1,5 MB do IOP continuaram livres no teste).
 
 ## Dependências e limitações

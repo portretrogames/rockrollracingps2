@@ -16,8 +16,13 @@ KIT_LIBS  := -lpad -lmc -lfileXio -lpatches -laudsrv
 KIT_IRX_NOMES := iomanX fileXio usbd bdm bdmfs_fatfs usbmass_bd freesd
 KIT_IRX_OBJS  := $(addprefix $(KIT_BUILD)/kit_irx_,$(addsuffix .o,$(KIT_IRX_NOMES))) \
                  $(KIT_BUILD)/kit_irx_audsrv.o
+# 0.8.0: kit/iop.c (reiniciar/preparar/carregar o IOP) entra no KIT_OBJS e no KIT_MONITOR_OBJS.
+# Quem soma os dois leva o mesmo .o duas vezes: as funções são fracas (weak), então o ld aceita.
+# Não vai como biblioteca .a: Makefiles de port que fazem -include $(EE_OBJS:.o=.d) tentariam ler
+# o .a como Makefile (achado no teste do Tekken 3).
+KIT_IOP_OBJ := $(KIT_BUILD)/kit_iop.o
 KIT_OBJS  := $(KIT_BUILD)/kit_controle.o $(KIT_BUILD)/kit_cartao.o $(KIT_BUILD)/kit_armazenamento.o \
-             $(KIT_BUILD)/kit_diagnostico.o $(KIT_BUILD)/kit_som.o $(KIT_IRX_OBJS)
+             $(KIT_BUILD)/kit_diagnostico.o $(KIT_BUILD)/kit_som.o $(KIT_IRX_OBJS) $(KIT_IOP_OBJ)
 
 $(KIT_BUILD)/kit_%.o: $(KIT_DIR)/src/%.c $(wildcard $(KIT_DIR)/include/kit/*.h)
 	@mkdir -p $(@D)
@@ -49,8 +54,23 @@ $(KIT_BUILD)/kit_irx_%.o: $(KIT_BUILD)/kit_irx_%.c
 # ---- Monitor pela rede (opcional, 0.7.0) ------------------------------------------------------
 # Só entra no ELF de quem pedir:  EE_OBJS += $(KIT_MONITOR_OBJS)  e  EE_CFLAGS += -DKIT_MONITOR
 # (ver include/kit/monitor.h). Embute ps2dev9, netman, smap, ps2ip-nm e o rgmon.irx do kit.
+# Padrões da bancada (0.7.1): lidos do ~/.config/retrogames/bancada.conf, se existir (modelo em
+# ferramentas/bancada/bancada.conf.exemplo); só o monitor.o usa.
+KIT_BANCADA_CONF ?= $(HOME)/.config/retrogames/bancada.conf
+ifneq ($(wildcard $(KIT_BANCADA_CONF)),)
+KIT_BANCADA_VAL = $(strip $(shell sed -n 's/^$(1)=\([^ ]*\)$$/\1/p' '$(KIT_BANCADA_CONF)' | tail -n 1))
+KIT_MON_DEFS := $(if $(call KIT_BANCADA_VAL,PS2_IP),-DKIT_MON_IP_PS2='"$(call KIT_BANCADA_VAL,PS2_IP)"') \
+                $(if $(call KIT_BANCADA_VAL,PS2_MASCARA),-DKIT_MON_MASCARA='"$(call KIT_BANCADA_VAL,PS2_MASCARA)"') \
+                $(if $(call KIT_BANCADA_VAL,PS2_GATEWAY),-DKIT_MON_GATEWAY='"$(call KIT_BANCADA_VAL,PS2_GATEWAY)"') \
+                $(if $(call KIT_BANCADA_VAL,PC_IP),-DKIT_MON_IP_PC='"$(call KIT_BANCADA_VAL,PC_IP)"') \
+                $(if $(call KIT_BANCADA_VAL,MONITOR_PORTA),-DKIT_MON_PORTA=$(call KIT_BANCADA_VAL,MONITOR_PORTA))
+endif
+$(KIT_BUILD)/kit_monitor.o: $(KIT_DIR)/src/monitor.c $(wildcard $(KIT_DIR)/include/kit/*.h) $(wildcard $(KIT_BANCADA_CONF))
+	@mkdir -p $(@D)
+	$(EE_CC) -D_EE -G0 -O2 -Wall $(KIT_INCS) $(KIT_MON_DEFS) -I$(PS2SDK)/ee/include -I$(PS2SDK)/common/include -c $< -o $@
 KIT_MONITOR_OBJS := $(KIT_BUILD)/kit_monitor.o $(KIT_BUILD)/kit_irx_ps2dev9.o $(KIT_BUILD)/kit_irx_netman.o \
-                    $(KIT_BUILD)/kit_irx_smap.o $(KIT_BUILD)/kit_irx_ps2ip_nm.o $(KIT_BUILD)/kit_irx_rgmon.o
+                    $(KIT_BUILD)/kit_irx_smap.o $(KIT_BUILD)/kit_irx_ps2ip_nm.o $(KIT_BUILD)/kit_irx_rgmon.o \
+                    $(KIT_IOP_OBJ)
 # ps2ip-nm tem hífen: o nome no C vira ps2ip_nm_irx
 $(KIT_BUILD)/kit_irx_ps2ip_nm.c: $(PS2SDK)/iop/irx/ps2ip-nm.irx
 	@mkdir -p $(@D)

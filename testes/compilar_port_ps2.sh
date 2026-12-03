@@ -73,6 +73,9 @@ if [ "$MONITOR" = 1 ]; then
   done
   mips64r5900el-ps2-elf-gcc -D_EE -G0 -O2 -Wall "${FL_MON[@]}" "${PS2INC[@]}" -c "$AQUI/kit/src/monitor.c" -o "$SAI/irx/kit_monitor.o"
   IRX_OBJS+=("$SAI/irx/kit_monitor.o")
+  # kit 0.8.0: o monitor carrega os IRX por kit/src/iop.c (kit/iop.h)
+  mips64r5900el-ps2-elf-gcc -D_EE -G0 -O2 -Wall "${FL_MON[@]}" "${PS2INC[@]}" -c "$AQUI/kit/src/iop.c" -o "$SAI/irx/kit_iop.o"
+  IRX_OBJS+=("$SAI/irx/kit_iop.o")
 fi
 
 

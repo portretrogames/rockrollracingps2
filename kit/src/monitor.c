@@ -4,9 +4,9 @@
 #include <stdio.h>
 #include <malloc.h>
 #include <sifrpc.h>
-#include <loadfile.h>
-#include <sbv_patches.h>
 #include "kit/monitor.h"
+#include "kit/diagnostico.h"   /* kit_relogio */
+#include "kit/iop.h"
 
 extern unsigned char ps2dev9_irx[], netman_irx[], smap_irx[], ps2ip_nm_irx[], rgmon_irx[];
 extern unsigned int size_ps2dev9_irx, size_netman_irx, size_smap_irx, size_ps2ip_nm_irx, size_rgmon_irx;
@@ -21,7 +21,6 @@ static u32 s_acum[KIT_MON_SECOES];
 static s32 s_valor[KIT_MON_VALORES];
 static u32 s_seq;
 
-static inline u32 relogio(void) { u32 r; __asm__ volatile("mfc0 %0, $9" : "=r"(r)); return r; }
 
 /* Contadores de desempenho do R5900 (COP0 PCCR/PCR0/PCR1). Zerados a cada quadro: nunca chegam
  * ao bit 31 (que pediria exceção de estouro). */
@@ -33,14 +32,14 @@ static inline void pcr_zera(void)
     __asm__ volatile("mtpc $zero, 0\n\tmtpc $zero, 1\n\tsync.p");
 }
 
-/* 1 = ficou residente; 0 = não ligou (id < 0: faltou importação, p.ex. sem ps2ip);
- * -1 = ligou mas recusou (res 1: MODULE_NO_RESIDENT_END, p.ex. já estava carregado ou sem socket). */
+/* 0.8.0: kit_iop_carregar (kit/iop.h) — 1 carregou, 0 não ligou (sem ps2ip), -1 recusou */
 static int carregar(const char *nome, void *irx, unsigned tam, const char *args, int argl)
 {
-    int res = 0, id = SifExecModuleBuffer(irx, tam, argl, args, &res);
-    if (id < 0) { printf("monitor: %s não ligou (id %d)\n", nome, id); return 0; }
-    if (res == 1) { printf("monitor: %s recusou (já carregado ou falhou ao iniciar)\n", nome); return -1; }
-    return 1;
+    int id, r = kit_iop_carregar(nome, irx, tam, args, argl);
+    kit_iop_ultimo(&id, NULL);          /* mesmo texto da 0.7.0 */
+    if (r == KIT_IRX_NAO_LIGOU) printf("monitor: %s não ligou (id %d)\n", nome, id);
+    if (r == KIT_IRX_RECUSOU) printf("monitor: %s recusou (já carregado ou falhou ao iniciar)\n", nome);
+    return r;
 }
 
 /* "a\0b\0c\0" e o tamanho total */
@@ -58,8 +57,10 @@ static int juntar(char *dst, int max, const char **partes, int n)
 
 int kit_monitor_iniciar(const kit_monitor_cfg *cfg)
 {
-    static const kit_monitor_cfg padrao = { "192.168.18.250", "255.255.255.0", "192.168.18.1",
-                                            "192.168.18.114", KIT_MON_PORTA, 6, 6 };
+    /* Padrões da bancada: vêm do ~/.config/retrogames/bancada.conf pelo kit.mk (0.7.1);
+     * sem o arquivo, os valores de monitor.h. */
+    static const kit_monitor_cfg padrao = { KIT_MON_IP_PS2, KIT_MON_MASCARA, KIT_MON_GATEWAY,
+                                            KIT_MON_IP_PC, KIT_MON_PORTA, 6, 6 };
     if (s_ativo) return 0;
     if (!cfg) cfg = &padrao;
     /* Campos nulos ficam com o padrão; eventos fora de 1..15 seriam escritos fora do campo de
@@ -91,8 +92,7 @@ int kit_monitor_iniciar(const kit_monitor_cfg *cfg)
     int al = juntar(args, sizeof args, pa, 3);
     if (al < 0) return -4;
 
-    SifInitRpc(0);
-    sbv_patch_enable_lmb();
+    kit_iop_preparar();                 /* uma vez por reinício (kit/iop.h) */
     int ret = 0;
     /* 1ª tentativa: a rede do PS2LINK ainda está no IOP (rodando por ps2run). Se o ps2ip não
      * existir, o rgmon não liga (erro de importação) e carregamos a rede. */
@@ -121,7 +121,7 @@ int kit_monitor_iniciar(const kit_monitor_cfg *cfg)
     struct mallinfo mi = mallinfo();
     s_anel->heap_total = mi.arena;
     s_heap = mi.uordblks;
-    s_t_quadro = s_t_secao = relogio();
+    s_t_quadro = s_t_secao = kit_relogio();
     s_secao_atual = 0;
     s_ativo = 1;
     printf("monitor: ativo (%s), dados para %s:%s\n", ret ? "rede carregada" : "rede do PS2LINK", ip_pc, porta);
@@ -142,7 +142,7 @@ void kit_monitor_nome(int secao, const char *nome)
 void kit_monitor_marca(int secao)
 {
     if (!s_ativo) return;
-    u32 t = relogio();
+    u32 t = kit_relogio();
     s_acum[s_secao_atual] += t - s_t_secao;
     s_t_secao = t;
     s_secao_atual = (u32)secao < KIT_MON_SECOES ? (u32)secao : 0;
@@ -156,7 +156,7 @@ void kit_monitor_valor(int i, s32 v)
 void kit_monitor_quadro(void)
 {
     if (!s_ativo) return;
-    u32 t = relogio();
+    u32 t = kit_relogio();
     u32 e0 = pcr0_le(), e1 = pcr1_le();
     pcr_zera();
     s_acum[s_secao_atual] += t - s_t_secao;
