@@ -23,7 +23,7 @@
 
 #include <stdint.h>
 
-/* Carrega os módulos e chama mcInit. 1 = pronto. */
+/* Carrega os módulos e chama mcInit. 1 = pronto. Com kit_controle_modulos_x(1) usa XMCMAN/XMCSERV (0.9.1). */
 int kit_cartao_iniciar(void);
 
 /* 1 se há memory card de PS2 formatado na porta (0 ou 1). */

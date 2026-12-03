@@ -1,6 +1,7 @@
 /* kit/src/cartao.c — ver kit/cartao.h. Base: o files.c do port SMW PS2
  * (abrir/gravar/fechar pela libmc, como os jogos comerciais). */
 #include "kit/cartao.h"
+#include "kit/controle.h"   /* kit_controle_usa_x (0.9.1) */
 
 #include <stdio.h>
 #include <string.h>
@@ -20,11 +21,23 @@ int kit_cartao_iniciar(void)
 {
     int r;
     if (pronto) return 1;
-    r = SifLoadModule("rom0:MCMAN", 0, NULL);
-    if (r < 0) { printf("cartao: MCMAN falhou (%d)\n", r); return 0; }
-    r = SifLoadModule("rom0:MCSERV", 0, NULL);
-    if (r < 0) { printf("cartao: MCSERV falhou (%d)\n", r); return 0; }
-    r = mcInit(MC_TYPE_MC);
+    if (kit_controle_usa_x()) {          /* 0.9.1: mesma escolha do controle (kit/controle.h) */
+        r = SifLoadModule("rom0:XMCMAN", 0, NULL);
+        if (r < 0) {                       /* o XMCMAN precisa do SECRMAN; carrega se o reset o deixou de fora */
+            SifLoadModule("rom0:SECRMAN", 0, NULL);
+            r = SifLoadModule("rom0:XMCMAN", 0, NULL);
+        }
+        if (r < 0) { printf("cartao: XMCMAN falhou (%d)\n", r); return 0; }
+        r = SifLoadModule("rom0:XMCSERV", 0, NULL);
+        if (r < 0) { printf("cartao: XMCSERV falhou (%d)\n", r); return 0; }
+        r = mcInit(MC_TYPE_XMC);
+    } else {
+        r = SifLoadModule("rom0:MCMAN", 0, NULL);
+        if (r < 0) { printf("cartao: MCMAN falhou (%d)\n", r); return 0; }
+        r = SifLoadModule("rom0:MCSERV", 0, NULL);
+        if (r < 0) { printf("cartao: MCSERV falhou (%d)\n", r); return 0; }
+        r = mcInit(MC_TYPE_MC);
+    }
     if (r < 0) { printf("cartao: mcInit falhou (%d)\n", r); return 0; }
     pronto = 1;
     return 1;

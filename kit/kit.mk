@@ -42,7 +42,7 @@ $(KIT_BUILD)/kit_iop/audsrv.irx: $(wildcard $(KIT_AUDSRV)/src/* $(KIT_AUDSRV)/in
 	@# 0.3.1: a parte com conteúdo (FileSiz do LOAD) tem que ser múltiplo de 4: o IOP do
 	@# console zera a .bss a partir dali com escritas de 4 bytes e travava ao carregar
 	@# (um u16 com valor inicial no fim da .data; o PCSX2 aceita).
-	@python3 -c "import struct,sys;d=open(sys.argv[1],'rb').read();po=struct.unpack_from('<I',d,28)[0];es,n=struct.unpack_from('<HH',d,42);ph=[struct.unpack_from('<8I',d,po+i*es) for i in range(n)];bad=[hex(p[4]) for p in ph if p[0]==1 and p[4]%4];sys.exit('ERRO: IRX com FileSiz nao multiplo de 4 ('+','.join(bad)+'): o IOP do console trava ao carregar' if bad else 0)" $@ || { rm -f $@; exit 1; }
+	@python3 $(KIT_DIR)/ferramentas/confere_irx.py $@ || { rm -f $@; exit 1; }
 $(KIT_BUILD)/kit_irx_audsrv.c: $(KIT_BUILD)/kit_iop/audsrv.irx
 	$(PS2SDK)/bin/bin2c $< $@ audsrv_irx
 
@@ -71,6 +71,16 @@ $(KIT_BUILD)/kit_monitor.o: $(KIT_DIR)/src/monitor.c $(wildcard $(KIT_DIR)/inclu
 KIT_MONITOR_OBJS := $(KIT_BUILD)/kit_monitor.o $(KIT_BUILD)/kit_irx_ps2dev9.o $(KIT_BUILD)/kit_irx_netman.o \
                     $(KIT_BUILD)/kit_irx_smap.o $(KIT_BUILD)/kit_irx_ps2ip_nm.o $(KIT_BUILD)/kit_irx_rgmon.o \
                     $(KIT_IOP_OBJ)
+# 0.9.1: para quem monta o monitor sem o kit.mk (script do port), a lista vem daqui:
+#   make -s -f kit/kit.mk KIT_DIR=kit kit-lista-monitor   -> uma linha por item: "fonte <c>", "irx_sdk <nome>",
+#   "irx_kit rgmon" (o rgmon.irx sai de iop/rgmon); conferência do FileSiz: kit/ferramentas/confere_irx.py
+KIT_MONITOR_FONTES  := src/monitor.c src/iop.c
+KIT_MONITOR_IRX_SDK := ps2dev9 netman smap ps2ip-nm
+.PHONY: kit-lista-monitor
+kit-lista-monitor:
+	@for f in $(KIT_MONITOR_FONTES); do echo "fonte $$f"; done
+	@for f in $(KIT_MONITOR_IRX_SDK); do echo "irx_sdk $$f"; done
+	@echo "irx_kit rgmon"
 # ps2ip-nm tem hífen: o nome no C vira ps2ip_nm_irx
 $(KIT_BUILD)/kit_irx_ps2ip_nm.c: $(PS2SDK)/iop/irx/ps2ip-nm.irx
 	@mkdir -p $(@D)
@@ -83,6 +93,6 @@ $(KIT_BUILD)/kit_iop/rgmon.irx: $(wildcard $(KIT_RGMON)/src/*) $(KIT_RGMON)/Make
 	    IOP_INCS="-I$(KIT_RGMON)/src -I$(PS2SDK)/iop/include -I$(PS2SDK)/common/include"
 	@# mesmo cuidado do audsrv (0.3.1): FileSiz do LOAD múltiplo de 4, senão o IOP do console trava;
 	@# IRX reprovado é apagado, para o próximo make não embutir (revisão 03/12)
-	@python3 -c "import struct,sys;d=open(sys.argv[1],'rb').read();po=struct.unpack_from('<I',d,28)[0];es,n=struct.unpack_from('<HH',d,42);ph=[struct.unpack_from('<8I',d,po+i*es) for i in range(n)];bad=[hex(p[4]) for p in ph if p[0]==1 and p[4]%4];sys.exit('ERRO: IRX com FileSiz nao multiplo de 4 ('+','.join(bad)+'): o IOP do console trava ao carregar' if bad else 0)" $@ || { rm -f $@; exit 1; }
+	@python3 $(KIT_DIR)/ferramentas/confere_irx.py $@ || { rm -f $@; exit 1; }
 $(KIT_BUILD)/kit_irx_rgmon.c: $(KIT_BUILD)/kit_iop/rgmon.irx
 	$(PS2SDK)/bin/bin2c $< $@ rgmon_irx

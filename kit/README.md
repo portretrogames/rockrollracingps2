@@ -22,6 +22,8 @@ ferramentas/sincronizar.sh --sem-snes "../Playstation 1/Tekken 3/Codigo/kit"
 ferramentas/sincronizar.sh --sem-ps1 "../SNES/Rock n' Roll Racing/Codigo/kit"
 # SOTN: sem a camada ps1/ (licença PolyForm NC não combina com a AGPL dele)
 ferramentas/sincronizar.sh --sem-ps1 --sem-snes "../Playstation 1/Castlevania Symphony of the Night/Codigo/kit"
+# Digimon (WonderSwan Color): só a base PS2 (03/12/2026; antes era cópia manual da 0.3.4)
+ferramentas/sincronizar.sh --sem-ps1 --sem-snes "../wander sawn color/Digimon - Anode Tamer & Cathode Tamer - Veedramon Version/Codigo/kit"
 # conferir que a cópia não foi editada (o check.sh dos ports roda isto):
 ferramentas/sincronizar.sh --conferir [--sem-ps1] [--sem-snes] <kit do port>
 ```
@@ -38,7 +40,7 @@ Toda mudança no kit vai com o registro, no mesmo commit da base:
 3. o resumo datado também em
    `PORT RETROGAMES/PS2/Playstation 2/_ESTUDO/ESTUDO_KIT_PS2_PORT.md`;
 4. `ferramentas/sincronizar.sh` em **todos** os ports que usam a base (Tekken 3 com
-   `--sem-snes`, SOTN com `--sem-ps1 --sem-snes`, Rock n' Roll Racing com `--sem-ps1`)
+   `--sem-snes`, SOTN e Digimon com `--sem-ps1 --sem-snes`, Rock n' Roll Racing com `--sem-ps1`)
    e commit da cópia em cada um, para o `check.sh` deles continuar passando.
 
 ### Um agente atualiza, os outros ficam sabendo

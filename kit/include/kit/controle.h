@@ -43,6 +43,13 @@ typedef struct {
 
 /* Abre 'portas' portas (1 ou 2). Devolve quantas abriram (0 = nenhuma:
  * o programa decide se segue sem controle). */
+/* 0.9.1: chamar ANTES de kit_controle_iniciar. 1 = módulos X da BIOS (rom0:XSIO2MAN e rom0:XPADMAN; o cartão
+ * passa a usar rom0:XMCMAN/XMCSERV e mcInit(MC_TYPE_XMC)), como os jogos comerciais carregam e o modo ISO do
+ * OPL espera (exigência medida no RnRR). Se a BIOS não tiver o XSIO2MAN, cai nos comuns (SIO2MAN/PADMAN).
+ * Padrão 0: tudo como antes. */
+void kit_controle_modulos_x(int sim);
+/* 1 se os módulos X ficaram carregados (o cartão segue a mesma escolha). */
+int kit_controle_usa_x(void);
 int kit_controle_iniciar(int portas);
 
 /* Lê a porta (0 ou 1); chamar uma vez por quadro. Devolve e->conectado. */

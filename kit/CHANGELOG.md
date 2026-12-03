@@ -1,5 +1,20 @@
 # Changelog — ps2-port-kit
 
+## 0.9.1 — 03/12/2026 (pedidos do relatório do RnRR)
+- **Módulos X da BIOS:** `kit_controle_modulos_x(1)` antes de `kit_controle_iniciar` carrega `rom0:XSIO2MAN`/
+  `XPADMAN`, e o `kit_cartao_iniciar` passa a usar `XMCMAN` (com `SECRMAN` se faltar)/`XMCSERV` e
+  `mcInit(MC_TYPE_XMC)` — o arranjo dos jogos comerciais, que o modo ISO do OPL espera (exigência medida no RnRR).
+  BIOS sem `XSIO2MAN` cai nos comuns. `kit_controle_usa_x()` diz o que ficou. Padrão 0: nada muda para quem não pede.
+  PS2 real (teste à parte, `host:`): com e sem X, as duas portas abrem e o cartão da porta 1 é lido.
+- **Monitor fora do kit.mk:** `make -s -f kit/kit.mk KIT_DIR=kit kit-lista-monitor` lista as fontes e os IRX do
+  monitor; `ferramentas/confere_irx.py` faz a conferência do FileSiz múltiplo de 4 (o `kit.mk` passou a usá-lo; antes
+  eram duas cópias em uma linha, e o script do RnRR tinha a terceira).
+- **Bancada:** `ferramentas/bancada/abrir_ps2link_mc0.sh` — o ambiente vence o `bancada.conf` (`PS2LINK_POS=6 bash
+  ...` usa 6; achado da revisão do RnRR). Novo `ferramentas/bancada/desligar_ps2.sh`: `ps2ctl off` e confere pela
+  captura (`ps2tela --sinal`, "No Signal" da UGREEN) que desligou; tenta de novo; sai 3 se continuar ligado. O
+  `rgforge` usa no fim. Pede o `ps2tela` novo (AUTOMACAO_PS2: `--sinal` e vigia que reabre a captura quando ela
+  congela na troca de modo de vídeo) instalado pelo `instalar.sh` (sudo).
+
 ## 0.9.0 — 03/12/2026 (desembaraçar D, E, F)
 - **D — camada SNES:** `snes/desenho.h` com a paleta comum (`KSNES_DOURADO`, `_TEXTO`, `_CINZA`, `_BRANCO`) e o
   corpo do `fill()` (`KSNES_FILL_CORPO`), antes copiados em `abertura/intro.c` e `ajustes/formato.c`. É macro e não

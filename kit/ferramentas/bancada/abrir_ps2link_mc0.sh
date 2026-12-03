@@ -10,7 +10,11 @@
 set -euo pipefail
 # Configuração da bancada num lugar só (kit 0.7.1): ~/.config/retrogames/bancada.conf
 CONF="${RG_BANCADA_CONF:-$HOME/.config/retrogames/bancada.conf}"
+# O ambiente vence o arquivo (0.9.1, revisão do RnRR): PS2LINK_POS=6 bash abrir_ps2link_mc0.sh usa 6.
+_amb_pos="${PS2LINK_POS-}"; _amb_ip="${PS2_IP-}"
 [ -f "$CONF" ] && . "$CONF"
+[ -n "$_amb_pos" ] && PS2LINK_POS="$_amb_pos"
+[ -n "$_amb_ip" ] && PS2_IP="$_amb_ip"
 IP="${PS2HOSTNAME:-${PS2_IP:-192.168.18.250}}"
 [[ "${PS2LINK_POS:-5}" =~ ^[1-9][0-9]?$ ]] || { echo "PS2LINK_POS deve ser a posicao da pasta (1-99)"; exit 1; }
 pkill -x ps2client 2>/dev/null || true   # -x: so o processo ps2client (um -f casaria com o shell que chamou)
