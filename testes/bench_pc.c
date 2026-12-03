@@ -262,7 +262,14 @@ static int le_roteiro(const char *texto, Passo *rot, unsigned max) {
 #include "gs_pc.h"
 static unsigned gs_quadros_dif;
 #endif
-int main(int argc, char **argv) {
+/* 03/12/2026: no PS2 o main de verdade e o do fim do arquivo (ele nunca volta: veja la). */
+#ifdef _EE
+#define BENCH_MAIN bench_main
+static int fim_impresso;   /* o "fim do bench" ja saiu */
+#else
+#define BENCH_MAIN main
+#endif
+int BENCH_MAIN(int argc, char **argv) {
     if (argc < 3) {
         fprintf(stderr, "uso: %s rom.sfc quadros [pasta] [roteiro]\n", argv[0]);
         return 2;
@@ -630,11 +637,23 @@ int main(int argc, char **argv) {
     printf("fim do bench: %s\n", erro ? "ERRO" : "OK");
     fflush(stdout);
 #ifdef _EE
-    /* 03/12/2026: no PS2 fica aqui. Saindo do main o console vai ao navegador do sistema, sem a rede
-       do PS2LINK: o desligar_ps2.sh do kit so tem a captura para decidir, e no navegador o primeiro
-       "off" da ps2bot nao desligou (duas vezes; ele volta ao menu). Parado aqui, o ping segue
-       respondendo e o medir_ps2.sh desliga pelo caminho do ping (que confere e repete). */
-    { extern int SleepThread(void); for (;;) SleepThread(); }
+    fim_impresso = 1;
 #endif
     return erro;
 }
+
+#ifdef _EE
+/* No PS2 o bench nao volta: saindo do main o console vai ao navegador do sistema, sem a rede do
+   PS2LINK, e o desligar_ps2.sh do kit so tem a captura para decidir; no navegador o primeiro "off"
+   da ps2bot nao desligou (duas vezes em 03/12/2026: ele volta ao menu). Parado aqui, o ping segue
+   e o medir_ps2.sh desliga pelo caminho do ping, que confere e repete. Tambem nas saidas antes do
+   fim (argumento ruim, ROM que nao abriu): elas ganham a linha "fim do bench: ERRO", que o
+   medir_ps2.sh espera (revisao 03/12/2026). */
+int main(int argc, char **argv) {
+    extern int SleepThread(void);
+    int r = bench_main(argc, argv);
+    if (!fim_impresso) printf("fim do bench: ERRO (saiu com %d antes do fim)\n", r);
+    fflush(stdout);
+    for (;;) SleepThread();
+}
+#endif
