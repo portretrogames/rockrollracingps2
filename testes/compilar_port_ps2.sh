@@ -62,11 +62,16 @@ for n in "${IRX_LISTA[@]}"; do
 done
 # Modulos do kit que o port usa sempre (desembaracar C): iop.c (reinicio do IOP e carga dos IRX),
 # controle.c e cartao.c. Compilados como o kit.mk compila (-O2), nas tres versoes, depois do monitor.
+# Duas copias de cada (kit 0.9.4): KIT_OBJS_LOG com as mensagens (RNRR_LOG.ELF e RNRR_MON.ELF) e KIT_OBJS
+# com -DKIT_SEM_PRINTF (o RNRR.ELF de lancamento, sem log; kit/saida.h).
 KIT_FONTES=(src/iop.c src/controle.c src/cartao.c)
-kit_objeto() {   # kit_objeto <src/x.c>: compila kit/<src/x.c> em irx/kit_x.o e poe no IRX_OBJS
-  local o="$SAI/irx/kit_$(basename "$1" .c).o"
-  mips64r5900el-ps2-elf-gcc -D_EE -G0 -O2 -Wall ${FL_MON[@]+"${FL_MON[@]}"} -I"$AQUI/kit/include" "${PS2INC[@]}" -c "$AQUI/kit/$1" -o "$o"
-  IRX_OBJS+=("$o")
+KIT_OBJS=(); KIT_OBJS_LOG=()
+mkdir -p "$SAI/irx/sem_printf"
+kit_objeto() {   # kit_objeto <src/x.c>: compila kit/<src/x.c> em irx/kit_x.o e irx/sem_printf/kit_x.o
+  local b="kit_$(basename "$1" .c).o" fl=(-D_EE -G0 -O2 -Wall ${FL_MON[@]+"${FL_MON[@]}"} -I"$AQUI/kit/include" "${PS2INC[@]}")
+  mips64r5900el-ps2-elf-gcc "${fl[@]}" -c "$AQUI/kit/$1" -o "$SAI/irx/$b"
+  mips64r5900el-ps2-elf-gcc "${fl[@]}" -DKIT_SEM_PRINTF -c "$AQUI/kit/$1" -o "$SAI/irx/sem_printf/$b"
+  KIT_OBJS_LOG+=("$SAI/irx/$b"); KIT_OBJS+=("$SAI/irx/sem_printf/$b")
 }
 if [ "$MONITOR" = 1 ]; then
   # Fontes e IRX do monitor: a lista e a do kit (kit.mk, alvo kit-lista-monitor, kit 0.9.1), uma linha por
@@ -162,11 +167,11 @@ liga() {   # liga <saida.elf> <objetos...>
   local saida="$1"; shift
   ( cd "$SAI"
     mips64r5900el-ps2-elf-g++ -Tlinkfile_rnrr.ld -G0 -Wl,--gc-sections,-zmax-page-size=128 \
-      -L"$PS2SDK/ee/lib" -L"$PS2SDK/ports/lib" -L"$GSKIT/lib" "${@#"$SAI/"}" "${IRX_OBJS[@]#"$SAI/"}" \
+      -L"$PS2SDK/ee/lib" -L"$PS2SDK/ports/lib" -L"$GSKIT/lib" "${@#"$SAI/"}" \
       -lgskit -ldmakit -ldma -lpatches -lpad -lmc -laudsrv -ldebug -lunzip -lz -lm -o "$saida" )
 }
-liga game.elf "${OBJS[@]}"
-liga game_log.elf "${OBJS_LOG[@]}"
+liga game.elf "${OBJS[@]}" "${IRX_OBJS[@]}" "${KIT_OBJS[@]}"            # kit sem printf (lancamento)
+liga game_log.elf "${OBJS_LOG[@]}" "${IRX_OBJS[@]}" "${KIT_OBJS_LOG[@]}"
 mips64r5900el-ps2-elf-size "$SAI/game.elf" "$SAI/game_log.elf"
 if [ "$MONITOR" = 1 ]; then
   mips64r5900el-ps2-elf-strip --strip-all -o "$DESTINO/RNRR_MON.ELF" "$SAI/game_log.elf"
