@@ -171,7 +171,7 @@ static void seta(int x, int cy, int dir, uint32_t cor) {
 
 typedef struct {
   const char *titulo, *jogar, *rotulo[4], *idioma[2], *rodape, *contagem, *video_txt[2][2],
-      *tela_txt[2], *redondo[2], *idioma_txt[2], *idioma_tela, *trap_txt[3], *trap_nenhuma,
+      *tela_txt[2], *redondo[2], *so_480p[2], *idioma_txt[2], *idioma_tela, *trap_txt[3], *trap_nenhuma,
       *trap_ligadas, *trap_sem, *jogar_txt[3], *aplica;
 } Textos;
 
@@ -183,6 +183,7 @@ static const Textos kTextos[2] = {
      {"480p: cabo componente ou adaptador HDMI.", "No cabo AV não aparece; volta sozinho."}},
     {"4:3: TV de tubo ou em 4:3.", "16:9: faixas pretas dos lados."},
     {"O círculo fica redondo", "com a TV no modo certo."},
+    {"O 16:9 é só no 480p.", "No 240p a imagem fica 4:3."},
     {"Jogo e menus em português.", "Jogo e menus em inglês."}, "Esta tela também muda.",
     {"Códigos do arquivo TRAPACAS.TXT (ao lado", "do save). X abre a lista.",
      "No jogo: L2+R2+SELECT."},
@@ -198,6 +199,7 @@ static const Textos kTextos[2] = {
      {"480p: component cable or HDMI adapter.", "Not on the AV cable; it comes back."}},
     {"4:3: CRT or TV set to 4:3.", "16:9: black bars on the sides."},
     {"The circle is round", "in the right TV mode."},
+    {"16:9 is only for 480p.", "On 240p the picture is 4:3."},
     {"Game and menus in Portuguese.", "Game and menus in English."}, "This screen changes too.",
     {"Codes from the TRAPACAS.TXT file (next", "to the save). X opens the list.",
      "In game: L2+R2+SELECT."},
@@ -208,6 +210,9 @@ static const Textos kTextos[2] = {
   },
 };
 
+/* 16:9 só no 480p (0.9.6): no 240p a linha Tela fica em 4:3, cinza e sem setas */
+static bool tela_fixa(const Ajustes *a) { return !formato_16_9_vale(a->video); }
+
 enum { LX = 28, LW = W - 56, LINHA_Y = 42, LINHA_H = 16, LINHA_PASSO = 18, VALOR_X = 152 };
 
 static const char *valor(const Textos *t, const Ajustes *a, int linha) {
@@ -215,7 +220,7 @@ static const char *valor(const Textos *t, const Ajustes *a, int linha) {
   static char trap[32];
   switch (linha) {
   case AJUSTE_VIDEO: return videos[a->video == 1];
-  case AJUSTE_TELA: return a->tela ? "16:9" : "4:3";
+  case AJUSTE_TELA: return a->tela && !tela_fixa(a) ? "16:9" : "4:3";
   case AJUSTE_TRAPACAS:
     if (a->trapacas_total <= 0) return t->trap_sem;
     if (a->trapacas <= 0) return t->trap_nenhuma;
@@ -232,9 +237,11 @@ static void linha_ajuste(const Textos *t, const Ajustes *a, int linha, int frame
   contorno(LX, y, LW, LINHA_H, marcada ? 2 : 1, marcada ? DOURADO : BORDA);
   texto(LX + 9, y + 4, t->rotulo[linha], marcada ? DOURADO : AZUL_CLARO, 1);
   int fim = LX + LW - 8;
-  texto_em(VALOR_X, fim - VALOR_X, y + 4, valor(t, a, linha), marcada ? BRANCO : TEXTO);
+  bool sem = linha == AJUSTE_TELA && tela_fixa(a);
+  texto_em(VALOR_X, fim - VALOR_X, y + 4, valor(t, a, linha), sem ? CINZA : marcada ? BRANCO : TEXTO);
   uint32_t cor = marcada ? DOURADO : BORDA;
   int pulo = marcada && (frame / 15) % 2 ? 1 : 0;
+  if (sem) return;  /* sem setas: só 4:3 no 240p */
   if (linha != AJUSTE_TRAPACAS) seta(VALOR_X + 2 - pulo, y + LINHA_H / 2, -1, cor);
   seta(fim - 6 + pulo, y + LINHA_H / 2, 1, cor);
 }
@@ -261,17 +268,19 @@ static void painel(const Textos *t, const Ajustes *a) {
     texto(tx, l3, t->aplica, CINZA, 1);
     break;
   case AJUSTE_TELA: {
-    tv(x + 6, y + 6, a->tela);
+    const bool larga = a->tela && !tela_fixa(a);
+    tv(x + 6, y + 6, larga);
     /* Pixels do quadro: 320 colunas na largura de uma TV 4:3 e 224 linhas
        na altura, entao cada pixel e 0,93 vez mais estreito do que alto. Na
        TV em modo 16:9 a imagem e esticada 4/3 e ele passa a 1,24. */
-    const float ry = 13.0f, rx = ry / (a->tela ? 0.9333f * 4.0f / 3.0f : 0.9333f);
+    const float ry = 13.0f, rx = ry / (larga ? 0.9333f * 4.0f / 3.0f : 0.9333f);
     int cx = x + 76, cy = y + h / 2;
     elipse(cx, cy, rx, ry, DOURADO);
     fill(cx - 1, cy - 1, 3, 3, DOURADO);
-    texto(x + 98, l1, t->tela_txt[a->tela], BRANCO, 1);
-    texto(x + 98, l2, t->redondo[0], TEXTO, 1);
-    texto(x + 98, l3, t->redondo[1], TEXTO, 1);
+    texto(x + 98, l1, t->tela_txt[larga], BRANCO, 1);
+    const char *const *l = tela_fixa(a) ? t->so_480p : t->redondo;
+    texto(x + 98, l2, l[0], tela_fixa(a) ? LARANJA : TEXTO, 1);
+    texto(x + 98, l3, l[1], tela_fixa(a) ? LARANJA : TEXTO, 1);
     break;
   }
   case AJUSTE_IDIOMA:

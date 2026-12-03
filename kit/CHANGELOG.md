@@ -1,5 +1,14 @@
 # Changelog — ps2-port-kit
 
+## 0.9.6 — 03/12/2026 (16:9 só no 480p)
+- Decisão do Guilherme para todos os ports (como no Mario v0.14.1; no RnRR em 765b707/6e816b5): **16:9 só no
+  480p**. No 240p cada pixel do SNES no 16:9 fica com 1,5 ponto (largura 512, colunas de 1 e 2 pontos) ou 3,75
+  (1280). `snes/ajustes/formato.h`: `formato_16_9_vale(video)`; `formato.c`: no 240p a linha Tela mostra 4:3 em
+  cinza, sem setas, e o painel diz "O 16:9 é só no 480p. / No 240p a imagem fica 4:3." (EN também); a escolha
+  16:9 fica guardada e volta no 480p. O port continua decidindo o vídeo e a troca da opção (use
+  `formato_16_9_vale`). Conferido renderizando a AJUSTES no PC (240p e 480p).
+- Ports de PS1 do kit (Tekken 3, SOTN, Digimon) não têm opção 16:9: nada a mudar. Fora do kit, o Yu-Gi-Oh tem.
+
 ## 0.9.5 — 03/12/2026 (relatório do RnRR depois da 0.9.4)
 - `desligar_ps2.sh`: a prova principal de "ligado" passa a ser o contador de leituras dos controles da ps2bot
   (`ps2ctl status`, `p1/p2_leituras` sobe com o PS2 lendo os controles — OSD, uLaunchELF, jogos), mais o ping (o

@@ -10,13 +10,19 @@
    240p ou 480p, e sairam a suavizacao e as scanlines. */
 enum { FORMATO_W = 320, FORMATO_H = 224 };
 
+/* 16:9 só no 480p (kit 0.9.6, decisão do Guilherme para todos os ports, como no Mario v0.14.1): no 240p cada
+   pixel do SNES no 16:9 fica com 1,5 ponto (largura 512, colunas de 1 e 2 pontos) ou 3,75 (1280). No 240p o jogo
+   fica em 4:3 e a escolha 16:9 continua guardada, valendo de novo no 480p. A tela AJUSTES já mostra assim
+   (linha Tela em cinza, sem setas, com o aviso); o port usa isto para o vídeo e para não trocar a opção. */
+static inline int formato_16_9_vale(int video) { return video == 1; }
+
 /* Linhas da tela AJUSTES, de cima para baixo. */
 enum { AJUSTE_VIDEO, AJUSTE_TELA, AJUSTE_IDIOMA, AJUSTE_TRAPACAS, AJUSTE_JOGAR, AJUSTE_LINHAS };
 
 typedef struct {
   int linha;     /* AJUSTE_* marcada */
   int video;     /* 0 = 240p, 1 = 480p (os mesmos numeros de files.h) */
-  int tela;      /* 0 = 4:3, 1 = 16:9 */
+  int tela;      /* 0 = 4:3, 1 = 16:9 (escolha guardada; só vale no 480p, ver formato_16_9_vale) */
   int idioma;    /* 0 = portugues, 1 = ingles (os textos da tela tambem) */
   int segundos;  /* comeca sozinho em tantos segundos; < 0 sem contagem */
   int trapacas, trapacas_total;  /* ligadas / no arquivo (0 = sem arquivo) */
