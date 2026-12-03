@@ -24,9 +24,11 @@ KIT_IOP_OBJ := $(KIT_BUILD)/kit_iop.o
 KIT_OBJS  := $(KIT_BUILD)/kit_controle.o $(KIT_BUILD)/kit_cartao.o $(KIT_BUILD)/kit_armazenamento.o \
              $(KIT_BUILD)/kit_diagnostico.o $(KIT_BUILD)/kit_som.o $(KIT_IRX_OBJS) $(KIT_IOP_OBJ)
 
+# 0.9.4: KIT_SEM_PRINTF=1 cala as mensagens dos módulos do kit (ELF de lançamento sem log; kit/saida.h)
+KIT_CFLAGS_EXTRA := $(if $(filter 1,$(KIT_SEM_PRINTF)),-DKIT_SEM_PRINTF)
 $(KIT_BUILD)/kit_%.o: $(KIT_DIR)/src/%.c $(wildcard $(KIT_DIR)/include/kit/*.h)
 	@mkdir -p $(@D)
-	$(EE_CC) -D_EE -G0 -O2 -Wall $(KIT_INCS) -I$(PS2SDK)/ee/include -I$(PS2SDK)/common/include -c $< -o $@
+	$(EE_CC) -D_EE -G0 -O2 -Wall $(KIT_CFLAGS_EXTRA) $(KIT_INCS) -I$(PS2SDK)/ee/include -I$(PS2SDK)/common/include -c $< -o $@
 
 $(KIT_BUILD)/kit_irx_%.c: $(PS2SDK)/iop/irx/%.irx
 	@mkdir -p $(@D)

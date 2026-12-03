@@ -9,6 +9,7 @@
 #include <sifrpc.h>
 #include <loadfile.h>
 #include <libmc.h>
+#include "kit/saida.h"     /* 0.9.4: printf some com -DKIT_SEM_PRINTF */
 
 /* flags do open do MCSERV (não os do newlib) e origem do mcSeek */
 enum { O_LER = 0x0001, O_ESCREVER_CRIAR = 0x0002 | 0x0200 };

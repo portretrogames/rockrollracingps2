@@ -9,6 +9,7 @@
 #include <sifrpc.h>
 #include "kit/diagnostico.h"     /* kit_relogio, kit_ms_desde */
 #include "kit/iop.h"
+#include "kit/saida.h"     /* 0.9.4: printf some com -DKIT_SEM_PRINTF */
 extern int fileXioInit(void);     /* o header do fileXio proíbe uso junto da newlib */
 
 static char mensagens[1024];

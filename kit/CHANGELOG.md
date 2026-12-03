@@ -1,5 +1,18 @@
 # Changelog — ps2-port-kit
 
+## 0.9.4 — 03/12/2026 (pedidos do RnRR depois do item C)
+- `desligar_ps2.sh` com duas provas: ping (rede do PS2LINK, testes por `host:`) e captura (`ps2tela --sinal`). Ligado
+  = ping responde OU a captura tem imagem; sem prova de que está ligado, não manda o `off` (que liga um PS2
+  desligado). Depois do off: se havia ping, espera o ping sumir (até 2 offs); senão, confere a captura e não manda
+  outro off às cegas. No RnRR em 240p a UGREEN mostra "No Signal" com o PS2 ligado, e o ps2tela antigo ficava num
+  quadro velho depois de desligar — por isso a captura sozinha errava. PS2 real: já desligado (nada feito),
+  uLaunchELF sem rede (desligou pela captura) e PS2LINK (desligou pelo ping), os três certos.
+- `KIT_SEM_PRINTF`: `kit/saida.h` (interno) faz as mensagens `printf` do controle, cartão, som e armazenamento
+  sumirem com `-DKIT_SEM_PRINTF` (no `kit.mk`: `KIT_SEM_PRINTF=1`) — para o ELF de lançamento sem log. Os textos de
+  estado (`kit_som_estado`, `kit_arm_mensagens`) continuam.
+- Fica como limitação conhecida (ERROS K12): BIOS com `XSIO2MAN` e sem `XPADMAN` (nenhuma conhecida) para em
+  "PADMAN falhou"; antes o RnRR caía num padman embutido.
+
 ## 0.9.3 — 03/12/2026
 - `desligar_ps2.sh`: o `off` da ps2bot segura o botão, e com o PS2 **já desligado** isso o **liga** (visto no PS2
   real). Agora confere primeiro pelo `ps2tela --sinal` e só manda o `off` se houver imagem. Pode ter sido a causa

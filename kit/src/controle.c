@@ -6,6 +6,7 @@
 #include <sifrpc.h>
 #include <loadfile.h>
 #include <libpad.h>
+#include "kit/saida.h"     /* 0.9.4: printf some com -DKIT_SEM_PRINTF */
 
 static char buf_porta[2][256] __attribute__((aligned(64)));
 static int  aberta[2];
