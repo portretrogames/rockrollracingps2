@@ -58,17 +58,9 @@
 #define RNRR_VERSAO "dev"
 #endif
 
-#define DECLARE_DRIVER(n) extern unsigned char n##_irx[]; extern unsigned int size_##n##_irx
-DECLARE_DRIVER(bdm);
-DECLARE_DRIVER(bdmfs_fatfs);
-DECLARE_DRIVER(usbd);
-DECLARE_DRIVER(usbmass_bd);
-DECLARE_DRIVER(sio2man);
-DECLARE_DRIVER(padman);
-DECLARE_DRIVER(mcman);
-DECLARE_DRIVER(mcserv);
-DECLARE_DRIVER(audsrv);
-DECLARE_DRIVER(freesd);
+#include "irx_lista.h"   /* desembaracar D: a mesma lista que o compilar_port_ps2.sh embute */
+#define DECLARE_DRIVER(n) extern unsigned char n##_irx[]; extern unsigned int size_##n##_irx;
+RNRR_IRX_LISTA(DECLARE_DRIVER)
 
 static unsigned char pad_buf[2][256] __attribute__((aligned(64)));
 /* O quadro do jogo: sempre 256 colunas por 224 linhas (a textura tem TBW 4). */

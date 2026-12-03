@@ -47,8 +47,11 @@ FL_PS2=(-D_EE -G0 -O2 $([ "${EXATO:-0}" = 1 ] || echo -DRNRR_QUADRO) $([ "$SOM_S
 make -s -C "$AQUI/ps2/audsrv" IOP_BIN="../../${SAI#"$AQUI/"}/irx/audsrv.irx" \
   IOP_OBJS_DIR="../../${SAI#"$AQUI/"}/irx/audsrv_obj/" >/dev/null
 # Os outros modulos do IOP vem do PS2SDK; todos entram no ELF (bin2c), como no Mario.
+# A lista (e a ordem de ligacao) e a do ps2/irx_lista.h, a mesma que o main.c declara (desembaracar D).
+mapfile -t IRX_LISTA < <(sed -n 's/^ *X(\([a-z0-9_]*\)).*/\1/p' "$AQUI/ps2/irx_lista.h")
+(( ${#IRX_LISTA[@]} > 0 )) || { echo "ERRO: lista de IRX vazia (ps2/irx_lista.h)"; exit 1; }
 IRX_OBJS=()
-for n in bdm bdmfs_fatfs usbd usbmass_bd sio2man padman mcman mcserv freesd audsrv; do
+for n in "${IRX_LISTA[@]}"; do
   src="$PS2SDK/iop/irx/$n.irx"; [ "$n" = audsrv ] && src="$SAI/irx/audsrv.irx"
   [ -f "$src" ] || { echo "ERRO: falta $src"; exit 1; }
   bin2c "$src" "$SAI/irx/$n.c" "${n}_irx" >/dev/null
