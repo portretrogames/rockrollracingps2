@@ -1074,11 +1074,12 @@ static void tela_ajustes(KsnesOptions *o, bool contagem, const char *aviso, cons
     }
     if (saindo < 0 && contagem && frame >= 5 * 60) saindo = frame;
     a.segundos = contagem ? 5 - frame / 60 : -1;
-    /* 16:9 so no 480p: no 240p a linha Tela mostra 4:3 (a escolha fica guardada) e, marcada, o aviso */
+    /* 16:9 so no 480p: no 240p a linha Tela mostra 4:3 (a escolha fica guardada) e, marcada, o aviso
+       (por cima de um aviso de video que falhou, que volta ao sair da linha; revisao 03/12/2026) */
     Ajustes mostra = a;
     if (!a.video) {
       mostra.tela = 0;
-      if (a.linha == AJUSTE_TELA && !mostra.aviso) mostra.aviso = aviso_16_9[a.idioma == 1];
+      if (a.linha == AJUSTE_TELA) mostra.aviso = aviso_16_9[a.idioma == 1];
     }
     formato_ajustes(quadro, msx, &mostra, frame);
     int bright = frame < 15 ? frame * 128 / 15 : 128;
