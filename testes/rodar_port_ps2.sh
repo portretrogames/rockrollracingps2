@@ -11,9 +11,14 @@
 # Desliga o PS2 no fim (DEIXAR_LIGADO=1 nao desliga). Um teste por vez na bancada.
 set -euo pipefail
 AQUI="$(cd "$(dirname "$0")/.." && pwd)"
-# ps2run e ps2client pelo PATH; sem eles no PATH (shell nao interativo), a pasta padrao da bancada,
-# a mesma que o rgforge acrescenta (desembaracar E, 03/12/2026)
-command -v ps2run >/dev/null || export PATH="$HOME/PROJETOS/_BACKUPS/AUTOMACAO_PS2/pc:$PATH"
+# ferramentas da bancada pelo PATH; faltando alguma (shell nao interativo), a pasta padrao da bancada,
+# a mesma que o rgforge acrescenta (desembaracar E, 03/12/2026; revisao: o ps2tela tambem)
+for _c in ps2run ps2tela; do   # os dois que moram nessa pasta (o ps2ctl fica no /usr/local/bin)
+  command -v "$_c" >/dev/null || { export PATH="$HOME/PROJETOS/_BACKUPS/AUTOMACAO_PS2/pc:$PATH"; break; }
+done
+# O mesmo IP para o abrir_ps2link do kit e para o ps2run (que so le PS2HOSTNAME): o PS2_IP do
+# bancada.conf, se quem chamou nao deu PS2HOSTNAME (sem os dois, o padrao de cada ferramenta)
+[ -n "${PS2HOSTNAME:-}" ] || export PS2HOSTNAME="$(sed -n 's/^PS2_IP=//p' "${RG_BANCADA_CONF:-$HOME/.config/retrogames/bancada.conf}" 2>/dev/null | tail -n1)"
 SEG="${1:-60}"; ROT="${2:-port}"; BOT="${3:-}"
 # A versao com log: o log.txt depende das mensagens. ELF=... roda outro (ex. o RNRR.ELF sem log).
 ELF="${ELF:-$AQUI/../ELF OU ISO TESTE/APPS/RNRR/RNRR_LOG.ELF}"

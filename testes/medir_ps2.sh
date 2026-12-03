@@ -15,9 +15,14 @@ PASTA="$AQUI/build/bench_ps2$SUF"
 ROM="$AQUI/../ROM/Rock N' Roll Racing (USA).sfc"
 RESULT="$AQUI/../ELF OU ISO TESTE/resultados_video"
 SAIDA="$RESULT/bench_$(date +%Y-%m-%d_%H%M)_$ROT.txt"
-# ps2run pelo PATH; sem ele no PATH (shell nao interativo), a pasta padrao da bancada, a mesma que o
-# rgforge acrescenta (desembaracar E, 03/12/2026)
-command -v ps2run >/dev/null || export PATH="$HOME/PROJETOS/_BACKUPS/AUTOMACAO_PS2/pc:$PATH"
+# ferramentas da bancada pelo PATH; faltando alguma (shell nao interativo), a pasta padrao da bancada,
+# a mesma que o rgforge acrescenta (desembaracar E, 03/12/2026; revisao: o ps2tela tambem)
+for _c in ps2run ps2tela; do   # os dois que moram nessa pasta (o ps2ctl fica no /usr/local/bin)
+  command -v "$_c" >/dev/null || { export PATH="$HOME/PROJETOS/_BACKUPS/AUTOMACAO_PS2/pc:$PATH"; break; }
+done
+# O mesmo IP para o abrir_ps2link do kit e para o ps2run (que so le PS2HOSTNAME): o PS2_IP do
+# bancada.conf, se quem chamou nao deu PS2HOSTNAME (sem os dois, o padrao de cada ferramenta)
+[ -n "${PS2HOSTNAME:-}" ] || export PS2HOSTNAME="$(sed -n 's/^PS2_IP=//p' "${RG_BANCADA_CONF:-$HOME/.config/retrogames/bancada.conf}" 2>/dev/null | tail -n1)"
 LIMITE_S="${LIMITE_S:-$(( Q * 3 + 120 ))}"
 mkdir -p "$RESULT"
 bash "$AQUI/testes/compilar_bench_ps2.sh" >/dev/null

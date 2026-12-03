@@ -47,7 +47,7 @@ make -s -C "$AQUI/ps2/audsrv" IOP_BIN="../../${SAI#"$AQUI/"}/irx/audsrv.irx" \
   IOP_OBJS_DIR="../../${SAI#"$AQUI/"}/irx/audsrv_obj/" >/dev/null
 # Os outros modulos do IOP vem do PS2SDK; todos entram no ELF (bin2c), como no Mario.
 # A lista (e a ordem de ligacao) e a do ps2/irx_lista.h, a mesma que o main.c declara (desembaracar D).
-mapfile -t IRX_LISTA < <(sed -n 's/^ *X(\([a-z0-9_]*\)).*/\1/p' "$AQUI/ps2/irx_lista.h")
+mapfile -t IRX_LISTA < <(sed -n 's/^[[:space:]]*X(\([A-Za-z0-9_]\{1,\}\)).*/\1/p' "$AQUI/ps2/irx_lista.h")
 (( ${#IRX_LISTA[@]} > 0 )) || { echo "ERRO: lista de IRX vazia (ps2/irx_lista.h)"; exit 1; }
 IRX_OBJS=()
 for n in "${IRX_LISTA[@]}"; do

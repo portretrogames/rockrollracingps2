@@ -27,7 +27,10 @@
 #define JOGO_SNES_JUNTA(a, b) JOGO_SNES_JUNTA_(a, b)
 #define JOGO_SNES_TEXTO_(x) #x
 #define JOGO_SNES_TEXTO(x) JOGO_SNES_TEXTO_(x)
-#define JOGO_SNES_ROM_CRC     UINT32_C(JOGO_SNES_JUNTA(0x, JOGO_SNES_ROM_CRC_HEX))
+/* UINT32_C por uma macro intermediaria: na glibc ele cola o U direto no argumento (c ## U), sem
+   expandir o JUNTA antes; a newlib do PS2 aceitava sem isso (revisao 03/12/2026). */
+#define JOGO_SNES_U32_(x) UINT32_C(x)
+#define JOGO_SNES_ROM_CRC     JOGO_SNES_U32_(JOGO_SNES_JUNTA(0x, JOGO_SNES_ROM_CRC_HEX))
 #define JOGO_SNES_ROM_CRC_TXT JOGO_SNES_TEXTO(JOGO_SNES_ROM_CRC_HEX)
 
 /* Textos: abertura (duas linhas) e titulo da tela AJUSTES */
