@@ -35,19 +35,9 @@ desliga() {
   # So o cliente deste script (o ps2run faz exec do ps2client dentro do subshell).
   if [ -n "$PID" ]; then pkill -P "$PID" 2>/dev/null || true; kill "$PID" 2>/dev/null || true; fi
   rm -f "$PASTA/rom.sfc"
-  # o do kit (0.9.3): so manda o off se a captura vir imagem e confere depois (um "ps2ctl off" com o
-  # PS2 ja desligado LIGA o console). Ele decide pela captura, e a captura desta bancada erra com este
-  # jogo (03/12/2026: "No Signal" no 240p com o PS2 ligado, e o quadro velho congelado com ele ja
-  # desligado). Por isso a ultima palavra e a rede: pelo host: o PS2LINK continua respondendo ao ping
-  # enquanto o PS2 esta ligado; so com essa prova vai mais um off, e o ping confere.
-  if [ "${DEIXAR_LIGADO:-0}" != 1 ]; then
-    bash "$AQUI/kit/ferramentas/bancada/desligar_ps2.sh" || true
-    IP="${PS2HOSTNAME:-}"   # do bancada.conf (la em cima)
-    if [ -n "$IP" ] && ping -c2 -W2 "$IP" >/dev/null 2>&1; then
-      ps2ctl off >/dev/null 2>&1 || true; sleep 8
-      ! ping -c2 -W2 "$IP" >/dev/null 2>&1 || echo "aviso: o PS2 continua respondendo em $IP: desligue a mao"
-    fi
-  fi
+  # testes/desligar_port.sh: o desligar_ps2.sh do kit (0.9.3: nunca "ps2ctl off" as cegas; com o PS2 ja
+  # desligado ele LIGA) com a conferencia pela rede, porque a captura desta bancada erra com este jogo
+  [ "${DEIXAR_LIGADO:-0}" = 1 ] || bash "$AQUI/testes/desligar_port.sh" || echo "aviso: o PS2 pode ter ficado ligado"
 }
 trap desliga EXIT
 # Liga se estiver desligado (brilho da captura ~5-7 = sem sinal).

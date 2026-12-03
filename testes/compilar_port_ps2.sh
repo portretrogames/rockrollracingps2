@@ -46,7 +46,8 @@ FL_PS2=(-D_EE -G0 -O2 $([ "${EXATO:-0}" = 1 ] || echo -DRNRR_QUADRO) $([ "$SOM_S
 # Caminhos relativos: o make nao aceita os espacos do caminho do projeto.
 make -s -C "$AQUI/ps2/audsrv" IOP_BIN="../../${SAI#"$AQUI/"}/irx/audsrv.irx" \
   IOP_OBJS_DIR="../../${SAI#"$AQUI/"}/irx/audsrv_obj/" >/dev/null
-python3 "$AQUI/kit/ferramentas/confere_irx.py" "$SAI/irx/audsrv.irx" || exit 1   # FileSiz (conferencia do kit)
+# FileSiz do LOAD multiplo de 4 (conferencia do kit); reprovado e apagado, para o proximo make refazer
+python3 "$AQUI/kit/ferramentas/confere_irx.py" "$SAI/irx/audsrv.irx" || { rm -f "$SAI/irx/audsrv.irx"; exit 1; }
 # Os outros modulos do IOP vem do PS2SDK; todos entram no ELF (bin2c), como no Mario.
 # A lista (e a ordem de ligacao) e a do ps2/irx_lista.h, a mesma que o main.c declara (desembaracar D).
 mapfile -t IRX_LISTA < <(sed -n 's/^[[:space:]]*X(\([A-Za-z0-9_]\{1,\}\)).*/\1/p' "$AQUI/ps2/irx_lista.h")
