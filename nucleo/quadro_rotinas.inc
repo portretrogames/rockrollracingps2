@@ -212,7 +212,9 @@ static int q_locutor(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento, unsigned ze
         if (agora > m->scheduler.master_clock) m->scheduler.master_clock = agora;
         {
             MED_INI(tm);
+            Q_MON(3);
             g_loc.ativo = (uint8_t)js_v10_2_apu_locutor_pronto(&m->apu, m->scheduler.master_clock, (uint8_t)(x - 1u));
+            Q_MON(1);
             Q_MED_SOM_FIM(tm);
         }
         g_loc.zeros = (uint8_t)zeros; g_loc.x = x; g_loc.credito = 0;
@@ -234,9 +236,12 @@ static int q_locutor(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento, unsigned ze
             v = q_le(m, a);                                  /* LDA [$D9] */
         }
         /* o byte chega ao driver no fim da volta (o eco do contador) */
+        Q_MON(3);
         if (!js_v10_2_apu_locutor_byte(&m->apu, Q.base + Q.vclock + custo, v)) {
+            Q_MON(1);
             g_loc.ativo = 0; g_loc.falhou = x; break;
         }
+        Q_MON(1);
         if (!zeros) {                                        /* INC $D9 / INC $DA / INC $DB + LDA #$80 / STA $DA */
             virou = 0;
             if (++w[dp] == 0u && ++w[dp + 1u] == 0u) { w[dp + 2u]++; w[dp + 1u] = 0x80u; virou = 1; }

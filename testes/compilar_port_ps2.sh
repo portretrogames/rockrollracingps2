@@ -16,6 +16,12 @@ GSKIT="${GSKIT:-$PS2DEV/gsKit}"
 OPT="${OPT:--O3}"; JOBS="${JOBS:-$(nproc)}"; VERSAO="${VERSAO:-dev}"
 SAI="$AQUI/build/port_ps2"
 DESTINO="$AQUI/../ELF OU ISO TESTE/APPS/RNRR"
+# MONITOR=1 (03/12/2026, so para medir): o monitor de desempenho do kit 0.7.0 (kit/include/kit/monitor.h,
+# -DKIT_MONITOR, kit/src/monitor.c + ps2dev9/netman/smap/ps2ip-nm/rgmon.irx embutidos) num ELF de
+# TESTE a parte: so sai o RNRR_MON.ELF (com log); RNRR.ELF e RNRR_LOG.ELF nao sao tocados. Objetos
+# em build/port_ps2_mon. No PC: python3 kit/ferramentas/rgmon.py.
+MONITOR="${MONITOR:-0}"
+[ "$MONITOR" = 1 ] && SAI="$AQUI/build/port_ps2_mon"
 mkdir -p "$SAI/o" "$SAI/irx" "$DESTINO"
 
 PS2INC=(-I"$PS2SDK/ee/include" -I"$PS2SDK/common/include" -I"$PS2SDK/ports/include" -I"$GSKIT/include")
@@ -30,15 +36,16 @@ if [ -z "${SOM_SPU2:-}" ] && [ -n "${SOM_EXATO:-}" ]; then
 fi
 SOM_SPU2="${SOM_SPU2:-0}"
 [ "$SOM_SPU2" = 1 ] && OPT="$OPT -DRNRR_SOM_SPU2"
-FL_NUCLEO=(-D_EE -G0 $OPT -DSC_SMP_AOT=1 "${PS2INC[@]}" "${INC[@]}")
+FL_MON=(); [ "$MONITOR" = 1 ] && FL_MON=(-DKIT_MONITOR -I"$AQUI/kit/include")
+FL_NUCLEO=(-D_EE -G0 $OPT -DSC_SMP_AOT=1 "${PS2INC[@]}" "${INC[@]}" ${FL_MON[@]+"${FL_MON[@]}"})
 FL_PS2=(-D_EE -G0 -O2 $([ "${EXATO:-0}" = 1 ] || echo -DRNRR_QUADRO) $([ "$SOM_SPU2" = 1 ] && echo -DRNRR_SOM_SPU2 || true) -fno-strict-aliasing -fwrapv -Wall -Wextra -Wno-unknown-pragmas
         -DRNRR_VERSAO="\"$VERSAO\"" "${PS2INC[@]}" "${INC[@]}" -I"$AQUI/ps2" -I"$AQUI/kit/snes" -I"$AQUI/kit/snes/compat" -I"$AQUI/ps2/arquivos"
-        -I"$AQUI/ps2/audsrv/include")
+        -I"$AQUI/ps2/audsrv/include" ${FL_MON[@]+"${FL_MON[@]}"})
 
 # audsrv: sai do codigo em ps2/audsrv (PS2SDK com o volume do PCM corrigido, LEIA-ME.txt de la).
 # Caminhos relativos: o make nao aceita os espacos do caminho do projeto.
-make -s -C "$AQUI/ps2/audsrv" IOP_BIN=../../build/port_ps2/irx/audsrv.irx \
-  IOP_OBJS_DIR=../../build/port_ps2/irx/audsrv_obj/ >/dev/null
+make -s -C "$AQUI/ps2/audsrv" IOP_BIN="../../${SAI#"$AQUI/"}/irx/audsrv.irx" \
+  IOP_OBJS_DIR="../../${SAI#"$AQUI/"}/irx/audsrv_obj/" >/dev/null
 # Os outros modulos do IOP vem do PS2SDK; todos entram no ELF (bin2c), como no Mario.
 IRX_OBJS=()
 for n in bdm bdmfs_fatfs usbd usbmass_bd sio2man padman mcman mcserv freesd audsrv; do
@@ -48,6 +55,25 @@ for n in bdm bdmfs_fatfs usbd usbmass_bd sio2man padman mcman mcserv freesd auds
   mips64r5900el-ps2-elf-gcc -G0 -c "$SAI/irx/$n.c" -o "$SAI/irx/$n.o"
   IRX_OBJS+=("$SAI/irx/$n.o")
 done
+if [ "$MONITOR" = 1 ]; then
+  # rgmon.irx do kit (caminhos relativos: o make nao aceita os espacos do caminho do projeto)
+  rel_sai="${SAI#"$AQUI/"}"
+  ( cd "$AQUI" && mkdir -p "$rel_sai/irx/rgmon_obj" &&
+    make -s -f kit/iop/rgmon/Makefile IOP_BIN="$rel_sai/irx/rgmon.irx" IOP_OBJS_DIR="$rel_sai/irx/rgmon_obj/" \
+      IOP_SRC_DIR=kit/iop/rgmon/src/ IOP_INCS="-Ikit/iop/rgmon/src -I$PS2SDK/iop/include -I$PS2SDK/common/include" >/dev/null )
+  # o mesmo cuidado do kit.mk: FileSiz do LOAD multiplo de 4 (senao o IOP do console trava)
+  python3 -c "import struct,sys;d=open(sys.argv[1],'rb').read();po=struct.unpack_from('<I',d,28)[0];es,n=struct.unpack_from('<HH',d,42);ph=[struct.unpack_from('<8I',d,po+i*es) for i in range(n)];bad=[hex(p[4]) for p in ph if p[0]==1 and p[4]%4];sys.exit('ERRO: rgmon.irx com FileSiz nao multiplo de 4' if bad else 0)" "$SAI/irx/rgmon.irx"
+  for par in "ps2dev9:$PS2SDK/iop/irx/ps2dev9.irx" "netman:$PS2SDK/iop/irx/netman.irx" "smap:$PS2SDK/iop/irx/smap.irx" \
+             "ps2ip_nm:$PS2SDK/iop/irx/ps2ip-nm.irx" "rgmon:$SAI/irx/rgmon.irx"; do
+    n="${par%%:*}"; src="${par#*:}"
+    [ -f "$src" ] || { echo "ERRO: falta $src"; exit 1; }
+    bin2c "$src" "$SAI/irx/$n.c" "${n}_irx" >/dev/null
+    mips64r5900el-ps2-elf-gcc -G0 -c "$SAI/irx/$n.c" -o "$SAI/irx/$n.o"
+    IRX_OBJS+=("$SAI/irx/$n.o")
+  done
+  mips64r5900el-ps2-elf-gcc -D_EE -G0 -O2 -Wall -I"$AQUI/kit/include" "${PS2INC[@]}" -c "$AQUI/kit/src/monitor.c" -o "$SAI/irx/kit_monitor.o"
+  IRX_OBJS+=("$SAI/irx/kit_monitor.o")
+fi
 
 
 # Duas versoes, sempre (pedido do Guilherme, 02/12/2026; ps2/log.h):
@@ -116,6 +142,11 @@ liga() {   # liga <saida.elf> <objetos...>
 liga game.elf "${OBJS[@]}"
 liga game_log.elf "${OBJS_LOG[@]}"
 mips64r5900el-ps2-elf-size "$SAI/game.elf" "$SAI/game_log.elf"
+if [ "$MONITOR" = 1 ]; then
+  mips64r5900el-ps2-elf-strip --strip-all -o "$DESTINO/RNRR_MON.ELF" "$SAI/game_log.elf"
+  echo "ELF: $DESTINO/RNRR_MON.ELF ($VERSAO, com log e monitor; so para medir)"
+  exit 0
+fi
 mips64r5900el-ps2-elf-strip --strip-all -o "$DESTINO/RNRR.ELF" "$SAI/game.elf"
 mips64r5900el-ps2-elf-strip --strip-all -o "$DESTINO/RNRR_LOG.ELF" "$SAI/game_log.elf"
 echo "ELF: $DESTINO/RNRR.ELF ($VERSAO, sem log)"

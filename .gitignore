@@ -17,6 +17,7 @@ build/
 *.log
 saida*.txt
 gmon.out
+testes/monitor_*.csv
 revisoes/
 .equipe/
 __pycache__/

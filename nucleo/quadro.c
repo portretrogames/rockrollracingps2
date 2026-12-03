@@ -12,6 +12,16 @@
  * entao as esperas de eco do jogo fazem o SPC700 andar como no console. */
 #include "quadro.h"
 #include "ptbr.h"   /* PS2 v4m */
+/* PS2 (03/12/2026, medida): o monitor do kit 0.7.0 so no ELF de teste (MONITOR=1 no
+ * compilar_port_ps2.sh, -DKIT_MONITOR). Q_MON(n) passa a contar o tempo na secao n (ps2/main.c da
+ * os nomes): 1 = 65816 e o resto do nucleo, 2 = PPU -> GS (linhas e fim do quadro), 3 = som
+ * (SPC700 + DSP). Sem -DKIT_MONITOR some (CRC e ELF de lancamento iguais). */
+#ifdef KIT_MONITOR
+#include "kit/monitor.h"
+#define Q_MON(n) KIT_MARCA(n)
+#else
+#define Q_MON(n) ((void)0)
+#endif
 
 #include <stdlib.h>
 #include <string.h>
@@ -191,8 +201,10 @@ static void q_som_em_dia(void) {
     JSV10_2Machine *m = Q.m;
     uint64_t agora = Q.base + Q.vclock;
     MED_INI(tm);
+    Q_MON(3);
     if (agora > m->scheduler.master_clock) m->scheduler.master_clock = agora;
     js_v10_2_apu_sync(&m->apu, m->scheduler.master_clock);
+    Q_MON(1);
     Q_MED_SOM_FIM(tm);
     Q.info.sincronizacoes_som++;
 }
@@ -204,7 +216,9 @@ static uint8_t q_le_porta_som(uint8_t porta) {
     uint8_t v;
     MED_INI(tm);
     if (agora > m->scheduler.master_clock) m->scheduler.master_clock = agora;
+    Q_MON(3);
     if (js_v10_2_apu_sync_le(&m->apu, m->scheduler.master_clock, porta, &v) != JSV10_2_APU_OK) v = 0;
+    Q_MON(1);
     Q_MED_SOM_FIM(tm);
     Q.info.sincronizacoes_som++;
     return v;
@@ -447,7 +461,11 @@ static int q_eventos(void) {
         /* PS2 v4n: depois do NMI (o jogo reescreve as opcoes da pausa na VRAM nele), antes da
          * primeira linha desenhada */
         if (g_ptbr && Q.prox_linha == 1u) ptbr_mapas(&m->ppu);
-        if (Q.desenhar && Q.prox_linha >= 1u) js_v10_2_ppu_render_scanline(&m->ppu, Q.prox_linha, Q.prox_linha - 1u);
+        if (Q.desenhar && Q.prox_linha >= 1u) {
+            Q_MON(2);
+            js_v10_2_ppu_render_scanline(&m->ppu, Q.prox_linha, Q.prox_linha - 1u);
+            Q_MON(1);
+        }
         Q.vclock += quadro_hdma_linha(&Q.dma, Q.hdmaen, &g_qbarra);
         Q.prox_linha++;
         Q.info.linhas++;
@@ -456,7 +474,7 @@ static int q_eventos(void) {
     if (!Q.vblank_feito && Q.vclock >= Q_VBLANK * (uint32_t)Q_LINHA) {
         unsigned i;
         Q.vblank_feito = 1;
-        if (Q.desenhar && m->ppu.ps2_gs) m->ppu.ps2_gs->fim_quadro(m->ppu.ps2_gs_ctx, &m->ppu);
+        if (Q.desenhar && m->ppu.ps2_gs) { Q_MON(2); m->ppu.ps2_gs->fim_quadro(m->ppu.ps2_gs_ctx, &m->ppu); Q_MON(1); }
         /* com o GS a imagem nao passa pelo framebuffer (so no teste, que desenha os dois) */
         if (Q.desenhar && (!m->ppu.ps2_gs || m->ppu.ps2_gs_tambem_soft))
             memcpy(m->published_framebuffer, m->ppu.framebuffer, sizeof(m->published_framebuffer));
@@ -530,6 +548,7 @@ int js_quadro_roda(JSV10_2Machine *m, int desenhar, JSV10_2Stop *s) {
     JSStop v05;
     if (!m || Q.m != m) return 0;
     js_v10_2_stop_clear(s);
+    Q_MON(1);
     if (g_ptbr) ptbr_glifos(&m->ppu);   /* PS2 v4m: letras acentuadas na fonte que o jogo carregou */
     Q.desenhar = (uint8_t)(desenhar != 0);
     m->ppu.ps2_sem_desenho = (uint8_t)!Q.desenhar;
