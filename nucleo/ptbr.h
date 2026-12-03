@@ -19,5 +19,7 @@ int ptbr_rom(uint8_t *rom, size_t tam, int ligar);
  * "#" originais), troca os glifos dos simbolos que o jogo nao usa pelas letras acentuadas.
  * Chamada no comeco de cada quadro (js_quadro_roda). */
 void ptbr_glifos(JSV10_2Ppu *p);
+/* v4n: so os textos de mapas de tiles (LAPS, pausa); o quadro.c chama na primeira linha desenhada */
+void ptbr_mapas(JSV10_2Ppu *p);
 
 #endif

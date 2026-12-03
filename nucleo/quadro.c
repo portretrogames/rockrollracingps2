@@ -444,6 +444,9 @@ static int q_eventos(void) {
     /* linhas 0..224: desenha a linha (a 0 nao aparece) e depois roda o HDMA do HBlank dela,
      * que vale para a linha seguinte */
     while (Q.prox_linha <= Q_VISIVEIS && Q.vclock >= Q.prox_linha * (uint32_t)Q_LINHA + Q_PONTO_DESENHO) {
+        /* PS2 v4n: depois do NMI (o jogo reescreve as opcoes da pausa na VRAM nele), antes da
+         * primeira linha desenhada */
+        if (g_ptbr && Q.prox_linha == 1u) ptbr_mapas(&m->ppu);
         if (Q.desenhar && Q.prox_linha >= 1u) js_v10_2_ppu_render_scanline(&m->ppu, Q.prox_linha, Q.prox_linha - 1u);
         Q.vclock += quadro_hdma_linha(&Q.dma, Q.hdmaen, &g_qbarra);
         Q.prox_linha++;

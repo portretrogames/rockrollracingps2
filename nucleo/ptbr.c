@@ -184,6 +184,68 @@ static void troca_laps(JSV10_2Ppu *p) {
     }
 }
 
+/* v4n: a pausa da corrida ("GIVE UP?" / "YES NO", pedido do Guilherme): tambem sai de um mapa de
+ * tiles na BG3, com a fonte do jogo (A = 0x21, ? = 0x1F, codigo = letra - 0x20). Medido no PC:
+ * "GIVE UP?" na linha y, colunas x..x+7; "YES" na linha y+2 a partir de x+1 e "NO" a partir de x+5;
+ * a opcao escolhida pisca (o jogo apaga e reescreve os tiles dela). Vira "DESISTE?", "SIM" e "NAO"
+ * (com o A de til, o '*' da fonte, ptbr/textos_ptbr.py). NAO tem uma letra a mais: a coluna x+7 da
+ * linha de baixo; quando o jogo apaga o "NO" (piscando), ela e apagada junto. */
+static void poe(JSV10_2Ppu *p, uint8_t *d, uint8_t tile, uint8_t at) {
+    const unsigned b = (unsigned)(d - p->vram);
+    if (d[0] != tile) {
+        if (p->ps2_gs) p->ps2_gs->antes_vram(p->ps2_gs_ctx, p, (uint16_t)b);
+        d[0] = tile; p->vram_known[b] = 1u;
+    }
+    if (d[1] != at) {
+        if (p->ps2_gs) p->ps2_gs->antes_vram(p->ps2_gs_ctx, p, (uint16_t)(b + 1u));
+        d[1] = at; p->vram_known[b + 1u] = 1u;
+    }
+}
+static int tem(const uint8_t *w, const uint8_t *s, unsigned n, uint8_t at) {
+    unsigned j;
+    for (j = 0; j < n; j++) if (w[2u * j] != s[j] || w[2u * j + 1u] != at) return 0;
+    return 1;
+}
+static void troca_pausa(JSV10_2Ppu *p) {
+    static const uint8_t give[8] = {0x27, 0x29, 0x36, 0x25, 0x00, 0x35, 0x30, 0x1F};   /* GIVE UP? */
+    static const uint8_t desiste[8] = {0x24, 0x25, 0x33, 0x29, 0x33, 0x34, 0x25, 0x1F}; /* DESISTE? */
+    static const uint8_t yes[3] = {0x39, 0x25, 0x33}, sim[3] = {0x33, 0x29, 0x2D};     /* YES, SIM */
+    static const uint8_t no[2] = {0x2E, 0x2F}, nao[3] = {0x2E, 0x0A, 0x2F};            /* NO, NAO (A de til) */
+    const unsigned sc = p->registers[0x09];
+    const unsigned base = (sc & 0xFCu) << 9, telas = 1u + (sc & 1u) + ((sc >> 1) & 1u) + ((sc & 3u) == 3u);
+    const unsigned chr = ((unsigned)p->registers[0x0C] & 0x0Fu) << 13;
+    unsigned t, y, x;
+    /* como no troca_laps: so com a BG3 de texto (modo 0 ou 1) e a fonte do jogo na base dela */
+    if ((p->registers[0x05] & 7u) > 1u || crc16b(p->vram + ((chr + 0x21u * 16u) & 0xFFFFu)) != CRC_GLIFO_A) return;
+    for (t = 0; t < telas; t++) {
+        uint8_t *tela = p->vram + ((base + t * 2048u) & 0xFFFFu);
+        if ((uint8_t *)tela + 2048 > p->vram + 0x10000u) break;
+        for (y = 0; y + 2u < 32u; y++)
+            for (x = 0; x + 8u <= 32u; x++) {
+                uint8_t *w = tela + 2u * (y * 32u + x), *b = w + 2u * 64u;   /* b: a linha y+2 */
+                const uint8_t at = w[1];
+                if ((at & 0xC3u) || (w[0] != give[0] && w[0] != desiste[0])) continue;
+                if (!tem(w, give, 8, at) && !tem(w, desiste, 8, at)) continue;
+                {   unsigned j; for (j = 0; j < 8u; j++) poe(p, w + 2u * j, desiste[j], at); }
+                if (tem(b + 2u, yes, 3, at)) { unsigned j; for (j = 0; j < 3u; j++) poe(p, b + 2u * (1u + j), sim[j], at); }
+                if (tem(b + 10u, no, 2, at) && (b[14] == 0x00 || b[14] == 0x2F)) {
+                    unsigned j; for (j = 0; j < 3u; j++) poe(p, b + 2u * (5u + j), nao[j], at);
+                } else if (b[10] == 0x00 && b[12] == 0x00 && b[14] == 0x2F && b[15] == at) {
+                    poe(p, b + 14u, 0x00, at);   /* o jogo apagou o NO (piscando): o O do NAO sai junto */
+                }
+            }
+    }
+}
+
+/* v4n: os textos que saem de mapas de tiles (LAPS, a pausa). Tambem chamado na primeira linha
+ * desenhada (quadro.c): o jogo reescreve as opcoes da pausa na VRAM a cada NMI, que vem depois do
+ * comeco do js_quadro_roda; trocar so ali deixava "YES" e "NOO" na tela. */
+void ptbr_mapas(JSV10_2Ppu *p) {
+    if (!g_idx_ok) return;
+    troca_laps(p);
+    troca_pausa(p);
+}
+
 /* revisao (custo): a cada quadro, 16 bases. O "A" passa antes por uma conta barata (soma dos 16
  * bytes = 1551); o CRC so roda se ela bater. Num simbolo ja trocado (o glifo novo inteiro esta la)
  * nao se calcula CRC. */
@@ -191,7 +253,7 @@ static void troca_laps(JSV10_2Ppu *p) {
 void ptbr_glifos(JSV10_2Ppu *p) {
     unsigned base, k, i, soma;
     if (!g_idx_ok) return;
-    troca_laps(p);
+    ptbr_mapas(p);
     for (base = 0; base < 0x10000u; base += 0x1000u) {
         const uint8_t *a = p->vram + base + 0x21u * 16u;
         for (soma = 0, i = 0; i < 16u; i++) soma += a[i];
