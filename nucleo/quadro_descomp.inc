@@ -101,6 +101,41 @@ static int q_laco_atraso(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento) {
     return 1;
 }
 
+/* ---- 92:EEF1: LDA $4212 / BIT #$80 / BEQ EEF1 (A de 8 bits) ----
+ * PS2 (03/12/2026, medida no console com o monitor do kit): na tela de descanso (a bola que anda
+ * pela tela depois de ~5 min parado) o 65816 levava 15,3 ms por passo, e 84% das instrucoes eram
+ * este laco esperando o VBlank (~4.100 voltas por quadro; o jogo ficava a ~48 passos/s). O VBlank
+ * e um evento do quadro (q_proximo_evento), entao o bit 7 do $4212 nao muda antes do evento: as
+ * voltas inteiras que terminam antes dele vao de uma vez. A ultima leitura e feita de verdade (o
+ * bit 6, HBlank, depende do ponto da linha), no vclock do comeco da sua volta, como nos corpos. */
+static struct { uint8_t pronto, ok; uint32_t volta; } g_espvb_cic[4][2];
+
+static int q_laco_espera_vblank(JSV10_2Machine *m, JSCPU *cpu, uint32_t evento) {
+    const unsigned ctx = ((unsigned)cpu->p >> 4) & 3u, ms = m->memsel ? 1u : 0u;
+    const uint32_t reg = ((uint32_t)cpu->dbr << 16) | 0x4212u;
+    uint32_t volta, n;
+    uint8_t v;
+    if (!(cpu->p & JS_P_M) || !q_sistema(cpu->dbr)) return 0;   /* A de 8 bits e $4212 no I/O */
+    if (!g_espvb_cic[ctx][ms].pronto) {
+        const unsigned a = q_cic_ctx(0x92u, 0xEEF1u, ctx, ms), b = q_cic_ctx(0x92u, 0xEEF4u, ctx, ms),
+                       c = q_cic_ctx(0x92u, 0xEEF6u, ctx, ms);
+        g_espvb_cic[ctx][ms].volta = a + b + c; g_espvb_cic[ctx][ms].ok = (uint8_t)(a && b && c);
+        g_espvb_cic[ctx][ms].pronto = 1;
+    }
+    volta = g_espvb_cic[ctx][ms].volta;
+    if (!g_espvb_cic[ctx][ms].ok || Q.vclock + volta >= evento) return 0;
+    if (q_le_io(0x4212u) & 0x80u) return 0;   /* ja no VBlank: a volta sai pelo caminho normal */
+    n = (evento - 1u - Q.vclock) / volta;      /* voltas inteiras antes do evento (n >= 1) */
+    Q.vclock += (n - 1u) * volta;
+    v = q_le(m, reg);                          /* a leitura da ultima volta (bit 7 ainda 0) */
+    Q.vclock += volta;
+    cpu->a = (uint16_t)((cpu->a & 0xFF00u) | v);
+    cpu->p = (uint8_t)((cpu->p & (uint8_t)~JS_P_N) | JS_P_Z);   /* LDA: N = 0; BIT #$80: Z = 1 */
+    cpu->pc = 0xEEF1u;
+    Q.info.instrucoes += 3u * n;
+    return 1;
+}
+
 /* ---- 80:8429-84F6: descompressor ----
  * Interpretador so dessas instrucoes (listagem em build/mapa/funcoes/F_8083D9.txt e F_8084E0.txt).
  * Fica nele enquanto o PC estiver na regiao e a instrucao couber antes do evento; para antes do
