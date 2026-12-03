@@ -11,8 +11,12 @@ import struct, sys
 
 def ruins(caminho):
     d = open(caminho, 'rb').read()
+    if len(d) < 52 or d[:4] != b'\x7fELF' or d[4] != 1 or d[5] != 1:
+        return ['não é ELF32 little-endian']
     po = struct.unpack_from('<I', d, 28)[0]
     es, n = struct.unpack_from('<HH', d, 42)
+    if n == 0 or es < 32 or po + n * es > len(d):
+        return ['tabela de programas inválida']
     ph = [struct.unpack_from('<8I', d, po + i * es) for i in range(n)]
     return [hex(p[4]) for p in ph if p[0] == 1 and p[4] % 4]
 
@@ -24,8 +28,8 @@ def main():
     for c in sys.argv[1:]:
         b = ruins(c)
         if b:
-            print('ERRO: %s com FileSiz nao multiplo de 4 (%s): o IOP do console trava ao carregar' % (c, ','.join(b)),
-                  file=sys.stderr)
+            print('ERRO: %s reprovado (%s): IRX com FileSiz nao multiplo de 4 trava o IOP do console ao carregar'
+                  % (c, ','.join(b)), file=sys.stderr)
             falhou = 1
     return falhou
 

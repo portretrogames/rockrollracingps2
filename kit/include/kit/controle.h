@@ -48,7 +48,9 @@ typedef struct {
  * OPL espera (exigência medida no RnRR). Se a BIOS não tiver o XSIO2MAN, cai nos comuns (SIO2MAN/PADMAN).
  * Padrão 0: tudo como antes. */
 void kit_controle_modulos_x(int sim);
-/* 1 se os módulos X ficaram carregados (o cartão segue a mesma escolha). */
+/* 1 = XSIO2MAN carregado (o cartão usa XMCMAN/XMCSERV, mesmo se o XPADMAN tiver falhado: os dois
+ * combinam com o XSIO2MAN); 0 = módulos comuns; -1 = X pedido e kit_controle_iniciar ainda não carregou o
+ * SIO2MAN (o cartão recusa: chame o controle antes, como sempre foi a regra). */
 int kit_controle_usa_x(void);
 int kit_controle_iniciar(int portas);
 

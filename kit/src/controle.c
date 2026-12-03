@@ -39,7 +39,8 @@ static void pedir_analogico(int porta)
 
 static int pedir_x, usa_x;        /* 0.9.1: módulos X da BIOS (ver kit/controle.h) */
 void kit_controle_modulos_x(int sim) { pedir_x = sim != 0; }
-int kit_controle_usa_x(void) { return usa_x; }
+static int sio2_carregado;        /* XSIO2MAN ou SIO2MAN já no IOP */
+int kit_controle_usa_x(void) { return (pedir_x && !sio2_carregado) ? -1 : usa_x; }
 
 int kit_controle_iniciar(int portas)
 {
@@ -61,6 +62,7 @@ int kit_controle_iniciar(int portas)
                 if (r < 0) { printf("controle: SIO2MAN falhou (%d)\n", r); return 0; }
             }
             sio2man_ok = 1;
+            sio2_carregado = 1;
         }
         if (!padman_ok) {
             r = SifLoadModule(usa_x ? "rom0:XPADMAN" : "rom0:PADMAN", 0, NULL);

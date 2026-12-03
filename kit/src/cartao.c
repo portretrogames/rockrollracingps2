@@ -21,7 +21,9 @@ int kit_cartao_iniciar(void)
 {
     int r;
     if (pronto) return 1;
-    if (kit_controle_usa_x()) {          /* 0.9.1: mesma escolha do controle (kit/controle.h) */
+    int x = kit_controle_usa_x();      /* 0.9.1: mesma escolha do controle (kit/controle.h) */
+    if (x < 0) { printf("cartao: modulos X pedidos: inicie o controle antes do cartao\n"); return 0; }
+    if (x) {
         r = SifLoadModule("rom0:XMCMAN", 0, NULL);
         if (r < 0) {                       /* o XMCMAN precisa do SECRMAN; carrega se o reset o deixou de fora */
             SifLoadModule("rom0:SECRMAN", 0, NULL);

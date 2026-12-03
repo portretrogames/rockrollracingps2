@@ -1,5 +1,16 @@
 # Changelog — ps2-port-kit
 
+## 0.9.2 — 03/12/2026 (revisão da 0.9.1)
+- `desligar_ps2.sh`: só a resposta "nao" do `ps2tela --sinal` conta como desligado (erro ou demora do ps2tela = não
+  deu para saber, tenta de novo); até 3 tentativas; sai 3 também quando o `ps2ctl off` falha e não dá para conferir.
+  No PS2 real, num dos testes o console só desligou no 3º `off` — o defeito que o RnRR viu; agora o rgforge pega.
+- `kit_controle_usa_x()` devolve -1 com X pedido e o controle ainda não iniciado, e o `kit_cartao_iniciar` recusa
+  nesse caso (antes carregaria MCMAN comum com XSIO2MAN depois). Com o XPADMAN falhando, o cartão segue no X
+  (combina com o XSIO2MAN).
+- `confere_irx.py` confere o cabeçalho (ELF32 little-endian, tabela de programas dentro do arquivo).
+- Revisão: o achado "o confere_irx.py não chega aos ports" não procede (o `sincronizar.sh` leva `ferramentas/`).
+- PS2 real: teste com e sem módulos X de novo (as duas portas, cartão da porta 1 lido).
+
 ## 0.9.1 — 03/12/2026 (pedidos do relatório do RnRR)
 - **Módulos X da BIOS:** `kit_controle_modulos_x(1)` antes de `kit_controle_iniciar` carrega `rom0:XSIO2MAN`/
   `XPADMAN`, e o `kit_cartao_iniciar` passa a usar `XMCMAN` (com `SECRMAN` se faltar)/`XMCSERV` e
