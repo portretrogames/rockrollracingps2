@@ -1234,7 +1234,15 @@ int main(int argc, char **argv) {
      letras acentuadas na VRAM); em ingles a ROM fica como veio. */
   if (!ptbr_rom(rom, RNRR_ROM_BYTES, opcoes.idioma == 0)) LOG("RNRR: traducao nao aplicada (ROM diferente)\n");
 
-  ksnes_intro(gs, video.p480, sound, RNRR_VERSAO, 0);
+  /* kit 0.9.5: a abertura desenha na textura da tela de AJUSTES (320 x 224 CT32, livre agora e enviada de
+     novo a cada quadro de menu). Antes ela pedia 286.720 bytes ao gsKit: no 480p sobravam 81.920 e a
+     abertura era pulada ("Not enough VRAM"); no 240p ficava presa ate o proximo video_abre. */
+  _Static_assert(FORMATO_W * FORMATO_H * 4u >= KSNES_INTRO_VRAM_BYTES, "textura dos AJUSTES menor que a abertura");
+  /* no log, o comeco e o fim da abertura (pulada: as duas linhas juntas; mostrada: 8 s ate a tela de
+     apoio e mais ate o botao). O relogio do EE da a volta em 14,5 s, entao o tempo fica com quem le o log. */
+  LOG("RNRR: abertura: comeca\n");
+  ksnes_intro_em(gs, quadro_tex.Vram, video.p480, sound, RNRR_VERSAO, 0);
+  LOG("RNRR: abertura: terminou\n");
   video.wide = opcoes.tela == 1;
 #ifdef RNRR_CONTADORES_PORT
   contadores_liga();
