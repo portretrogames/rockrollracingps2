@@ -1,6 +1,12 @@
-# fontes_nucleo.sh - lista de fontes e includes do nucleo (usado por compilar_bench_*.sh).
+# fontes_nucleo.sh - lista de fontes e includes do nucleo (usado por compilar_bench_*.sh e compilar_port_ps2.sh).
 # Entrada: AQUI (pasta Codigo) e BASE (1 = runtime original da referencia, para comparar).
 # Saida: R (referencia), RT (runtime usado), INC (includes) e FONTES_NUCLEO (fontes).
+# ambiente_ps2: o ambiente do ps2dev para os scripts que compilam para o PS2 (desembaracar I,
+# 03/12/2026; antes o mesmo export estava no compilar_bench_ps2.sh e no compilar_port_ps2.sh).
+ambiente_ps2() {
+  export PS2DEV="${PS2DEV:-$HOME/ps2dev/ps2dev}" PS2SDK="${PS2SDK:-$HOME/ps2dev/ps2dev/ps2sdk}"
+  export PATH="$PS2DEV/bin:$PS2DEV/ee/bin:$PS2DEV/iop/bin:$PATH"
+}
 R="$AQUI/referencia/rnrr-recomp"
 [ -d "$R/generated/current/v10_2" ] || { echo "Falta a base em $R (git clone da recompilacao de Junior-Jones)"; exit 1; }
 if [ "${BASE:-0}" = 1 ]; then RT="$R/runtime"; else RT="$AQUI/nucleo"; fi

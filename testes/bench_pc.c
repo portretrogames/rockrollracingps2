@@ -308,6 +308,9 @@ int main(int argc, char **argv) {
     g_perfil_pc = calloc(1u << 24, sizeof(uint32_t));
     if (!g_perfil_pc) { fprintf(stderr, "sem memoria para o perfil\n"); return 1; }
 #endif
+    /* A mesma partida do ps2/jogo.c (rnrr_jogo_inicia: set_sink, power_on, js_quadro_liga). O bench nao
+     * usa a ponte porque tem os modos BASE/EXATO e o GS do PC; mudando a partida num, mude no outro
+     * (desembaracar I, 03/12/2026; o testes/teste_jogo_pc.c usa a ponte e confere os mesmos CRCs). */
     js_v10_2_apu_set_sink(som, NULL);
     if (!js_v10_2_power_on(&m, rom, JSV10_2_ROM_SIZE, NULL)) {
         fprintf(stderr, "power_on falhou\n");

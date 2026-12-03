@@ -60,6 +60,8 @@ static void desliga(void) {
   g_som = NULL, g_som_max = 0;
 }
 
+/* A partida (set_sink, power_on, js_quadro_liga) e repetida no testes/bench_pc.c, que nao usa esta
+   ponte (modos BASE/EXATO): mudando aqui, mude la (desembaracar I, 03/12/2026). */
 bool rnrr_jogo_inicia(const uint8_t *rom) {
   if (!rom) return false;
   if (g_ligado) js_v10_2_shutdown(&g_m);

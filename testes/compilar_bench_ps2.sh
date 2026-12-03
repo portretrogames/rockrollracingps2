@@ -7,8 +7,7 @@
 set -euo pipefail
 AQUI="$(cd "$(dirname "$0")/.." && pwd)"
 source "$AQUI/testes/fontes_nucleo.sh"
-export PS2DEV="${PS2DEV:-$HOME/ps2dev/ps2dev}" PS2SDK="${PS2SDK:-$HOME/ps2dev/ps2dev/ps2sdk}"
-export PATH="$PS2DEV/bin:$PS2DEV/ee/bin:$PATH"
+ambiente_ps2   # testes/fontes_nucleo.sh
 OPT="${OPT:--O3}"; JOBS="${JOBS:-$(nproc)}"
 SUF=""; [ "${BASE:-0}" = 1 ] && SUF="_base"
 SAI="$AQUI/build/bench_ps2$SUF"

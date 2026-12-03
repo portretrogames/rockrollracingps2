@@ -10,8 +10,7 @@ set -euo pipefail
 AQUI="$(cd "$(dirname "$0")/.." && pwd)"
 [ "${BASE:-0}" = 1 ] && { echo "BASE=1 so serve para o bench"; exit 1; }
 source "$AQUI/testes/fontes_nucleo.sh"
-export PS2DEV="${PS2DEV:-$HOME/ps2dev/ps2dev}" PS2SDK="${PS2SDK:-$HOME/ps2dev/ps2dev/ps2sdk}"
-export PATH="$PS2DEV/bin:$PS2DEV/ee/bin:$PS2DEV/iop/bin:$PATH"
+ambiente_ps2   # testes/fontes_nucleo.sh
 GSKIT="${GSKIT:-$PS2DEV/gsKit}"
 OPT="${OPT:--O3}"; JOBS="${JOBS:-$(nproc)}"; VERSAO="${VERSAO:-dev}"
 SAI="$AQUI/build/port_ps2"
