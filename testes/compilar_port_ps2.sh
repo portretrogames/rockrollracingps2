@@ -71,7 +71,7 @@ if [ "$MONITOR" = 1 ]; then
     mips64r5900el-ps2-elf-gcc -G0 -c "$SAI/irx/$n.c" -o "$SAI/irx/$n.o"
     IRX_OBJS+=("$SAI/irx/$n.o")
   done
-  mips64r5900el-ps2-elf-gcc -D_EE -G0 -O2 -Wall -I"$AQUI/kit/include" "${PS2INC[@]}" -c "$AQUI/kit/src/monitor.c" -o "$SAI/irx/kit_monitor.o"
+  mips64r5900el-ps2-elf-gcc -D_EE -G0 -O2 -Wall "${FL_MON[@]}" "${PS2INC[@]}" -c "$AQUI/kit/src/monitor.c" -o "$SAI/irx/kit_monitor.o"
   IRX_OBJS+=("$SAI/irx/kit_monitor.o")
 fi
 

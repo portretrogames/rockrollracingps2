@@ -8,6 +8,9 @@
    "quadro" do monitor = um passo do jogo (step_game). Sem -DKIT_MONITOR as macros somem. */
 #ifdef KIT_MONITOR
 #include "kit/monitor.h"
+#ifdef RNRR_CONTADORES_PORT   /* revisao 03/12: os dois zeram PCR0/PCR1 e um apaga a conta do outro */
+#error "MONITOR=1 nao combina com -DRNRR_CONTADORES_PORT (os dois usam os contadores PCR0/PCR1)"
+#endif
 #else
 #define KIT_MON_INICIAR(cfg) (-100)
 #define KIT_MON_QUADRO() ((void)0)

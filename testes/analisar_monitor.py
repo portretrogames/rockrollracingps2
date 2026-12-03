@@ -1,31 +1,39 @@
 #!/usr/bin/env python3
 """Resume o CSV do rgmon (kit/ferramentas/rgmon.py --csv): acha a janela de corrida (PPU>GS
 alto e estavel) e imprime media/pior por secao, quadros > 17,5 ms e falhas de cache.
-Uso: python3 testes/analisar_monitor.py testes/monitor_rnrr.csv [inicio fim]"""
+Uso: python3 testes/analisar_monitor.py testes/monitor_rnrr.csv [inicio fim]
+(inicio e fim sao indices nos registros depois de tirar o de seq 0, que traz o boot inteiro)."""
 import csv, sys, statistics as st
 
-arq = sys.argv[1]
+if len(sys.argv) not in (2, 4):
+    sys.exit(__doc__)
 nomes = ["resto", "65816", "PPU>GS", "som", "espera", "apresenta", "audsrv", "camada"]
-lin = list(csv.DictReader(open(arq)))[1:]  # 1o registro = boot inteiro
-q = [float(r["quadro_ms"]) for r in lin]
-ppu = [float(r["secao2_ms"]) for r in lin]
+with open(sys.argv[1], newline="") as f:
+    lin = [r for r in csv.DictReader(f) if r["seq"] != "0"]   # seq 0 = do boot ao 1o passo
 
-# janela de corrida: ultimo trecho continuo com media movel de PPU>GS >= 2,5 ms
-N = 60
-mm = [st.mean(ppu[max(0, i - N):i + 1]) for i in range(len(ppu))]
-fim = max(i for i, v in enumerate(mm) if v >= 2.5)
-ini = fim
-while ini > 0 and mm[ini - 1] >= 2.5:
-    ini -= 1
-ini += N  # descarta a borda da media movel (carregamento)
-if len(sys.argv) > 2:
+if len(sys.argv) == 4:
     ini, fim = int(sys.argv[2]), int(sys.argv[3])
+else:
+    # janela de corrida: ultimo trecho continuo com media movel (N quadros) de PPU>GS >= 2,5 ms
+    N = 60
+    ppu = [float(r["secao2_ms"]) for r in lin]
+    mm = [st.mean(ppu[max(0, i - N + 1):i + 1]) for i in range(len(ppu))]
+    altos = [i for i, v in enumerate(mm) if v >= 2.5]
+    if not altos:
+        sys.exit("nenhum trecho com PPU>GS >= 2,5 ms: passe [inicio fim]")
+    fim = altos[-1]
+    ini = fim
+    while ini > 0 and mm[ini - 1] >= 2.5:
+        ini -= 1
+    ini = min(ini + N, fim)  # descarta a borda da media movel (carregamento)
 jan = lin[ini:fim + 1]
+if not jan:
+    sys.exit(f"janela {ini}..{fim} vazia (o CSV tem {len(lin)} registros)")
 print(f"registros={len(lin)} janela={ini}..{fim} ({len(jan)} quadros, {len(jan)/60:.1f} s)")
 qj = [float(r["quadro_ms"]) for r in jan]
+lentos_n = sum(v > 17.5 for v in qj)
 print(f"quadro: media={st.mean(qj):.2f} ms  pior={max(qj):.2f} ms  "
-      f">17,5ms={sum(v > 17.5 for v in qj)} ({100*sum(v > 17.5 for v in qj)/len(qj):.2f}%)  "
-      f">33ms={sum(v > 33.4 for v in qj)}")
+      f">17,5ms={lentos_n} ({100*lentos_n/len(qj):.2f}%)  >33ms={sum(v > 33.4 for v in qj)}")
 qs = sorted(qj)
 print(f"p50={qs[len(qs)//2]:.2f} p99={qs[int(len(qs)*.99)]:.2f} p99.9={qs[int(len(qs)*.999)]:.2f}")
 for k, n in enumerate(nomes):
