@@ -228,7 +228,7 @@ static void troca_pausa(JSV10_2Ppu *p) {
                 if (!tem(w, give, 8, at) && !tem(w, desiste, 8, at)) continue;
                 {   unsigned j; for (j = 0; j < 8u; j++) poe(p, w + 2u * j, desiste[j], at); }
                 if (tem(b + 2u, yes, 3, at)) { unsigned j; for (j = 0; j < 3u; j++) poe(p, b + 2u * (1u + j), sim[j], at); }
-                if (tem(b + 10u, no, 2, at) && (b[14] == 0x00 || b[14] == 0x2F)) {
+                if (tem(b + 10u, no, 2, at) && (b[14] == 0x00 || (b[14] == 0x2F && b[15] == at))) {   /* revisao: o O so se for o nosso */
                     unsigned j; for (j = 0; j < 3u; j++) poe(p, b + 2u * (5u + j), nao[j], at);
                 } else if (b[10] == 0x00 && b[12] == 0x00 && b[14] == 0x2F && b[15] == at) {
                     poe(p, b + 14u, 0x00, at);   /* o jogo apagou o NO (piscando): o O do NAO sai junto */

@@ -136,15 +136,17 @@ static int janela_simples(const JSV10_2Ppu *p, unsigned main, GsJanela *j) {
  * 0, sem a BG2 "EXTBG"): matriz, centro e rolagem de 13 bits, espelho da tela ($211A bits 0/1),
  * fora do mapa de 1024x1024 conforme $211A bits 6-7 (0/1: repete; 2: transparente; 3: tile 0). */
 static int32_t clip13(int32_t n) { return (n & 0x2000) ? (n | ~1023) : (n & 1023); }
+/* 13 bits com sinal, sem deslocar numero negativo (revisao: o (int16_t)(v << 3) >> 3 do desenhador) */
+static int32_t s13(int32_t v) { v &= 0x1fff; return (v & 0x1000) ? v - 0x2000 : v; }
 static void linha_m7(const JSV10_2Ppu *p, unsigned raster_y, uint16_t *out) {
     const uint8_t *r = p->registers;
     const int32_t a = p->mode7_matrix[0], b = p->mode7_matrix[1], c = p->mode7_matrix[2], d = p->mode7_matrix[3];
-    const int32_t hc = (int16_t)(p->mode7_center_x << 3) >> 3, vc = (int16_t)(p->mode7_center_y << 3) >> 3;
-    const int32_t ho = (int16_t)(p->mode7_hscroll << 3) >> 3, vo = (int16_t)(p->mode7_vscroll << 3) >> 3;
+    const int32_t hc = s13(p->mode7_center_x), vc = s13(p->mode7_center_y);
+    const int32_t ho = s13(p->mode7_hscroll), vo = s13(p->mode7_vscroll);
     const unsigned repeat = (r[0x1a] >> 6) & 3u, hflip = r[0x1a] & 1u;
     const int32_t yy = (r[0x1a] & 2u) ? 255 - (int32_t)raster_y : (int32_t)raster_y;
-    const int32_t ox = (a * clip13(ho - hc) & ~63) + (b * clip13(vo - vc) & ~63) + (b * yy & ~63) + (hc << 8);
-    const int32_t oy = (c * clip13(ho - hc) & ~63) + (d * clip13(vo - vc) & ~63) + (d * yy & ~63) + (vc << 8);
+    const int32_t ox = (a * clip13(ho - hc) & ~63) + (b * clip13(vo - vc) & ~63) + (b * yy & ~63) + hc * 256;
+    const int32_t oy = (c * clip13(ho - hc) & ~63) + (d * clip13(vo - vc) & ~63) + (d * yy & ~63) + vc * 256;
     unsigned x;
     for (x = 0; x < 256u; x++) {
         const int32_t xx = hflip ? 255 - (int32_t)x : (int32_t)x;
