@@ -11,7 +11,9 @@
 # Desliga o PS2 no fim (DEIXAR_LIGADO=1 nao desliga). Um teste por vez na bancada.
 set -euo pipefail
 AQUI="$(cd "$(dirname "$0")/.." && pwd)"
-export PATH="$HOME/PROJETOS/_BACKUPS/AUTOMACAO_PS2/pc:$PATH"
+# ps2run e ps2client pelo PATH; sem eles no PATH (shell nao interativo), a pasta padrao da bancada,
+# a mesma que o rgforge acrescenta (desembaracar E, 03/12/2026)
+command -v ps2run >/dev/null || export PATH="$HOME/PROJETOS/_BACKUPS/AUTOMACAO_PS2/pc:$PATH"
 SEG="${1:-60}"; ROT="${2:-port}"; BOT="${3:-}"
 # A versao com log: o log.txt depende das mensagens. ELF=... roda outro (ex. o RNRR.ELF sem log).
 ELF="${ELF:-$AQUI/../ELF OU ISO TESTE/APPS/RNRR/RNRR_LOG.ELF}"
@@ -40,7 +42,7 @@ foto() {
 }
 B="$(ps2tela --brilho 2>/dev/null || echo 0)"
 if [ "${B%%.*}" -lt 10 ] 2>/dev/null; then ps2ctl power >/dev/null; sleep 3; fi
-bash "$AQUI/testes/abrir_ps2link_mc0.sh"
+bash "$AQUI/kit/ferramentas/bancada/abrir_ps2link_mc0.sh"   # o do kit: IP e posicao no bancada.conf
 cp "$ELF" "$TMP/RNRR.ELF"
 cp "$ROM" "$TMP/RNRR.SFC"
 # v4m: a lista de trapacas vai junto (fica ao lado do save, como no pendrive)

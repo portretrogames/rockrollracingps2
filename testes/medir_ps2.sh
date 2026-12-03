@@ -15,7 +15,9 @@ PASTA="$AQUI/build/bench_ps2$SUF"
 ROM="$AQUI/../ROM/Rock N' Roll Racing (USA).sfc"
 RESULT="$AQUI/../ELF OU ISO TESTE/resultados_video"
 SAIDA="$RESULT/bench_$(date +%Y-%m-%d_%H%M)_$ROT.txt"
-PS2RUN="$HOME/PROJETOS/_BACKUPS/AUTOMACAO_PS2/pc/ps2run"
+# ps2run pelo PATH; sem ele no PATH (shell nao interativo), a pasta padrao da bancada, a mesma que o
+# rgforge acrescenta (desembaracar E, 03/12/2026)
+command -v ps2run >/dev/null || export PATH="$HOME/PROJETOS/_BACKUPS/AUTOMACAO_PS2/pc:$PATH"
 LIMITE_S="${LIMITE_S:-$(( Q * 3 + 120 ))}"
 mkdir -p "$RESULT"
 bash "$AQUI/testes/compilar_bench_ps2.sh" >/dev/null
@@ -34,9 +36,9 @@ trap desliga EXIT
 # Liga se estiver desligado (brilho da captura ~5-7 = sem sinal).
 B="$(ps2tela --brilho 2>/dev/null || echo 0)"
 if [ "${B%%.*}" -lt 10 ] 2>/dev/null; then ps2ctl power >/dev/null; sleep 3; fi
-bash "$AQUI/testes/abrir_ps2link_mc0.sh"
+bash "$AQUI/kit/ferramentas/bancada/abrir_ps2link_mc0.sh"   # o do kit: IP e posicao no bancada.conf
 cp "$ROM" "$PASTA/rom.sfc"
-( cd "$PASTA" && exec "$PS2RUN" bench.elf host:rom.sfc "$Q" - - "$DESDE" > "$SAIDA" 2>&1 ) &
+( cd "$PASTA" && exec ps2run bench.elf host:rom.sfc "$Q" - - "$DESDE" > "$SAIDA" 2>&1 ) &
 PID=$!
 INICIO=$SECONDS
 until grep -q '^fim do bench:' "$SAIDA" 2>/dev/null; do
