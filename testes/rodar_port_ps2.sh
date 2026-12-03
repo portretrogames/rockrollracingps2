@@ -35,9 +35,9 @@ fim() {
   [ -n "$BOTPID" ] && { kill "$BOTPID" 2>/dev/null; wait "$BOTPID" 2>/dev/null; } || true
   pkill -x ps2client 2>/dev/null || true   # -x: so o ps2client
   rm -rf "$TMP"                             # a copia da ROM sai daqui
-  # testes/desligar_port.sh: o desligar_ps2.sh do kit (0.9.3: nunca "ps2ctl off" as cegas; com o PS2 ja
-  # desligado ele LIGA) com a conferencia pela rede, porque a captura desta bancada erra com este jogo
-  [ "${DEIXAR_LIGADO:-0}" = 1 ] || bash "$AQUI/testes/desligar_port.sh" || echo "aviso: o PS2 pode ter ficado ligado"
+  # o do kit (0.9.4): so manda o off com prova de que o PS2 esta ligado (ping do PS2LINK ou imagem na
+  # captura; um "ps2ctl off" com ele desligado o LIGA) e confere depois pela mesma prova
+  [ "${DEIXAR_LIGADO:-0}" = 1 ] || bash "$AQUI/kit/ferramentas/bancada/desligar_ps2.sh" || echo "aviso: o PS2 pode ter ficado ligado"
 }
 trap fim EXIT
 # Foto direta da placa (a captura de fundo do ps2tela ficava presa num quadro velho

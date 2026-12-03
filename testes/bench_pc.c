@@ -629,5 +629,12 @@ int main(int argc, char **argv) {
 #endif
     printf("fim do bench: %s\n", erro ? "ERRO" : "OK");
     fflush(stdout);
+#ifdef _EE
+    /* 03/12/2026: no PS2 fica aqui. Saindo do main o console vai ao navegador do sistema, sem a rede
+       do PS2LINK: o desligar_ps2.sh do kit so tem a captura para decidir, e no navegador o primeiro
+       "off" da ps2bot nao desligou (duas vezes; ele volta ao menu). Parado aqui, o ping segue
+       respondendo e o medir_ps2.sh desliga pelo caminho do ping (que confere e repete). */
+    { extern int SleepThread(void); for (;;) SleepThread(); }
+#endif
     return erro;
 }
