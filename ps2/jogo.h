@@ -54,9 +54,6 @@ const uint16_t *rnrr_jogo_quadro16(void);
    NULL desliga. */
 void rnrr_jogo_antes_quadro(void (*f)(uint8_t *wram));
 
-/* Quadros mostrados desde rnrr_jogo_inicia. */
-uint32_t rnrr_jogo_quadros(void);
-
 /* v3h: a imagem passa a sair pelo GS (alvo de gs/desenho_gs.h; NULL volta ao desenhador de
    software). Com o GS, rnrr_jogo_quadro nao preenche pixels (so diz se desenha) e o
    quadro de 16 bits (rnrr_jogo_quadro16) fica sem a imagem: ninguem o le nesse modo. false

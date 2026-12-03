@@ -21,7 +21,7 @@ e troca GS/EE L2+R2+L1, usada pela bancada; veja `log.h`. Mensagem nova: `LOG(..
 
 | Pasta | De onde veio | O que faz | O que mudou em relação ao Mario |
 |---|---|---|---|
-| `main.c` | `main.c` do Mario v0.13.3 (no git do Mario, commit `d4f4890`) | Partida: drivers do IOP, vídeo (240p/480p/480i com 1280 colunas, compat 512/640), som (audsrv 32 kHz), controles, tela AJUSTES, abertura e o laço do jogo (até 2 quadros sem desenhar quando o anterior atrasou). | O jogo vem de `jogo.h`; sem save de jogo, sem tela larga do motor (16:9 = imagem 4:3 nos 3/4 do meio), som do tamanho que o núcleo entrega, a ROM não é liberada (o núcleo lê dela), ajustes trocados no jogo gravados por `rnrr_options_flush` no máximo a cada 300 quadros. |
+| `main.c` | `main.c` do Mario v0.13.3 (no git do Mario, commit `d4f4890`) | Partida: drivers do IOP, vídeo (240p/480p com 1280 colunas, compat 512/640; o 480i só no teste da bancada, `RNRR_TESTE_VIDEO=2`), som (audsrv a 48 kHz, reamostrado no EE; 32 kHz só no `SOM_SPU2=1`), controles, tela AJUSTES, trapaças, abertura e o laço do jogo (ritmo pelo som: espera quando adiantado, pula desenhos quando atrasado). | O jogo vem de `jogo.h`; sem save de jogo, sem tela larga do motor (16:9 = imagem 4:3 nos 3/4 do meio), som do tamanho que o núcleo entrega, a ROM não é liberada (o núcleo lê dela), ajustes trocados no jogo gravados por `rnrr_options_flush` no máximo a cada 300 quadros. |
 | `jogo.c`, `jogo.h` | novo (papel do `game.c`/`game.h` do Mario) | Liga o `nucleo/` à camada: liga o SNES, roda até o quadro pronto, converte o quadro BGR555 para 32 bits, junta o som e passa os controles. | — Conferido no PC com `testes/teste_jogo_pc.c`: mesmos CRCs de imagem e som do bench (2400 e 7200 quadros). |
 | `compat/ints.h` | `Biblioteca/ps2/compat/ints.h` | Tipos inteiros usados pelos módulos. | Só a guarda do cabeçalho (`RNRR_MINIZIP_INTS_H`). |
 | `audsrv/` | `Biblioteca/ps2/audsrv/` | Módulo de som do IOP (audsrv do PS2SDK b12f8af, volume do PCM corrigido). Veja `LEIA-ME.txt`. | Código do IOP igual. `Makefile.audsrv` virou `Makefile`; o `LEIA-ME.txt` cita o RNRR. |
@@ -48,10 +48,9 @@ e troca GS/EE L2+R2+L1, usada pela bancada; veja `log.h`. Mensagem nova: `LOG(..
   O jogo regrava o ícone quando o `icon.sys` do cartão é de outra versão (marca `RNRRICO5`)
   e apaga o `smwps2.icn` deixado pelas versões antigas.
 - Repositório citado na tela "Apoie o projeto": conferir quando o do RNRR existir.
-- Testado só no PCSX2 (27/11, `--elf` com HostFS): AJUSTES, "A imagem apareceu?", abertura e o
-  começo do jogo (logos Interplay e Silicon & Synapse) com som. Com Memory Card formatado
-  (mymcplus): grava `RNRRPS2/RNRR.OPT` (69 bytes, com `crc=`) e o boot seguinte lê de lá. Falta o console: a bancada não tem
-  pendrive e o PS2LINK (host:) não sobrevive ao reset do IOP que o `main.c` faz.
+- Testado no PCSX2 e no console: na bancada pelo PS2LINK (`host:`; aberto assim o `main.c` não
+  reinicia o IOP, para o PS2LINK continuar servindo a ROM) e pelo OPL com pendrive (Guilherme).
+  O estado de cada versão e as medidas ficam no `INSTRUÇÕES IA/LEIA-PRIMEIRO.md`.
 - No PCSX2 o texto da abertura que passa da coluna 256 aparece repetido na esquerda (título e
   linha da versão). As capturas do Mario v0.13.3 no PCSX2 mostram o mesmo; no console o Mario
   sai certo. Conferir no console.

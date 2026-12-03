@@ -181,8 +181,6 @@ static void stop_with(const char *reason) {
   for (;;) SleepThread();
 }
 
-void Die(const char *error) { stop_with(error); }
-
 static bool load_driver(void *image, unsigned int size, const char *name) {
   int status = -1;
   int id = SifExecModuleBuffer(image, size, 0, NULL, &status);
@@ -950,12 +948,6 @@ static void carregando(const char *etapa, int passo) {
   mostra_quadro(128);
 }
 
-/* Modos de video na tela: so 240p e 480p (v4m). */
-static int outro_video(int v, int dir) {
-  (void)dir;
-  return v == KSNES_VIDEO_480P ? KSNES_VIDEO_240P : KSNES_VIDEO_480P;
-}
-
 /* ---- trapacas (v4m, como no Mario): TRAPACAS.TXT, as ligadas no TRAPACAS.LIG ---- */
 static Trapacas trapacas;
 static char trapacas_lugar[40];
@@ -1074,7 +1066,7 @@ static void tela_ajustes(KsnesOptions *o, bool contagem, const char *aviso, cons
         a.linha = (a.linha + ((apertou & PAD_UP) ? AJUSTE_LINHAS - 1 : 1)) % AJUSTE_LINHAS;
         ksnes_blip(sound);
       } else if (dir && a.linha != AJUSTE_JOGAR && a.linha != AJUSTE_TRAPACAS) {
-        if (a.linha == AJUSTE_VIDEO) a.video = outro_video(a.video ? KSNES_VIDEO_480P : KSNES_VIDEO_240P, dir) == KSNES_VIDEO_480P, mexeu_video = true;
+        if (a.linha == AJUSTE_VIDEO) a.video = !a.video, mexeu_video = true;   /* so 240p e 480p na tela (v4m) */
         if (a.linha == AJUSTE_TELA) a.tela = !a.tela;
         if (a.linha == AJUSTE_IDIOMA) a.idioma = !a.idioma;
         a.aviso = NULL;

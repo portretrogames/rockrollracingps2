@@ -15,7 +15,6 @@
 static JSV10_2Machine g_m;
 static bool g_ligado;
 static bool g_gs;   /* v3h: a imagem sai pelo GS (rnrr_jogo_gs); pixels nao e preenchido */
-static uint32_t g_quadros;
 
 /* Passos (instrucoes do 65816) sem quadro pronto antes de desistir. Um quadro
    tem 357.368 ciclos do relogio mestre, ou seja, dezenas de milhares de
@@ -62,7 +61,6 @@ bool rnrr_jogo_inicia(const uint8_t *rom) {
   if (!rom) return false;
   if (g_ligado) js_v10_2_shutdown(&g_m);
   g_ligado = false;
-  g_quadros = 0;
   g_som = NULL, g_som_max = 0, g_som_n = 0, g_som_perdidas = 0;
   js_v10_2_apu_set_sink(som, NULL);
   if (!js_v10_2_power_on(&g_m, rom, JSV10_2_ROM_SIZE, NULL)) return false;
@@ -137,7 +135,6 @@ bool rnrr_jogo_quadro(uint16_t p1, uint16_t p2, uint32_t *pixels, unsigned pitch
   }
   if (pixels && !g_gs) converte(pixels, pitch ? pitch : RNRR_LARGURA);
   js_v10_2_frame_acknowledge(&g_m);
-  ++g_quadros;
   g_som = NULL;
   g_som_max = 0;
   if (amostras) *amostras = g_som_n;
@@ -150,7 +147,6 @@ const uint16_t *rnrr_jogo_quadro16(void) {
   return (const uint16_t *)(const void *)p;
 }
 
-uint32_t rnrr_jogo_quadros(void) { return g_quadros; }
 
 bool rnrr_jogo_gs(const struct GsAlvo *alvo) {
 #ifdef RNRR_QUADRO
