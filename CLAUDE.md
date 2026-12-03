@@ -159,3 +159,8 @@ núcleo e a regra do CRC: `nucleo/ORIGEM.md`. Não existe `CHECKLISTS.md` neste 
    (descartados com o motivo).
 6. Atualizar o LEIA-PRIMEIRO (e o catálogo, se foi erro; versão nova também em `ORIGEM.md`) e
    reportar: o que mudou, onde foi testado (PC ou console) e a medida antes/depois.
+
+## Ferramentas comuns (03/12/2026)
+Use o que está em "Ferramentas do time" no `PORT RETROGAMES/CLAUDE.md`: `rgforge` (PCSX2 e console com veredito), monitor do kit (`KIT_MARCA`, `rgmon.py`), PCSX2/DuckStation com MCP e as skills `rg-*`.
+- **Monitor aqui:** o port não usa o `kit.mk`: compilar `kit/src/monitor.c` e embutir os IRX de rede + `kit/iop/rgmon` como na seção "Monitor" do `kit/kit.mk`. Primeiro uso sugerido: marcar o laço do 65816 (v4k), PPU→GS e som.
+- **Recompilação:** estudo em `_ESTUDO/estudos/criacoes/recomp65816` (skill `rg-snes-recomp`). O laço do interpretador continua sendo o caminho do port (decisão do usuário); recompilar só como acelerador de funções quentes, se a medida pedir.
