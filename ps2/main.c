@@ -3,9 +3,10 @@
    inteiro), sem save de jogo e sem tela larga. */
 #include "log.h"
 /* 03/12/2026 (medida): monitor do kit 0.7.0 so no RNRR_MON.ELF (MONITOR=1 no compilar_port_ps2.sh).
-   Secoes: 0 resto, 1 65816 (e o resto do nucleo), 2 PPU->GS, 3 som (SPC700+DSP), 4 espera (ritmo e
-   vsync), 5 apresentacao (montar e mandar o quadro a TV), 6 audsrv (envio do som), 7 camada. Um
-   "quadro" do monitor = um passo do jogo (step_game). Sem -DKIT_MONITOR as macros somem. */
+   As secoes (65816 e o resto do nucleo, PPU->GS, som, espera do ritmo e do vsync, apresentacao,
+   envio ao audsrv, camada) estao em nucleo/secoes_monitor.h. Um "quadro" do monitor = um passo do
+   jogo (step_game). Sem -DKIT_MONITOR as macros somem. */
+#include "secoes_monitor.h"   /* desembaracar G: os numeros das secoes num lugar so */
 #ifdef KIT_MONITOR
 #include "kit/monitor.h"
 #ifdef RNRR_CONTADORES_PORT   /* revisao 03/12: os dois zeram PCR0/PCR1 e um apaga a conta do outro */
@@ -485,13 +486,13 @@ static bool flip_espera(void) {
 }
 
 static void present(void) {
-  KIT_MARCA(5);
+  KIT_MARCA(SEC_APRESENTA);
 #ifdef RNRR_QUADRO
   gs_ps2_devolve();   /* v4l: o envio do quadro ao GS termina e o gsKit volta (antes de qualquer gsKit) */
 #endif
   if (flip_id >= 0 && flip_trocar) {   /* a imagem anterior ja foi para a TV? */
     const uint32_t w = cpu_ticks();
-    KIT_MARCA(4);
+    KIT_MARCA(SEC_ESPERA);
     if (flip_espera()) {
       gsKit_switch_context(gs);
       flip_trocar = false;
@@ -501,7 +502,7 @@ static void present(void) {
       gsKit_switch_context(gs);
     }
     perf.vsync_ticks += cpu_ticks() - w;
-    KIT_MARCA(5);
+    KIT_MARCA(SEC_APRESENTA);
   }
   const uint32_t t0 = cpu_ticks();
   draw_notice();
@@ -534,13 +535,13 @@ static void present(void) {
     flip_trocar = true;
     flip_pedido = 1;
   } else {
-    KIT_MARCA(4);
+    KIT_MARCA(SEC_ESPERA);
     gsKit_sync_flip(gs);
     perf.vsync_ticks += cpu_ticks() - t1;
   }
   ++perf.presents;
   perf.present_ticks += t1 - t0;
-  KIT_MARCA(7);
+  KIT_MARCA(SEC_CAMADA);
 }
 
 /* v4m: L2+R2 + SELECT: lista de trapacas (o laco do jogo pausa e a abre). Sairam o L2+R2 +
@@ -768,7 +769,7 @@ static unsigned spr_usado(void) {
 static int ritmo_lento;   /* passos que faltam com a reserva maior */
 static void step_game(bool draw) {
   KIT_MON_QUADRO();   /* fecha o passo anterior (com a apresentacao e as esperas dele) */
-  KIT_MARCA(7);
+  KIT_MARCA(SEC_CAMADA);
   static uint16_t previous[2];
   unsigned connected = 0;
   uint16_t raw1 = 0, raw2 = 0;
@@ -791,7 +792,7 @@ static void step_game(bool draw) {
                              &amostras, &erro);
 #endif
   const uint32_t gasto = cpu_ticks() - start;
-  KIT_MARCA(7);
+  KIT_MARCA(SEC_CAMADA);
 #ifdef RNRR_CONTADORES_PORT
   contadores_le(&ci1, &cd1);
   perf.falhas_i += (ci1 - ci0) & 0x7FFFFFFFu; perf.falhas_d += (cd1 - cd0) & 0x7FFFFFFFu;
@@ -812,7 +813,7 @@ static void step_game(bool draw) {
      (ritmo_entregue / ritmo_passos_a_pular). */
   int aceitas = 0;
   if (sound && amostras > 0) {
-    KIT_MARCA(6);
+    KIT_MARCA(SEC_AUDSRV);
 #ifdef RNRR_PERF_LOG
     const uint32_t s0 = cpu_ticks();
 #endif
@@ -824,7 +825,7 @@ static void step_game(bool draw) {
 #ifdef RNRR_PERF_LOG
     perf.som_ticks += cpu_ticks() - s0;
 #endif
-    KIT_MARCA(7);
+    KIT_MARCA(SEC_CAMADA);
   }
   ritmo_entregue(aceitas);
 #ifdef RNRR_SOM_SPU2
@@ -878,12 +879,12 @@ static int ritmo_passos_a_pular(void) {
     if (qb < perf.fila_min) perf.fila_min = qb;
     if (qb > perf.fila_max) perf.fila_max = qb; }
 #endif
-  KIT_MARCA(4);
+  KIT_MARCA(SEC_ESPERA);
   while (q > alvo) {
     DelayThread(500);
     q = ritmo_nivel();
   }
-  KIT_MARCA(7);
+  KIT_MARCA(SEC_CAMADA);
   /* passos abaixo do alvo, arredondado: pula 2 com menos de meio passo de som, 1 com menos de 1,5
      (v4e: com o alvo de 2 passos, falta 2 e 1; os mesmos limites de antes) */
   const uint32_t falta = (alvo - q + RITMO_PASSO_TICKS / 2u) / RITMO_PASSO_TICKS;
@@ -1141,9 +1142,9 @@ int main(int argc, char **argv) {
     const int mon = KIT_MON_INICIAR(NULL);
     LOG("RNRR: monitor %d\n", mon);
     (void)mon;
-    KIT_MON_NOME(1, "65816"); KIT_MON_NOME(2, "PPU>GS"); KIT_MON_NOME(3, "som");
-    KIT_MON_NOME(4, "espera"); KIT_MON_NOME(5, "apresenta"); KIT_MON_NOME(6, "audsrv");
-    KIT_MON_NOME(7, "camada");
+#define RNRR_NOMEIA_SECAO(n, c, s) if (c) KIT_MON_NOME(c, s);   /* a 0 (resto) o monitor ja conhece */
+    RNRR_SECOES(RNRR_NOMEIA_SECAO)
+#undef RNRR_NOMEIA_SECAO
   }
 #endif
   carregando("Procurando o jogo...", 2);
@@ -1155,14 +1156,15 @@ int main(int argc, char **argv) {
     if (result == ROM_MISSING) usleep(200000);
   }
   if (result == ROM_MISSING)
-    stop_with("Coloque Rock N' Roll Racing (USA).zip ou RNRR.SFC\nem APPS/RNRR no pendrive FAT32 e abra o ELF de novo.");
+    stop_with("Coloque " JOGO_SNES_ROM_NOME ".zip ou " JOGO_SNES_ROM_CURTA ".SFC\nem APPS/" JOGO_SNES_PASTA
+              " no pendrive FAT32 e abra o ELF de novo.");   /* desembaracar G: tudo do jogo_snes.h */
   if (result != ROM_GOOD) {
     const char *motivo =
         result == ROM_BAD_ZIP ? "ZIP invalido ou sem arquivo .sfc/.smc."
-        : result == ROM_BAD_SIZE ? "Tamanho incorreto. Use o jogo USA de SNES, 1 MiB (1.048.576 bytes),\nsem cabecalho de copiador."
+        : result == ROM_BAD_SIZE ? "Tamanho incorreto. Use o jogo USA de SNES, 1 MiB (" JOGO_SNES_ROM_BYTES_TXT " bytes),\nsem cabecalho de copiador."
         : result == ROM_NO_MEMORY ? "Memoria insuficiente." : "Erro de leitura da midia.";
     if (result == ROM_BAD_CRC)
-      snprintf(msg, sizeof(msg), "%s\nCRC32 lido: %08lX  |  Esperado: 7D06F473\nEsta versao precisa do cartucho USA original.",
+      snprintf(msg, sizeof(msg), "%s\nCRC32 lido: %08lX  |  Esperado: " JOGO_SNES_ROM_CRC_TXT "\nEsta versao precisa do cartucho USA original.",
                actual, (unsigned long)crc);
     else
       snprintf(msg, sizeof(msg), "%s\n%s", actual, motivo);

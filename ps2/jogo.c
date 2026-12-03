@@ -11,6 +11,9 @@
 #include "desenho_gs.h"   /* v3h: desenho pelo GS (so no modo quadro) */
 #endif
 
+/* desembaracar G (03/12/2026): o tamanho conferido pelo files.c (jogo_snes.h) e o que o nucleo liga */
+_Static_assert(JSV10_2_ROM_SIZE == RNRR_ROM_BYTES, "RNRR_ROM_BYTES (jogo_snes.h) difere do JSV10_2_ROM_SIZE do nucleo");
+
 /* A maquina tem ~511 KB: fica no bss, nunca na pilha nem em malloc. */
 static JSV10_2Machine g_m;
 static bool g_ligado;

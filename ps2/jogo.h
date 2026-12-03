@@ -13,9 +13,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Tambem em arquivos/files.h (os dois podem ser incluidos juntos). */
+/* O tamanho vem do jogo_snes.h (desembaracar G, 03/12/2026; o jogo.c confere com o do nucleo). */
+#include "jogo_snes.h"
 #ifndef RNRR_ROM_BYTES
-#define RNRR_ROM_BYTES 1048576u
+#define RNRR_ROM_BYTES JOGO_SNES_ROM_BYTES
 #endif
 
 enum {
