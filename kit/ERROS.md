@@ -28,6 +28,7 @@ o console.
 
 | ID | Versão | Módulo | Problema → correção | Testado |
 |---|---|---|---|---|
+| C12 | 0.7.0 | `exemplo/Makefile` | K10: o `kit.mk` entra antes do `all:` e a regra do `audsrv.irx` virava o alvo padrão; `make` sem alvo não gerava o ELF. `.DEFAULT_GOAL := all` (o `rgforge` já fazia `make all`). | host (rgforge novo + compilar, 03/12) |
 | C1 | Tekken V61 → kit 0.5.0 | `ps1/gs_render.c` | O autoteste do boot passava 3000 polígonos aleatórios pelo cache de texturas de verdade e descartava a fila sem limpar o estado: fatias "enviadas" sem envio (acerto falso) e `blocos_textura` cheio, anulando a economia da limpeza de tela desde a V29. Estado zerado no fim do autoteste. | PS2 (Tekken V61, pendrive) |
 | C2 | Tekken V61 → 0.5.0 | `ps1/bios_hle.c` | Laço da espera do quadro conferia IRQs a cada 256 desvios quando não havia música (até ~0,8 ms de atraso no passo seguinte): agora a cada 4. | PS2 |
 | C3 | Tekken V61 → 0.5.0 | `ps1/video_gs.c` | Exibição desligada pelo jogo com o GS = última imagem parada; agora tela preta (também depois de vídeo de 24 bits). | só compilado; a tela preta não foi conferida no console |
@@ -43,6 +44,12 @@ o console.
 Detalhes de cada versão: `CHANGELOG.md`. Histórico anterior ao kit: catálogo de erros do Tekken 3.
 
 ## 3. Armadilhas (o PCSX2 perdoa, o console não)
+
+- **Rede do PS2LINK tem poucos sockets livres** (0.7.0, PS2): o `rgmon.irx` com dois sockets não abria o
+  segundo; ficou com um socket e uma linha (`select` de 50 ms).
+- **`dma_channel_fast_waits` em mais de um canal trava** (03/12, demo do rg_vu1 no PS2): o
+  `dma_wait_fast()` só volta quando TODOS os canais marcados terminaram. Marcar só o GIF.
+- **Contadores de desempenho no PCSX2**: falhas de cache não contam (ficam 0); medir no console.
 
 - Memória do GS e da SPU2 vêm com lixo no console (o PCSX2 zera): zerar no início.
 - Arredondamento de UV em sprite no GS: amostrar no centro do texel.

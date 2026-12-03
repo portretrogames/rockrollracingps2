@@ -1,5 +1,30 @@
 # Changelog — ps2-port-kit
 
+## 0.7.0 — 03/12/2026 (monitor pela rede)
+- `kit/monitor.h` + `src/monitor.c` + `iop/rgmon` + `ferramentas/rgmon.py`: monitor de
+  desempenho pela rede, **opcional** (`EE_OBJS += $(KIT_MONITOR_OBJS)` e `-DKIT_MONITOR`; sem
+  isso nada entra no ELF e as macros somem). O jogo grava 64 bytes por quadro num anel não-cacheado
+  (tempo do quadro, tempo por seção com `KIT_MARCA(n)`, contadores PCR0/PCR1 do EE, heap, 3 valores
+  livres); o `rgmon.irx` (IOP) lê o anel por DMA a cada 50 ms e manda por UDP ao PC; o PC também lê
+  memória do EE/IOP (`rgmon.py ler`/`dump`) sem o EE participar. Usa a rede do PS2LINK se ela
+  estiver residente; senão carrega ps2dev9 + netman + smap + ps2ip-nm.
+  **PS2 real** (cubo do rg_vu1): 1.463 quadros em ~1 min, 0 perdidos; custo **1,9 µs por quadro
+  (0,011%)**, pior 18 µs (o quadro que mede o heap). Eventos 6: **PCR0 = falhas de cache de
+  instrução, PCR1 = falhas de cache de dados** (leituras não-cacheadas também contam), medido
+  com 16 passadas de 64 KB. O PCSX2 não conta falhas de cache (fica 0).
+- `exemplo/Makefile`: `.DEFAULT_GOAL := all` (K10: `make` sem alvo só fazia o `audsrv.irx`).
+- Revisão da equipe (ChatGPT + Gemini) do 0.7.0, corrigido no mesmo dia: D-cache do `.bss` escrita de
+  volta antes de usar o anel não-cacheado; leitura `L` só dentro dos 32 MB da RAM (aceita os
+  aliases não-cacheados); registro conferido pela `seq` depois do DMA (sem quadro "rasgado" quando o
+  EE dá a volta no anel); telemetria por relógio a cada 50 ms mesmo com comandos chegando; comandos
+  só do `ip_pc`; configuração e eventos validados (-4); `KIT_MON_INICIAR` some sem `-DKIT_MONITOR`;
+  `heap_total` atualizado; IRX reprovado no teste do FileSiz é apagado (rgmon e audsrv); painel do PC
+  ignora pacote truncado/repetido/atrasado e o `dump` usa um socket só e confere o endereço.
+  **PS2 real, pelos dois caminhos** (rede do PS2LINK e rede carregada pelo kit depois de reiniciar o
+  IOP): 0 quadros perdidos; dump de 256 KB igual ao `.text` do ELF; leitura que passa do fim da RAM
+  recusada. Descartado (com prova): "o ps2ip-nm não aceita IP por argumento" — a fonte lê
+  `argv[1..3]` e o teste com o IOP reiniciado funcionou.
+
 ## 0.6.0 — 02/12/2026 (camada SNES)
 - `snes/` nova: abertura, AJUSTES, pendrive/Memory Card/ROM (`files.c`), trapaças,
   reamostragem 32→48 kHz e `compat/ints.h`, tirados do port do Rock n' Roll Racing
