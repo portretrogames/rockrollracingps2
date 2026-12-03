@@ -48,7 +48,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <timer.h>
 #include <unistd.h>
 
 #ifndef RNRR_VERSAO
@@ -58,6 +57,7 @@
 #include "kit/iop.h"      /* desembaracar C: reinicio do IOP e carga dos IRX pelo kit */
 #include "kit/controle.h" /* desembaracar C: controle e Memory Card pelo kit */
 #include "kit/cartao.h"
+#include "kit/diagnostico.h" /* desembaracar C: kit_relogio e KIT_CICLOS_POR_MS (o Count do EE) */
 #include "irx_lista.h"   /* desembaracar D: a mesma lista que o compilar_port_ps2.sh embute */
 #define DECLARE_DRIVER(n) extern unsigned char n##_irx[]; extern unsigned int size_##n##_irx;
 RNRR_IRX_LISTA(DECLARE_DRIVER)
@@ -452,9 +452,9 @@ static void flip_assincrono(bool ligado) {
 
 /* Espera a troca pedida antes (no maximo ~3 campos); false se o vsync nao veio. */
 static bool flip_espera(void) {
-  const uint32_t ini = cpu_ticks();
+  const uint32_t ini = kit_relogio();
   while (flip_pedido)
-    if (cpu_ticks() - ini > 3u * 4929000u) return false;
+    if (kit_relogio() - ini > 50u * KIT_CICLOS_POR_MS) return false;   /* ~3 campos */
   return true;
 }
 
@@ -464,7 +464,7 @@ static void present(void) {
   gs_ps2_devolve();   /* v4l: o envio do quadro ao GS termina e o gsKit volta (antes de qualquer gsKit) */
 #endif
   if (flip_id >= 0 && flip_trocar) {   /* a imagem anterior ja foi para a TV? */
-    const uint32_t w = cpu_ticks();
+    const uint32_t w = kit_relogio();
     KIT_MARCA(SEC_ESPERA);
     if (flip_espera()) {
       gsKit_switch_context(gs);
@@ -474,10 +474,10 @@ static void present(void) {
       flip_assincrono(false);
       gsKit_switch_context(gs);
     }
-    perf.vsync_ticks += cpu_ticks() - w;
+    perf.vsync_ticks += kit_relogio() - w;
     KIT_MARCA(SEC_APRESENTA);
   }
-  const uint32_t t0 = cpu_ticks();
+  const uint32_t t0 = kit_relogio();
   draw_notice();
   if (perf.on && perf.text[0]) draw_text(8, RNRR_ALTURA - 26, perf.text, 0x00402000);
 #ifdef RNRR_QUADRO
@@ -503,14 +503,14 @@ static void present(void) {
   ksnes_sprite_suave(gs, &texture, x0, top, x1, top + height, RNRR_LARGURA, RNRR_ALTURA, 0);   /* v4m: sempre nitido */
   gsKit_queue_exec(gs);
   gsKit_finish();
-  const uint32_t t1 = cpu_ticks();
+  const uint32_t t1 = kit_relogio();
   if (flip_id >= 0) {
     flip_trocar = true;
     flip_pedido = 1;
   } else {
     KIT_MARCA(SEC_ESPERA);
     gsKit_sync_flip(gs);
-    perf.vsync_ticks += cpu_ticks() - t1;
+    perf.vsync_ticks += kit_relogio() - t1;
   }
   ++perf.presents;
   perf.present_ticks += t1 - t0;
@@ -547,7 +547,19 @@ static uint16_t video_hotkeys(uint16_t game, uint16_t raw, uint16_t *previous) {
   return 0;
 }
 
-/* O Count do EE roda a 294,912 MHz: 29491 ticks = 0,1 ms. */
+/* Um passo do jogo em ticks do EE: o quadro do SNES NTSC (~60,0988 por segundo). Definido aqui, antes
+   do primeiro uso (o step_game); o ritmo pelo som usa o mesmo. O numero e o de sempre (4.907.130 =
+   60,09867 por segundo; a conta exata com 60,0988 daria 4.907.120): fica o valor medido e calibrado
+   do ritmo, e a conferencia abaixo garante que ele e o quadro do SNES no relogio do kit (erro < 0,001%). */
+#define RITMO_PASSO_TICKS 4907130u
+_Static_assert((RITMO_PASSO_TICKS * 600988ull > KIT_CICLOS_POR_MS * 10000000ull
+                    ? RITMO_PASSO_TICKS * 600988ull - KIT_CICLOS_POR_MS * 10000000ull
+                    : KIT_CICLOS_POR_MS * 10000000ull - RITMO_PASSO_TICKS * 600988ull)
+                   < KIT_CICLOS_POR_MS * 100ull, "RITMO_PASSO_TICKS longe do quadro do SNES no relogio do kit");
+
+/* O Count do EE roda a 294,912 MHz (KIT_CICLOS_POR_MS por ms): os medidores mostram decimos e centesimos de ms. */
+#define TICKS_DECIMO_MS (KIT_CICLOS_POR_MS / 10u)
+#define TICKS_CENTESIMO_MS (KIT_CICLOS_POR_MS / 100u)
 static void perf_step(bool draw, uint32_t ticks) {
 #ifndef RNRR_COM_LOG
   (void)draw; (void)ticks;   /* sem log: o medidor nao existe, nada a contar */
@@ -558,10 +570,10 @@ static void perf_step(bool draw, uint32_t ticks) {
   else perf.logic_ticks += ticks;
   if (perf.steps < 60) return;
   unsigned skipped = perf.steps - perf.drawn;
-  unsigned d = perf.drawn ? perf.draw_ticks / perf.drawn / 29491 : 0;
-  unsigned a = perf.presents ? perf.present_ticks / perf.presents / 29491 : 0;
+  unsigned d = perf.drawn ? perf.draw_ticks / perf.drawn / TICKS_DECIMO_MS : 0;
+  unsigned a = perf.presents ? perf.present_ticks / perf.presents / TICKS_DECIMO_MS : 0;
   if (skipped) {
-    unsigned l = perf.logic_ticks / skipped / 29491;
+    unsigned l = perf.logic_ticks / skipped / TICKS_DECIMO_MS;
     snprintf(perf.text, sizeof(perf.text), "TELA %u - DESENHO %u.%u - LOGICA %u.%u - APRES %u.%u MS",
              perf.drawn, d / 10, d % 10, l / 10, l % 10, a / 10, a % 10);
   } else {
@@ -572,17 +584,17 @@ static void perf_step(bool draw, uint32_t ticks) {
   {
     /* SOM: envio ao audsrv por passo (fora do LOGICA/DESENHO). REAL: passos por segundo pelo
      * relogio entre duas linhas (tudo junto: jogo, som, controles, apresentacao, TV). */
-    const uint32_t agora = cpu_ticks(), dt = agora - perf.inicio;
-    unsigned v = perf.presents ? perf.vsync_ticks / perf.presents / 29491 : 0;
-    unsigned s = perf.som_ticks / 60u / 2949u;   /* centesimos de ms */
-    unsigned r = perf.inicio && dt ? (unsigned)(60ull * 294912000ull * 10ull / dt) : 0;
+    const uint32_t agora = kit_relogio(), dt = agora - perf.inicio;
+    unsigned v = perf.presents ? perf.vsync_ticks / perf.presents / TICKS_DECIMO_MS : 0;
+    unsigned s = perf.som_ticks / 60u / TICKS_CENTESIMO_MS;   /* centesimos de ms */
+    unsigned r = perf.inicio && dt ? (unsigned)(60ull * KIT_CICLOS_POR_MS * 1000ull * 10ull / dt) : 0;
     LOG("RNRR perf: %s - TV %u.%u MS - SOM %u.%02u MS - REAL %u.%u PASSOS/S - FILA %d-%d ESPERA %u MS PULOS %d"
 #ifdef RNRR_CONTADORES_PORT
            " - FALHAS I %u D %u POR PASSO"
 #endif
            "\n",
            perf.text, v / 10, v % 10, s / 100, s % 100, r / 10, r % 10, perf.fila_min, perf.fila_max,
-           (unsigned)(perf.espera_ticks / 294912u), perf.pulos   /* so na bancada */
+           (unsigned)(perf.espera_ticks / KIT_CICLOS_POR_MS), perf.pulos   /* so na bancada */
 #ifdef RNRR_CONTADORES_PORT
            , (unsigned)(perf.falhas_i / 60u), (unsigned)(perf.falhas_d / 60u)
 #endif
@@ -602,8 +614,8 @@ static void perf_step(bool draw, uint32_t ticks) {
     {
       /* v4b (nucleo/medida.h): centesimos de ms. Som e rotinas: por passo (60 passos por
        * linha); desenho: por passo desenhado. */
-#define MED_CPP(i) ((unsigned)(g_medida[i] / 60u / 2949u))
-#define MED_CPD(i) (perf.drawn ? (unsigned)(g_medida[i] / perf.drawn / 2949u) : 0u)
+#define MED_CPP(i) ((unsigned)(g_medida[i] / 60u / TICKS_CENTESIMO_MS))
+#define MED_CPD(i) (perf.drawn ? (unsigned)(g_medida[i] / perf.drawn / TICKS_CENTESIMO_MS) : 0u)
 #define MED_MS(c) (c) / 100u, (c) % 100u
       LOG("RNRR medida: SOM %u.%02u (nas rotinas %u.%02u) - FC4F %u.%02u x%u - FC94 %u.%02u x%u"
              " - F9F6 %u.%02u x%u - FA38 %u.%02u x%u MS/PASSO\n",
@@ -649,10 +661,10 @@ static void ritmo_acerta(unsigned fila);    /* v4e (so com o SPU2: o nivel vem n
    o jogo. Devolve as amostras aceitas. Antes, sem lugar, o passo inteiro sumia. */
 static int envia_som(const int16_t *s, int amostras) {
   const int bytes = amostras * 4;
-  const uint32_t t0 = cpu_ticks();
+  const uint32_t t0 = kit_relogio();
   int feitos = 0;
   while (feitos < bytes) {
-    if (cpu_ticks() - t0 > 29491200u) break;   /* 100 ms sem conseguir: o audsrv parou */
+    if (kit_relogio() - t0 > 100u * KIT_CICLOS_POR_MS) break;   /* 100 ms sem conseguir: o audsrv parou */
     const int disp = audsrv_available();
     int n = bytes - feitos;
     if (disp < 0) break;
@@ -755,7 +767,7 @@ static void step_game(bool draw) {
   uint32_t ci0, cd0, ci1, cd1;
   contadores_le(&ci0, &cd0);
 #endif
-  uint32_t start = cpu_ticks();
+  uint32_t start = kit_relogio();
 #ifdef RNRR_PILHA_SPR
   struct passo_args pa = {p1, p2, draw ? pixels : NULL, stereo, &amostras, &erro, 0};
   chama_na_spr(&pa);
@@ -764,7 +776,7 @@ static void step_game(bool draw) {
   bool ok = rnrr_jogo_quadro(p1, p2, draw ? pixels : NULL, RNRR_LARGURA, stereo, RNRR_MAX_AMOSTRAS,
                              &amostras, &erro);
 #endif
-  const uint32_t gasto = cpu_ticks() - start;
+  const uint32_t gasto = kit_relogio() - start;
   KIT_MARCA(SEC_CAMADA);
 #ifdef RNRR_CONTADORES_PORT
   contadores_le(&ci1, &cd1);
@@ -775,7 +787,7 @@ static void step_game(bool draw) {
   spr_confere();   /* a marca do fim da scratchpad, depois de cada passo (fora das medidas) */
 #endif
   perf_step(draw, gasto);
-  if (draw && gasto > 4907130u * 3u / 2u) ritmo_lento = 180;   /* RITMO_PASSO_TICKS * 1,5; 3 s */
+  if (draw && gasto > RITMO_PASSO_TICKS * 3u / 2u) ritmo_lento = 180;   /* 1,5 passo; 3 s */
   else if (ritmo_lento > 0) --ritmo_lento;
   if (!ok) {
     char msg[128];
@@ -788,7 +800,7 @@ static void step_game(bool draw) {
   if (sound && amostras > 0) {
     KIT_MARCA(SEC_AUDSRV);
 #ifdef RNRR_PERF_LOG
-    const uint32_t s0 = cpu_ticks();
+    const uint32_t s0 = kit_relogio();
 #endif
 #ifndef RNRR_SOM_SPU2
     aceitas = envia_som(stereo48, (int)ream_converte(&g_ream, stereo, (unsigned)amostras, stereo48));   /* v4l: 48 kHz */
@@ -796,7 +808,7 @@ static void step_game(bool draw) {
     aceitas = envia_som(stereo, amostras);
 #endif
 #ifdef RNRR_PERF_LOG
-    perf.som_ticks += cpu_ticks() - s0;
+    perf.som_ticks += kit_relogio() - s0;
 #endif
     KIT_MARCA(SEC_CAMADA);
   }
@@ -821,13 +833,12 @@ static void step_game(bool draw) {
    estereo por segundo (ps2/audsrv/src/upsamplers.c), nao 32.000; com 32.000 a estimativa ficava
    125 bytes por segundo abaixo e o anel enchia em um ou dois minutos */
 #ifdef RNRR_SOM_SPU2
-#define RITMO_TICKS_AMOSTRA 9225u                   /* 294,912 MHz / 31.968,75 */
+#define RITMO_TICKS_AMOSTRA (KIT_CICLOS_POR_MS * 1000u * 4u / 127875u)   /* / 31.968,75 = 9.225 exatos */
 #else
 /* v4l: o som exato vai a 48 kHz, que o audsrv toca sem converter (512 pontos por bloco = 48.000
    amostras por segundo exatas): as amostras entregues e o ritmo contam na taxa de saida */
-#define RITMO_TICKS_AMOSTRA 6144u                   /* 294,912 MHz / 48.000 */
+#define RITMO_TICKS_AMOSTRA (KIT_CICLOS_POR_MS * 1000u / 48000u)   /* = 6.144 exatos */
 #endif
-#define RITMO_PASSO_TICKS 4907130u                  /* 294,912 MHz / 60,0988 */
 /* v4e: 2 passos (~33 ms); com o anel do audsrv comecando vazio e o leitor parando quando falta
    som, o nivel estimado e o nivel real (antes havia ~53 ms escondidos e o anel ficava cheio) */
 #define RITMO_ALVO_TICKS (2u * RITMO_PASSO_TICKS)
@@ -837,7 +848,7 @@ static uint32_t ritmo_alvo(void) { return ritmo_lento ? RITMO_ALVO_LENTO_TICKS :
 static uint32_t ritmo_nivel_ticks, ritmo_ultimo;
 /* Desconta o tempo que passou desde a ultima vez. */
 static uint32_t ritmo_nivel(void) {
-  const uint32_t agora = cpu_ticks(), dt = agora - ritmo_ultimo;
+  const uint32_t agora = kit_relogio(), dt = agora - ritmo_ultimo;
   ritmo_ultimo = agora;
   ritmo_nivel_ticks = ritmo_nivel_ticks > dt ? ritmo_nivel_ticks - dt : 0;
   return ritmo_nivel_ticks;
@@ -847,7 +858,7 @@ static int ritmo_passos_a_pular(void) {
   uint32_t q = ritmo_nivel();
   const uint32_t alvo = ritmo_alvo();   /* v4n */
 #ifdef RNRR_PERF_LOG
-  const uint32_t e0 = cpu_ticks();
+  const uint32_t e0 = kit_relogio();
   { const int qb = (int)(q / RITMO_TICKS_AMOSTRA) * 4;
     if (qb < perf.fila_min) perf.fila_min = qb;
     if (qb > perf.fila_max) perf.fila_max = qb; }
@@ -876,7 +887,7 @@ static int ritmo_passos_a_pular(void) {
   const int desce = seguidos > 1 ? seguidos : 1;
   const int pular = pouco ? 1 + seguidos : (int)falta < desce ? (int)falta : desce;
 #ifdef RNRR_PERF_LOG
-  perf.espera_ticks += cpu_ticks() - e0;
+  perf.espera_ticks += kit_relogio() - e0;
   perf.pulos += pular;
 #endif
   return pular;
@@ -1098,7 +1109,7 @@ static void trapacas_no_jogo(void) {
   if (gs_desenho) gs_ps2_tudo_sujo();   /* a lista usou a VRAM: o desenho do GS refaz o cache */
 #endif
   flip_assincrono(true);
-  ritmo_ultimo = cpu_ticks();
+  ritmo_ultimo = kit_relogio();
   ritmo_nivel_ticks = 0;
 }
 
@@ -1260,7 +1271,7 @@ int main(int argc, char **argv) {
 #endif
   }
   flip_assincrono(true);
-  ritmo_ultimo = cpu_ticks();
+  ritmo_ultimo = kit_relogio();
   ritmo_nivel_ticks = 0;
   unsigned desde_flush = 300;
   for (;;) {
