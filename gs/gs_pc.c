@@ -87,7 +87,7 @@ static void pc_obj(void *ctx, const GsObjCel *cel, unsigned n, unsigned y0, unsi
 }
 
 static void pc_fim(void *ctx, const uint32_t (*obj)[256], const uint8_t *tem, uint32_t usados, const uint8_t *br,
-                   const uint8_t *obj_gs) {
+                   const uint8_t *obj_gs, const GsJanela *jan) {
     unsigned y, x;
     (void)ctx; (void)usados;
     for (y = 0; y < GS_LINHAS; y++) {
@@ -100,6 +100,10 @@ static void pc_fim(void *ctx, const uint32_t (*obj)[256], const uint8_t *tem, ui
                 const uint32_t o = obj[y][x];
                 const unsigned z = o >> 24;
                 if (z && z > P.z[y][x]) c = (uint16_t)(((o >> 3) & 31u) | (((o >> 11) & 31u) << 5) | (((o >> 19) & 31u) << 10));
+            }
+            if (jan[y].modo) {   /* v4n: onde a janela esconde as camadas fica a cor de fundo */
+                const int dentro = x >= jan[y].l && x <= jan[y].r;
+                if ((jan[y].modo == 1u) != dentro) c = jan[y].cor;
             }
             if (b != 15u) c = (uint16_t)(((c & 31u) * b / 15u) | ((((c >> 5) & 31u) * b / 15u) << 5) | ((((c >> 10) & 31u) * b / 15u) << 10));
             gs_pc_imagem[(y * 256u + x) * 2u] = (uint8_t)c;
@@ -126,4 +130,17 @@ static void pc_mistura(void *ctx, unsigned y0, unsigned y1, uint16_t cor, int su
         }
 }
 
-const GsAlvo gs_pc_alvo = { 0, pc_lote, 0, pc_faixa, pc_tile, pc_soft, pc_fim, pc_obj, pc_mistura };
+/* v4n: linhas do modo 7 prontas (bit 15 = aparece), com o Z "maior" como os tiles */
+static void pc_m7(void *ctx, unsigned y0, unsigned y1, const uint16_t (*cor)[256], unsigned z) {
+    unsigned y, x;
+    (void)ctx;
+    for (y = y0; y <= y1 && y < GS_LINHAS; y++)
+        for (x = 0; x < 256u; x++) {
+            const uint16_t c = cor[y][x];
+            if (!(c & 0x8000u) || z <= P.z[y][x]) continue;
+            P.z[y][x] = (uint8_t)z;
+            P.cor[y][x] = (uint16_t)(c & 0x7fffu);
+        }
+}
+
+const GsAlvo gs_pc_alvo = { 0, pc_lote, 0, pc_faixa, pc_tile, pc_soft, pc_fim, pc_obj, pc_mistura, pc_m7 };

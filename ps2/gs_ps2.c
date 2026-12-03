@@ -68,7 +68,7 @@ static bool g_falhou;
 
 static struct {
     bool pronto;
-    uint32_t alvo, z, c2, c4, c8, clut, obj;    /* enderecos em bytes */
+    uint32_t alvo, z, c2, c4, c8, clut, obj, m7;    /* enderecos em bytes (v4n: m7 = linhas do modo 7) */
     uint8_t m2[512][256] __attribute__((aligned(16)));   /* caches no EE (mesmo formato do GS) */
     uint8_t m4[512][128] __attribute__((aligned(16)));
     uint8_t m8[256][256] __attribute__((aligned(16)));
@@ -201,13 +201,13 @@ bool gs_ps2_prepara(GSGLOBAL *gs, uint32_t alvo) {
     S.pronto = false;
     g_gs = gs;
     if (alvo & 8191u) return false;
-    /* Z 224 KB, 2 bpp 128 KB, 4 bpp 64 KB, 8 bpp 64 KB, CLUT 16 KB, OBJ 224 KB */
-    tam = 229376u + 131072u + 65536u + 65536u + 16384u + 229376u;
+    /* Z 224 KB, 2 bpp 128 KB, 4 bpp 64 KB, 8 bpp 64 KB, CLUT 16 KB, OBJ 224 KB, modo 7 224 KB (v4n) */
+    tam = 229376u + 131072u + 65536u + 65536u + 16384u + 229376u + 229376u;
     base = gsKit_vram_alloc(gs, tam + 8192u, GSKIT_ALLOC_USERBUFFER);
     if (base == GSKIT_ALLOC_ERROR) return false;
     a = (base + 8191u) & ~8191u;
     S.alvo = alvo; S.z = a; a += 229376u; S.c2 = a; a += 131072u; S.c4 = a; a += 65536u;
-    S.c8 = a; a += 65536u; S.clut = a; a += 16384u; S.obj = a;
+    S.c8 = a; a += 65536u; S.clut = a; a += 16384u; S.obj = a; a += 229376u; S.m7 = a;
     for (b = 0; b < 256u; b++) {
         uint32_t v = 0; u64x w = 0;
         for (k = 0; k < 8u; k++) { v |= (uint32_t)((b >> (7u - k)) & 1u) << (4u * k); w |= (u64x)((b >> (7u - k)) & 1u) << (8u * k); }
@@ -231,7 +231,7 @@ bool gs_ps2_prepara(GSGLOBAL *gs, uint32_t alvo) {
     S.pronto = true;
     LOG("RNRR GS: alvo %lx z %lx c2 %lx c4 %lx c8 %lx clut %lx obj %lx fim %lx (VRAM do gsKit ate %lx)\n",
            (unsigned long)S.alvo, (unsigned long)S.z, (unsigned long)S.c2, (unsigned long)S.c4, (unsigned long)S.c8,
-           (unsigned long)S.clut, (unsigned long)S.obj, (unsigned long)(S.obj + 229376u), (unsigned long)gs->CurrentPointer);
+           (unsigned long)S.clut, (unsigned long)S.obj, (unsigned long)(S.m7 + 229376u), (unsigned long)gs->CurrentPointer);
     return true;
 }
 
@@ -444,8 +444,16 @@ static void p_obj(void *ctx, const GsObjCel *cel, unsigned n, unsigned y0, unsig
     estado();   /* volta ao quadro e ao Z normais (o recorte vem com a proxima faixa) */
 }
 
+/* v4n: um retangulo da cor de fundo em x0..x1-1 das linhas y0..y1 (sem Z, sem mistura) */
+static void retangulo(int x0, int x1, unsigned y0, unsigned y1, uint16_t cor) {
+    if (x0 >= x1) return;
+    ad(R_RGBAQ, (u64x)cor32(cor, 0x80));
+    ad(R_XYZ2, XYZ(x0, (int)y0, 0));
+    ad(R_XYZ2, XYZ(x1, (int)y1 + 1, 0));
+}
+
 static void p_fim(void *ctx, const uint32_t (*obj)[256], const uint8_t *tem, uint32_t usados, const uint8_t *br,
-                  const uint8_t *obj_gs) {
+                  const uint8_t *obj_gs, const GsJanela *jan) {
     unsigned y, z, oy0 = GS_LINHAS, oy1 = 0;
     u64x *d;
     (void)ctx;
@@ -488,9 +496,29 @@ static void p_fim(void *ctx, const uint32_t (*obj)[256], const uint8_t *tem, uin
             ad(R_XYZ2, XYZ(256, (int)oy1 + 1, z));
         }
     }
-    /* brilho: destino * (128 - FIX) / 128, por faixa de linhas com o mesmo valor */
     ad(R_ZBUF_2, (u64x)(S.z / 8192u) | ((u64x)PSMZ_32 << 24) | (1ull << 32));
     ad(R_TEST_2, TEST(0, 0, 0, 1, ZTST_ALWAYS));
+    /* v4n: janela: a cor de fundo onde as camadas somem (depois dos OBJ, antes do brilho), por
+     * trechos de linhas com a mesma janela */
+    {
+        bool prim = false;
+        for (y = 0; y < GS_LINHAS;) {
+            const GsJanela *j = &jan[y];
+            unsigned y1 = y;
+            if (!j->modo) { y++; continue; }
+            while (y1 + 1u < GS_LINHAS && jan[y1 + 1u].modo == j->modo && jan[y1 + 1u].l == j->l &&
+                   jan[y1 + 1u].r == j->r && jan[y1 + 1u].cor == j->cor) y1++;
+            if (!prim) { ad(R_PRIM, PRIM_SPRITE(0, 0)); prim = true; }
+            if (j->modo == 1u) {   /* so l..r aparece */
+                if (j->l > j->r) retangulo(0, 256, y, y1, j->cor);
+                else { retangulo(0, j->l, y, y1, j->cor); retangulo(j->r + 1, 256, y, y1, j->cor); }
+            } else if (j->l <= j->r) {
+                retangulo(j->l, j->r + 1, y, y1, j->cor);   /* l..r some */
+            }
+            y = y1 + 1u;
+        }
+    }
+    /* brilho: destino * (128 - FIX) / 128, por faixa de linhas com o mesmo valor */
     for (y = 0; y < GS_LINHAS;) {
         unsigned b = br[y], y1 = y;
         if (b >= 15u) { y++; continue; }
@@ -557,6 +585,32 @@ static void p_mistura(void *ctx, unsigned y0, unsigned y1, uint16_t cor, int sub
     ad(R_ZBUF_2, (u64x)(S.z / 8192u) | ((u64x)PSMZ_32 << 24));   /* volta a escrever Z (os tiles da proxima faixa) */
 }
 
-static const GsAlvo g_alvo = { 0, p_lote, p_vram, p_faixa, p_tile, p_soft, p_fim, p_obj, p_mistura };
+/* v4n: linhas y0..y1 da BG1 do modo 7, prontas no EE (desenho_gs.c): sobem para S.m7 (CT32, alfa
+ * 0x80 nos pontos que aparecem, 0 nos outros) e viram um sprite com teste de alfa (so os pontos que
+ * aparecem) e de Z "maior" com o Z da BG1, na imagem das camadas, como os tiles. */
+static void p_m7(void *ctx, unsigned y0, unsigned y1, const uint16_t (*cor)[256], unsigned z) {
+    unsigned y, x, n;
+    uint32_t *d;
+    (void)ctx;
+    if (!S.pronto || y0 > y1 || y1 >= GS_LINHAS) return;
+    fecha_faixa();   /* os tiles da faixa (nao ha no modo 7) e o estado dela antes */
+    n = y1 - y0 + 1u;
+    d = (uint32_t *)imagem(S.m7 / 256u, 4, PSM_CT32, 0, y0, 256, n, 64u * n);
+    for (y = y0; y <= y1; y++, d += 256)
+        for (x = 0; x < 256u; x++) {
+            const uint16_t c = cor[y][x];
+            d[x] = (c & 0x8000u) ? cor32((uint16_t)(c & 0x7fffu), 0x80) : 0u;
+        }
+    ad(R_TEXFLUSH, 0);
+    ad(R_TEX0_2, TEX0(S.m7 / 256u, 4, PSM_CT32, 8, 8, 0, 0));
+    ad(R_TEST_2, TEST(1, ATST_GREATER, 0, 1, ZTST_GREATER));
+    ad(R_PRIM, PRIM_SPRITE(1, 0));
+    ad(R_UV, UV(8, ((int)y0 << 4) + 8));
+    ad(R_XYZ2, XYZ(0, (int)y0, z));
+    ad(R_UV, UV((256 << 4) + 8, ((int)y1 + 1) * 16 + 8));
+    ad(R_XYZ2, XYZ(256, (int)y1 + 1, z));
+}
+
+static const GsAlvo g_alvo = { 0, p_lote, p_vram, p_faixa, p_tile, p_soft, p_fim, p_obj, p_mistura, p_m7 };
 const GsAlvo *gs_ps2_alvo(void) { return &g_alvo; }
 bool gs_ps2_pronto(void) { return S.pronto && !g_falhou; }

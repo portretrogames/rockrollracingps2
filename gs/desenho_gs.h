@@ -27,6 +27,11 @@ enum { GS_LINHAS = 224 };
  * 4 bpp (endereco/32), paleta de OBJ 0-7 (cgram[128 + 16*pal..]), Z da prioridade, espelhos. */
 typedef struct GsObjCel { int16_t x, y; uint16_t tile; uint8_t pal, z, hf, vf; } GsObjCel;
 
+/* v4n: janela da linha (desenho_gs.c, janela_simples): modo 0 = sem janela; 1 = as camadas so
+ * aparecem em l..r (fora vira a cor de fundo); 2 = somem em l..r. Com l > r o trecho l..r e vazio.
+ * cor = a cor de fundo da linha (BGR555). Aplicada depois dos OBJ e antes do brilho. */
+typedef struct GsJanela { uint8_t modo, l, r; uint16_t cor; } GsJanela;
+
 typedef struct GsAlvo {
     void *ctx;
     /* antes de desenhar faixas pendentes: VRAM e CGRAM como estavam nas linhas delas */
@@ -47,7 +52,7 @@ typedef struct GsAlvo {
      * z_usados = bit z de cada Z usado) e o brilho de cada linha (0-14 escurece;
      * 15 = sem mudanca, tambem nas linhas de software) */
     void (*fim)(void *ctx, const uint32_t (*obj)[256], const uint8_t *tem_obj, uint32_t z_usados,
-                const uint8_t *brilho_linha, const uint8_t *obj_gs);
+                const uint8_t *brilho_linha, const uint8_t *obj_gs, const GsJanela *janela);
     /* v4g: OBJ das linhas y0..y1 desenhados como sprites na camada de OBJ (no fim do lote, com a
      * VRAM e a CGRAM das faixas dele): as linhas y0..y1 da camada sao limpas e as celulas desenhadas
      * na ordem (a ultima ganha), so os pontos de cor != 0, com o Z no alfa. No fim do quadro as
@@ -58,6 +63,10 @@ typedef struct GsAlvo {
      * ponto + cor). So quando todas as camadas BG da tela principal e o fundo tem a mistura e os OBJ
      * nao (desenho_gs.c, mistura_simples); pode ser 0 (essas linhas vao pelo software). */
     void (*mistura)(void *ctx, unsigned y0, unsigned y1, uint16_t cor, int sub);
+    /* v4n: linhas y0..y1 da BG1 do modo 7, prontas (desenho_gs.c, como o mode7_pixel do desenhador):
+     * cor[y][x] em BGR555 com o bit 15 ligado nos pontos que aparecem; vao para a imagem das
+     * camadas com o Z z (teste de Z "maior", como os tiles). Pode ser 0 (modo 7 pelo software). */
+    void (*linha_m7)(void *ctx, unsigned y0, unsigned y1, const uint16_t (*cor)[256], unsigned z);
 } GsAlvo;
 
 typedef struct GsInfo {

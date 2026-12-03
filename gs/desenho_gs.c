@@ -38,6 +38,10 @@ static struct {
     /* v4n: mistura de cor de cada linha (0 = nenhuma, 1 = soma, 2 = subtrai) e a cor fixa dela */
     uint8_t mis[GS_LINHAS];
     uint16_t mis_cor[GS_LINHAS];
+    GsJanela jan[GS_LINHAS];      /* v4n: janela de cada linha */
+    /* v4n: BG1 do modo 7 de cada linha (bit 15 = aparece) e o Z dela; m7_z 0 = linha sem modo 7 */
+    uint16_t m7[GS_LINHAS][256] __attribute__((aligned(16)));
+    uint8_t m7_z[GS_LINHAS];
 } G;
 
 /* BGR555 -> CT32 do GS (igual ao gs_ps2.c) */
@@ -73,7 +77,7 @@ static int mistura_simples(const JSV10_2Ppu *p) {
     if (cga & 0x40u) return 0;                 /* metade */
     if (!(cga & 0x20u)) return 0;              /* o fundo sem mistura */
     if ((main & 0x10u) && (cga & 0x10u)) return 0;   /* OBJ com mistura (so as paletas 4-7) */
-    for (l = 0; l < 4u; l++) if (js_v10_2_ppu_bpp(mode, l) && (main & (1u << l))) bgs |= 1u << l;
+    for (l = 0; l < 4u; l++) if ((js_v10_2_ppu_bpp(mode, l) || (mode == 7u && l == 0u)) && (main & (1u << l))) bgs |= 1u << l;
     return (bgs & ~cga & 0x0fu) == 0u;         /* toda BG da tela com mistura */
 }
 
@@ -100,14 +104,72 @@ static int sem_deslocamento(const JSV10_2Ppu *p, unsigned main) {
     return 1;
 }
 
+/* v4n: janela simples na tela principal: toda camada da tela (BG que existe no modo e OBJ) esta
+ * no $212E e todas tem o mesmo ajuste ($2123-$2125), com uma janela so (1 ou 2, invertida ou nao)
+ * e sem mistura de cor ligada. Entao num ponto todas aparecem ou todas somem (fica a cor de fundo):
+ * basta pintar o fundo onde a janela esconde, depois dos OBJ. Grava a janela da linha em *j.
+ * (Tela de descanso: janela 1 invertida em tudo, $2123-$2125 = 33, $212E = 1F, bordas por HDMA.) */
+static int janela_simples(const JSV10_2Ppu *p, unsigned main, GsJanela *j) {
+    const uint8_t *r = p->registers;
+    const unsigned mode = r[0x05] & 7u, tmw = r[0x2e], cgw = r[0x30], cga = r[0x31];
+    unsigned l, ajuste = 0x100u, camadas = main & 0x10u;
+    for (l = 0; l < 4u; l++) if ((js_v10_2_ppu_bpp(mode, l) || (mode == 7u && l == 0u)) && (main & (1u << l))) camadas |= 1u << l;
+    if ((camadas & tmw) != camadas) return 0;            /* alguma camada da tela sem janela */
+    if ((cga & 0x3fu) && ((cgw >> 4) & 3u) != 3u) return 0;   /* com mistura: fica no software */
+    for (l = 0; l < 5u; l++) {
+        unsigned a;
+        if (!(camadas & (1u << l))) continue;
+        a = (r[0x23 + l / 2u] >> ((l & 1u) * 4u)) & 0x0fu;   /* BG1/BG2 $2123, BG3/BG4 $2124, OBJ $2125 */
+        if (ajuste == 0x100u) ajuste = a;
+        else if (a != ajuste) return 0;
+    }
+    if (ajuste == 0x100u) return 0;
+    j->cor = (uint16_t)(p->cgram[0] & 0x7fffu);
+    if ((ajuste & 0x0au) == 0x0au) return 0;             /* as duas janelas: precisa da logica */
+    if (ajuste & 0x02u) { j->l = r[0x26]; j->r = r[0x27]; j->modo = (ajuste & 0x01u) ? 1u : 2u; }
+    else if (ajuste & 0x08u) { j->l = r[0x28]; j->r = r[0x29]; j->modo = (ajuste & 0x04u) ? 1u : 2u; }
+    else j->modo = 0;                                     /* nenhuma janela ligada: nada some */
+    return 1;
+}
+
+/* v4n: a BG1 do modo 7 de uma linha, o mesmo calculo do mode7_pixel do v10_2_renderer.c (camada
+ * 0, sem a BG2 "EXTBG"): matriz, centro e rolagem de 13 bits, espelho da tela ($211A bits 0/1),
+ * fora do mapa de 1024x1024 conforme $211A bits 6-7 (0/1: repete; 2: transparente; 3: tile 0). */
+static int32_t clip13(int32_t n) { return (n & 0x2000) ? (n | ~1023) : (n & 1023); }
+static void linha_m7(const JSV10_2Ppu *p, unsigned raster_y, uint16_t *out) {
+    const uint8_t *r = p->registers;
+    const int32_t a = p->mode7_matrix[0], b = p->mode7_matrix[1], c = p->mode7_matrix[2], d = p->mode7_matrix[3];
+    const int32_t hc = (int16_t)(p->mode7_center_x << 3) >> 3, vc = (int16_t)(p->mode7_center_y << 3) >> 3;
+    const int32_t ho = (int16_t)(p->mode7_hscroll << 3) >> 3, vo = (int16_t)(p->mode7_vscroll << 3) >> 3;
+    const unsigned repeat = (r[0x1a] >> 6) & 3u, hflip = r[0x1a] & 1u;
+    const int32_t yy = (r[0x1a] & 2u) ? 255 - (int32_t)raster_y : (int32_t)raster_y;
+    const int32_t ox = (a * clip13(ho - hc) & ~63) + (b * clip13(vo - vc) & ~63) + (b * yy & ~63) + (hc << 8);
+    const int32_t oy = (c * clip13(ho - hc) & ~63) + (d * clip13(vo - vc) & ~63) + (d * yy & ~63) + (vc << 8);
+    unsigned x;
+    for (x = 0; x < 256u; x++) {
+        const int32_t xx = hflip ? 255 - (int32_t)x : (int32_t)x;
+        const int32_t px = (ox + a * xx) >> 8, py = (oy + c * xx) >> 8;
+        const int oob = ((px | py) & ~1023) != 0;
+        const unsigned ta = ((((uint32_t)py >> 3) & 0x7fu) << 7) | (((uint32_t)px >> 3) & 0x7fu);
+        const unsigned pa = (((uint32_t)py & 7u) << 3) | ((uint32_t)px & 7u);
+        const unsigned tile = (repeat == 3u && oob) ? 0u : p->vram[(ta * 2u) & 0xffffu];
+        const unsigned pal = (repeat == 2u && oob) ? 0u : p->vram[((((tile << 6) | pa) * 2u) + 1u) & 0xffffu];
+        out[x] = pal ? (uint16_t)((p->cgram[pal] & 0x7fffu) | 0x8000u) : 0u;
+    }
+}
+
 static int suportada(const JSV10_2Ppu *p) {
     const uint8_t *r = p->registers;
     unsigned mode = r[0x05] & 7u, main = r[0x2c] & 0x1fu, cgw = r[0x30], cga = r[0x31];
     if (r[0x00] & 0x80u) return 1;                          /* tela apagada: preto */
-    if (mode != 0u && mode != 1u && mode != 3u && !(mode == 4u && sem_deslocamento(p, main))) NAO(0);   /* v4n: + modo 4 */
+    if (mode != 0u && mode != 1u && mode != 3u && !(mode == 4u && sem_deslocamento(p, main)) &&
+        !(mode == 7u && G.alvo && G.alvo->linha_m7 && !(r[0x33] & 0x40u))) NAO(0);   /* v4n: + modo 4 e modo 7 (sem EXTBG) */
     if (r[0x05] & 0xf0u) NAO(1);                            /* tiles 16x16 */
     if ((r[0x06] & 0xf0u) && (r[0x06] & main & 0x0fu)) NAO(2);   /* mosaico */
-    if (r[0x2e] & main) NAO(3);                             /* janelas na tela principal */
+    if (r[0x2e] & main) {                                   /* janelas na tela principal */
+        GsJanela j;
+        if (!janela_simples(p, main, &j)) NAO(3);           /* v4n: menos a janela simples */
+    }
     if ((cgw >> 6) & 3u) NAO(4);                            /* recorte para preto */
     if ((cga & 0x3fu) && ((cgw >> 4) & 3u) != 3u && !mistura_simples(p)) NAO(5);   /* mistura de cor possivel (v4n: menos a simples) */
     if ((mode == 3u || mode == 4u) && (cgw & 1u)) NAO(6);   /* cor direta (v4n: tambem no modo 4) */
@@ -207,6 +269,13 @@ static void desenha_pendentes(const JSV10_2Ppu *p) {
         const Faixa *f = &G.f[i];
         unsigned y, y1;
         emite_faixa(p, f);
+        /* v4n: as linhas do modo 7 (depois dos tiles, antes da mistura), por trechos de mesmo Z */
+        for (y = f->y0; y <= f->y1; y = y1 + 1u) {
+            y1 = y;
+            if (!G.m7_z[y]) continue;
+            while (y1 + 1u <= f->y1 && G.m7_z[y1 + 1u] == G.m7_z[y]) y1++;
+            G.alvo->linha_m7(G.alvo->ctx, y, y1, (const uint16_t (*)[256])G.m7, G.m7_z[y]);
+        }
         /* v4n: a mistura com a cor fixa, depois dos tiles da faixa (por trechos de linhas iguais) */
         for (y = f->y0; y <= f->y1; y = y1 + 1u) {
             y1 = y;
@@ -245,6 +314,8 @@ static void g_linha_d(void *ctx, JSV10_2Ppu *p, unsigned raster_y, unsigned y, i
         G.tem_obj[y] = 0;
         G.info.linhas_soft++;
         G.mis[y] = 0;
+        G.m7_z[y] = 0;
+        G.jan[y].modo = 0;
         return;
     }
     G.info.linhas_gs++;
@@ -254,6 +325,14 @@ static void g_linha_d(void *ctx, JSV10_2Ppu *p, unsigned raster_y, unsigned y, i
         G.mis[y] = liga ? ((cga & 0x80u) ? 2u : 1u) : 0u;
         G.mis_cor[y] = (uint16_t)(p->fixed_color & 0x7fffu);
     }
+    /* v4n: modo 7: a linha da BG1 agora (o estado da linha), o Z como o desenhador (2; 3 com $2133 bit 6) */
+    G.m7_z[y] = 0;
+    if (!(r[0x00] & 0x80u) && (r[0x05] & 7u) == 7u && (r[0x2c] & 1u)) {
+        linha_m7(p, raster_y, G.m7[y]);
+        G.m7_z[y] = (uint8_t)((r[0x33] & 0x40u) ? 3u : 2u);
+    }
+    G.jan[y].modo = 0;   /* v4n: a janela da linha (a suportada ja conferiu que e simples) */
+    if (!(r[0x00] & 0x80u) && (r[0x2e] & r[0x2c] & 0x1fu)) janela_simples(p, r[0x2c] & 0x1fu, &G.jan[y]);
     mode = r[0x05] & 7u;
     {   /* v4g: OBJ pelo plano do quadro (sprites do GS) quando a linha nao passa dos limites, o
          * plano e o mesmo desde a primeira linha que o usou e as prioridades sao as mesmas */
@@ -376,7 +455,7 @@ static void g_fim(void *ctx, JSV10_2Ppu *p) {
     (void)ctx;
     desenha_pendentes(p);
     { MED_INI(tm);
-      G.alvo->fim(G.alvo->ctx, (const uint32_t (*)[256])G.obj, G.tem_obj, G.z_usados | G.z_gs, G.brilho, G.obj_gs);
+      G.alvo->fim(G.alvo->ctx, (const uint32_t (*)[256])G.obj, G.tem_obj, G.z_usados | G.z_gs, G.brilho, G.obj_gs, G.jan);
       MED_FIM(MED_FIM_QUADRO, tm); }
     memset(G.tem_obj, 0, sizeof(G.tem_obj));   /* linha que nao vier no proximo quadro fica sem OBJ */
     memset(G.obj_gs, 0, sizeof(G.obj_gs));
