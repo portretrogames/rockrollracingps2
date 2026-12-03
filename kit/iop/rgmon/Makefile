@@ -12,4 +12,6 @@ all: $(IOP_BIN)
 include $(PS2SDK)/samples/Makefile.pref
 include $(PS2SDK)/samples/Makefile.iopglobal
 RGMON_MAKEFILE := $(firstword $(MAKEFILE_LIST))
-$(addprefix $(IOP_OBJS_DIR),$(IOP_OBJS)): $(wildcard $(IOP_SRC_DIR)*.h) $(RGMON_MAKEFILE)
+# rgmon.c inclui o formato do anel do kit/monitor.h (0.9.0)
+RGMON_MONITOR_H := $(dir $(RGMON_MAKEFILE))../../include/kit/monitor.h
+$(addprefix $(IOP_OBJS_DIR),$(IOP_OBJS)): $(wildcard $(IOP_SRC_DIR)*.h) $(RGMON_MAKEFILE) $(RGMON_MONITOR_H)

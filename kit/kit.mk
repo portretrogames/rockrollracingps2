@@ -76,7 +76,7 @@ $(KIT_BUILD)/kit_irx_ps2ip_nm.c: $(PS2SDK)/iop/irx/ps2ip-nm.irx
 	@mkdir -p $(@D)
 	$(PS2SDK)/bin/bin2c $< $@ ps2ip_nm_irx
 KIT_RGMON := $(KIT_DIR)/iop/rgmon
-$(KIT_BUILD)/kit_iop/rgmon.irx: $(wildcard $(KIT_RGMON)/src/*) $(KIT_RGMON)/Makefile
+$(KIT_BUILD)/kit_iop/rgmon.irx: $(wildcard $(KIT_RGMON)/src/*) $(KIT_RGMON)/Makefile $(KIT_DIR)/include/kit/monitor.h
 	@mkdir -p $(KIT_BUILD)/kit_iop/rgmon_obj
 	$(MAKE) -f $(KIT_RGMON)/Makefile IOP_BIN=$@ IOP_OBJS_DIR=$(KIT_BUILD)/kit_iop/rgmon_obj/ \
 	    IOP_SRC_DIR=$(KIT_RGMON)/src/ \

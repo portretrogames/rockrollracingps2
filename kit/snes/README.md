@@ -34,6 +34,7 @@ No include path do port (modelo: `ps2/jogo_snes.h` do Rock n' Roll Racing):
 | `JOGO_SNES_ICONE_H`, `_ICONE`, `_ICONE_SYS`, `_ICONE_NOME` — ícone 3D | `"rnrr_icon.h"`, `kRnrrIcon`, ... |
 | `JOGO_SNES_ICONE_ANTIGO` (opcional) — ícone velho a apagar | `"smwps2.icn"` |
 | `KSNES_SOM_SPU2` (opcional) — som nas vozes do SPU2 | do `-DRNRR_SOM_SPU2` |
+| `JOGO_SNES_APOIO_L3`, `_L4` (opcional, 0.9.0) — fim do texto da tela "APOIE O PROJETO" | `"proximos ports, como"`, `"o Tekken 3 para PS2."` (padrão: `"proximos ports."`, `""`) |
 
 ## Ainda em cada port (próximos passos)
 

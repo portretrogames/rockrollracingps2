@@ -16,10 +16,17 @@
 #define MODNAME "rgmon"
 IRX_ID(MODNAME, 1, 0);
 
+/* Formato do anel: um só, o do kit/monitor.h (0.9.0, desembaraçar F). Caminho relativo para valer
+ * com qualquer IOP_INCS (kit.mk, compilar_port_ps2.sh do RnRR). Só tipos e #define: nada do EE. */
+#include "../../../include/kit/monitor.h"
+#include <stddef.h>
+
 #define VERSAO 1
-#define MAGICO 0x314E4F4Du
-#define REG 64
-#define CAB 128
+#define MAGICO KIT_MON_MAGICO
+#define REG ((int)sizeof(kit_mon_quadro_t))
+#define CAB ((int)offsetof(kit_mon_anel_t, r))
+_Static_assert(sizeof(kit_mon_quadro_t) == 64, "registro do monitor mudou: conferir rgmon.py");
+_Static_assert(offsetof(kit_mon_anel_t, r) == 128, "cabeçalho do anel mudou: conferir rgmon.py");
 #define MAX_POR_PACOTE 20
 #define MAX_LEITURA 1024
 

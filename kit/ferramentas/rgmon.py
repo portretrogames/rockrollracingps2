@@ -19,6 +19,31 @@ import argparse, csv, os, socket, struct, sys, time
 EE_HZ = 294_912_000
 CAB = struct.Struct('<4sBBHIII')          # 20 bytes
 REG = struct.Struct('<5I8I3i')            # 64 bytes
+MAGICO = 0x314E4F4D                       # "MON1" (KIT_MON_MAGICO)
+CAB_ANEL = 128                            # offsetof(kit_mon_anel_t, r)
+
+
+def confere_formato():
+    """0.9.0 (desembaraçar F): o formato vem do kit/include/kit/monitor.h; se ele estiver ao lado
+    (kit/ferramentas -> kit/include), confere que os números daqui batem. Só avisa."""
+    h = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'include', 'kit', 'monitor.h')
+    try:
+        txt = open(h, encoding='utf-8').read()
+    except OSError:
+        return
+    import re
+    m = re.search(r'#define\s+KIT_MON_MAGICO\s+0x([0-9A-Fa-f]+)', txt)
+    sec = re.search(r'#define\s+KIT_MON_SECOES\s+(\d+)', txt)
+    val = re.search(r'#define\s+KIT_MON_VALORES\s+(\d+)', txt)
+    erros = []
+    if not m or int(m.group(1), 16) != MAGICO:
+        erros.append('KIT_MON_MAGICO')
+    if not sec or not val or int(sec.group(1)) != 8 or int(val.group(1)) != 3:   # REG: 5I 8I 3i
+        erros.append('registro (KIT_MON_SECOES 8 / KIT_MON_VALORES 3)')
+    if erros:
+        print('AVISO: rgmon.py não bate com o monitor.h: ' + ', '.join(erros), file=sys.stderr)
+
+
 NOMES_EVENTO = {1: 'ciclos', 2: 'instr.', 3: 'desvios', 4: 'BTAC/TLB', 5: 'TLB', 6: 'falhas cache',
                 12: 'instr. completas', 15: 'load/store'}
 
@@ -58,7 +83,7 @@ def trata(est, dados, gravador):
     corpo = dados[CAB.size:tam]
     if tipo == 4:
         est.ola = True
-    elif tipo == 2 and len(corpo) >= 128:
+    elif tipo == 2 and len(corpo) >= CAB_ANEL:
         eventos, heap_total = struct.unpack_from('<II', corpo, 16)
         est.eventos = (eventos & 0xFF, (eventos >> 8) & 0xFF)
         est.heap_total = heap_total
@@ -224,6 +249,7 @@ def bancada():
 
 
 def main():
+    confere_formato()
     cb = bancada()
     ap = argparse.ArgumentParser(description='monitor da Retrogames (PC)')
     ap.add_argument('acao', nargs='?', default='painel', choices=['painel', 'ler', 'ler-iop', 'dump'])

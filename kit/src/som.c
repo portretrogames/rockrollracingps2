@@ -1,5 +1,6 @@
 /* kit/src/som.c — ver kit/som.h. */
 #include "kit/som.h"
+#include "kit/som_spu1.h"   /* interno da ps1/ (0.9.0) */
 
 #include <stdint.h>
 #include <stdio.h>

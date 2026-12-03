@@ -22,6 +22,9 @@
 #define JOGO_SNES_INTRO_L1        "Rock n' Roll"
 #define JOGO_SNES_INTRO_L2        "Racing"
 #define JOGO_SNES_TITULO_AJUSTES  "ROCK N' ROLL RACING"
+/* tela "APOIE O PROJETO" (kit 0.9.0): fim do pedido de apoio */
+#define JOGO_SNES_APOIO_L3        "proximos ports, como"
+#define JOGO_SNES_APOIO_L4        "o Tekken 3 para PS2."
 
 /* Icone do Memory Card (ps2/arquivos/rnrr_icon.h, feito por ferramentas/gerar_icone.py) */
 #define JOGO_SNES_ICONE_H     "rnrr_icon.h"

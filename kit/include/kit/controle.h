@@ -67,10 +67,4 @@ static inline uint16_t kit_controle_stick_direcional(const kit_controle_estado *
     return d;
 }
 
-/* 1 se TODOS os botões da máscara estão apertados (estado ativo em 0). */
-static inline int kit_controle_apertados(const kit_controle_estado *e, uint16_t mascara)
-{
-    return e->conectado && (e->botoes & mascara) == 0u;
-}
-
 #endif

@@ -30,14 +30,14 @@ while [ $# -gt 1 ]; do
 done
 DEST="${1:?uso: $0 [--conferir] [--sem-ps1] [--sem-snes] <pasta kit do port>}"
 
-FORA=(.git ORIGEM.txt)
+FORA=(.git ORIGEM.txt .gitignore exemplo/build exemplo/exemplo.elf __pycache__)   # 0.9.0: sem saídas de compilação
 [ "$SEM_PS1" = 1 ] && FORA+=(ps1)
 [ "$SEM_SNES" = 1 ] && FORA+=(snes)
 OPCOES=""
 [ "$SEM_PS1" = 1 ] && OPCOES="$OPCOES --sem-ps1"
 [ "$SEM_SNES" = 1 ] && OPCOES="$OPCOES --sem-snes"
 DIFF_X=(); RSYNC_X=()
-for f in "${FORA[@]}"; do DIFF_X+=(-x "$f"); RSYNC_X+=(--exclude "/$f"); done
+for f in "${FORA[@]}"; do DIFF_X+=(-x "$(basename "$f")"); RSYNC_X+=(--exclude "/$f"); done   # diff -x compara só o nome
 
 if [ "$CONFERIR" = 1 ]; then
     [ -d "$DEST" ] || { echo "kit: $DEST não existe"; exit 1; }

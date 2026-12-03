@@ -10,6 +10,7 @@
  * Wide (que estica a imagem 4:3 em 4/3) o deixa redondo de novo. */
 #include "jogo_snes.h"   /* do jogo: títulos e pastas */
 #include "formato.h"
+#include "../desenho.h"
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -22,15 +23,12 @@ static uint32_t *px;
 static const unsigned char *fonte;
 
 enum {
-  DOURADO = 0xF2C14E, AZUL_CLARO = 0xA9C8FF, CINZA = 0x8890B0, TEXTO = 0xC8D0F0,
-  BRANCO = 0xFFFFFF, CAIXA = 0x080C26, BORDA = 0x34407A, LARANJA = 0xFF9A4A
+  DOURADO = KSNES_DOURADO, AZUL_CLARO = 0xA9C8FF, CINZA = KSNES_CINZA, TEXTO = KSNES_TEXTO,
+  BRANCO = KSNES_BRANCO, CAIXA = 0x080C26, BORDA = 0x34407A, LARANJA = 0xFF9A4A
 };
 
 static void fill(int x, int y, int w, int h, uint32_t rgb) {
-  for (int j = y; j < y + h; j++)
-    if ((unsigned)j < H)
-      for (int i = x; i < x + w; i++)
-        if ((unsigned)i < W) px[j * W + i] = rgb;
+  KSNES_FILL_CORPO(px, W, H, x, y, w, h, rgb);
 }
 
 /* Pinta por cima com transparencia (a = 0..256). */

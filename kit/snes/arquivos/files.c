@@ -19,7 +19,7 @@ enum { CARD_INFO_ATTR = 0x0004, CARD_ATTR_RWX = 0x0007 };
 #endif
 
 /* O jogo nao tem SRAM (o progresso e por senha): so os ajustes do port
-   (RNRR.OPT) sao gravados. Eles podem ficar ao lado da ROM (pendrive ou outra
+   (o .OPT do jogo, JOGO_SNES_ARQ ".OPT") sao gravados. Eles podem ficar ao lado da ROM (pendrive ou outra
    pasta gravavel) ou num Memory Card. Quando o jogo abre por imagem de disco
    (modo ISO do OPL) o pendrive pertence ao driver do OPL, entao so os
    Memory Cards servem. Os cartoes sao acessados direto pelo MCSERV (libmc),
@@ -197,7 +197,7 @@ static int card_wait(void) {
   return result;
 }
 
-/* "mc0:/RNRRPS2/RNRR.OPT" -> porta 0, "/RNRRPS2/RNRR.OPT" */
+/* "mc0:/<PASTA_MC>/<ARQ>.OPT" -> porta 0, "/<PASTA_MC>/<ARQ>.OPT" (ex.: RNRRPS2/RNRR.OPT) */
 static bool card_path(const char *path, int *port, const char **name) {
   if (strncmp(path, "mc", 2) != 0 || (path[2] != '0' && path[2] != '1') || path[3] != ':')
     return false;
@@ -256,7 +256,7 @@ static int card_read(int port, const char *name, uint8_t *buf, int cap) {
 }
 
 /* Sempre grava um arquivo novo: o antigo pode recusar escrita (veja
-   card_set_access). Os dados ficam a salvo: RNRR.TMP e gravado e conferido
+   card_set_access). Os dados ficam a salvo: o .TMP do jogo e gravado e conferido
    antes de RNRR.OPT ser trocado. */
 static bool card_write(int port, const char *name, const uint8_t *buf, int size) {
   int removed = card_delete(port, name);

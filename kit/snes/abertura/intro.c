@@ -11,6 +11,7 @@
 #include "jogo_snes.h"   /* do jogo: títulos e pastas */
 #include "intro.h"
 #include "intro_qr.h"
+#include "../desenho.h"
 #include <audsrv.h>
 #include <kernel.h>
 #include <libpad.h>
@@ -117,10 +118,7 @@ static inline void add_px(int x, int y, unsigned r, unsigned g, unsigned b) {
 }
 
 static void fill(int x, int y, int w, int h, uint32_t rgb) {
-  for (int j = y; j < y + h; j++)
-    if ((unsigned)j < H)
-      for (int i = x; i < x + w; i++)
-        if ((unsigned)i < W) canvas_px[j * W + i] = rgb;
+  KSNES_FILL_CORPO(canvas_px, W, H, x, y, w, h, rgb);
 }
 
 /* Linha com brilho: o nucleo e um halo, somados (aditivo). */
@@ -230,8 +228,8 @@ static void support_screen(int frame, int can_go) {
   {
     static const struct { const char *t; uint32_t c; } lines[] = {
         {"Este port e gratuito", 0xFFFFFF}, {"e sempre vai ser.", 0xFFFFFF}, {"", 0},
-        {"Se ele te divertiu,", 0xC8D0F0}, {"ajude a fazer os", 0xC8D0F0}, {"proximos ports, como", 0xC8D0F0},
-        {"o Tekken 3 para PS2.", 0xC8D0F0}, {"", 0},
+        {"Se ele te divertiu,", 0xC8D0F0}, {"ajude a fazer os", 0xC8D0F0}, {JOGO_SNES_APOIO_L3, KSNES_TEXTO},
+        {JOGO_SNES_APOIO_L4, KSNES_TEXTO}, {"", 0},
         {"Pix: aponte a camera", 0xF2C14E}, {"do celular para o QR.", 0xF2C14E}};
     for (int i = 0; i < (int)(sizeof(lines) / sizeof(lines[0])); i++)
       if (lines[i].t[0]) text(26, 54 + i * 11, lines[i].t, lines[i].c, 1);

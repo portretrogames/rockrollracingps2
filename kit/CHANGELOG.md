@@ -1,5 +1,26 @@
 # Changelog — ps2-port-kit
 
+## 0.9.0 — 03/12/2026 (desembaraçar D, E, F)
+- **D — camada SNES:** `snes/desenho.h` com a paleta comum (`KSNES_DOURADO`, `_TEXTO`, `_CINZA`, `_BRANCO`) e o
+  corpo do `fill()` (`KSNES_FILL_CORPO`), antes copiados em `abertura/intro.c` e `ajustes/formato.c`. É macro e não
+  função para o código de máquina ficar **idêntico** (com função inline o gcc reordenava registradores na AJUSTES;
+  objdump de `intro.o` e `formato.o` igual antes/depois). A tela "APOIE O PROJETO" não fala mais do Tekken 3 fixo:
+  `JOGO_SNES_APOIO_L3`/`_L4` do `jogo_snes.h` (padrão "proximos ports."); o RnRR define o texto de antes.
+  Comentários do `snes/arquivos/files.c` sem `RNRR.OPT`/`RNRR.TMP` fixos.
+- **E — API:** saiu `kit_controle_apertados` (ninguém usava). `kit_spu1_*` saiu do `kit/som.h` para
+  `kit/som_spu1.h`, interno da camada `ps1/` (só o `ps1/spu.c` usa).
+- **F — formato do monitor num lugar:** `iop/rgmon` inclui o `kit/monitor.h` (caminho relativo, vale com qualquer
+  `IOP_INCS`) e tira dele `MAGICO`, o tamanho do registro e do cabeçalho, com `_Static_assert` (64 e 128).
+  `rgmon.irx` **idêntico** byte a byte. `rgmon.py` confere o mágico e o tamanho do registro contra o `monitor.h`
+  quando ele está ao lado (só avisa).
+- Fora do kit, no mesmo dia: **G** (`recomp65816/harness.py`, parte em C comum aos dois testes; 17/17, 12/12,
+  diferencial 0) e `rgforge console --pasta` (o `host:` é a pasta do ELF: jogos que leem o disco ao lado dele).
+- Revisão da equipe (3 achados, corrigidos): dependência do `rgmon.irx` no `monitor.h` (`kit.mk` e
+  `iop/rgmon/Makefile`); `rgmon.py` confere 8 seções e 3 valores, não só a soma; `KSNES_FILL_CORPO` em
+  `do { } while (0)`. Tekken 3 com a 0.9.0: código e dados do ELF idênticos à 0.8.1 (só o `.debug_info` muda).
+- `.gitignore` (saídas do `exemplo/` e `__pycache__`) e `sincronizar.sh` sem levar saídas de compilação aos ports
+  (o primeiro commit da 0.9.0 tinha levado o `exemplo/build` para o git por engano; tirado do índice).
+
 ## 0.8.1 — 03/12/2026
 - `ps1/io.c`: o `#include "kit/diagnostico.h"` da 0.7.1 (C) quebrou o `make test` do Tekken 3 (testes no PC
   compilam `io.c` sem `-I kit/include`). O include passou para dentro do `#ifdef _EE`, único lugar que usa
