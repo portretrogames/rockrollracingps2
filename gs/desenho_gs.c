@@ -77,17 +77,40 @@ static int mistura_simples(const JSV10_2Ppu *p) {
     return (bgs & ~cga & 0x0fu) == 0u;         /* toda BG da tela com mistura */
 }
 
+/* v4n: modo 4 sem o deslocamento por coluna (offset-per-tile). No modo 4 o mapa da BG3 nao e
+ * desenhado: cada coluna dele diz se a BG1/BG2 dessa coluna anda (bits 13/14). Lido como o
+ * desenhador (bg3_opt_word do v10_2_renderer.c: a linha da rolagem vertical da BG3, a coluna
+ * (x & ~7) + (rolagem horizontal & ~7), as 32 colunas da tela). Sem nenhum desses bits para uma
+ * BG da tela, o modo 4 desenha igual ao 3 (BG1 de 8 bpp, BG2 de 2 bpp, as mesmas prioridades).
+ * (Compra de pecas: modo 4, BG1 + BG2 + OBJ, a tela inteira ia pelo desenhador do EE.) */
+static int sem_deslocamento(const JSV10_2Ppu *p, unsigned main) {
+    const uint8_t *r = p->registers;
+    const unsigned sc = r[0x09], mw = (sc & 1u) ? 64u : 32u, mh = (sc & 2u) ? 64u : 32u;
+    const unsigned ts = (r[0x05] & 0x40u) ? 16u : 8u, ww = mw * ts, wh = mh * ts;
+    const uint32_t mapbase = (uint32_t)(sc & 0xfcu) << 9;
+    const unsigned valido = ((main & 1u) ? 0x2000u : 0u) | ((main & 2u) ? 0x4000u : 0u);
+    const unsigned wy = (unsigned)p->bg_scroll[5] % wh, ty = (wy / ts) % mh;
+    unsigned x;
+    if (!valido) return 1;
+    for (x = 0; x < 256u; x += 8u) {
+        const unsigned wx = (x + ((unsigned)p->bg_scroll[4] & ~7u)) % ww, tx = (wx / ts) % mw;
+        const unsigned screen = (ty >> 5) * (mw == 64u ? 2u : 1u) + (tx >> 5);
+        if (vr16(p, mapbase + screen * 0x800u + (((ty & 31u) * 32u + (tx & 31u)) * 2u)) & valido) return 0;
+    }
+    return 1;
+}
+
 static int suportada(const JSV10_2Ppu *p) {
     const uint8_t *r = p->registers;
     unsigned mode = r[0x05] & 7u, main = r[0x2c] & 0x1fu, cgw = r[0x30], cga = r[0x31];
     if (r[0x00] & 0x80u) return 1;                          /* tela apagada: preto */
-    if (mode != 0u && mode != 1u && mode != 3u) NAO(0);
+    if (mode != 0u && mode != 1u && mode != 3u && !(mode == 4u && sem_deslocamento(p, main))) NAO(0);   /* v4n: + modo 4 */
     if (r[0x05] & 0xf0u) NAO(1);                            /* tiles 16x16 */
     if ((r[0x06] & 0xf0u) && (r[0x06] & main & 0x0fu)) NAO(2);   /* mosaico */
     if (r[0x2e] & main) NAO(3);                             /* janelas na tela principal */
     if ((cgw >> 6) & 3u) NAO(4);                            /* recorte para preto */
     if ((cga & 0x3fu) && ((cgw >> 4) & 3u) != 3u && !mistura_simples(p)) NAO(5);   /* mistura de cor possivel (v4n: menos a simples) */
-    if (mode == 3u && (cgw & 1u)) NAO(6);                   /* cor direta */
+    if ((mode == 3u || mode == 4u) && (cgw & 1u)) NAO(6);   /* cor direta (v4n: tambem no modo 4) */
     if (r[0x33] & 0x0fu) NAO(7);                            /* hires, entrelacado, overscan */
     return 1;
 }
