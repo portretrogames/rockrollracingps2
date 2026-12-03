@@ -41,12 +41,10 @@
 #include <debug.h>
 #include <dmaKit.h>
 #include <gsKit.h>
-#include <iopcontrol.h>
 #include <kernel.h>
 #include <libmc.h>
 #include <libpad.h>
 #include <loadfile.h>
-#include <sbv_patches.h>
 #include <sifrpc.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,6 +56,7 @@
 #define RNRR_VERSAO "dev"
 #endif
 
+#include "kit/iop.h"      /* desembaracar C: reinicio do IOP e carga dos IRX pelo kit */
 #include "irx_lista.h"   /* desembaracar D: a mesma lista que o compilar_port_ps2.sh embute */
 #define DECLARE_DRIVER(n) extern unsigned char n##_irx[]; extern unsigned int size_##n##_irx;
 RNRR_IRX_LISTA(DECLARE_DRIVER)
@@ -174,16 +173,18 @@ static void stop_with(const char *reason) {
   for (;;) SleepThread();
 }
 
-static bool load_driver(void *image, unsigned int size, const char *name) {
-  int status = -1;
-  int id = SifExecModuleBuffer(image, size, 0, NULL, &status);
-  /* Um modulo residente removivel tambem esta pronto para uso (IOP modload >= 1.3). */
-  if (id >= 0 && (status == 0 || status == 2)) return true;
+/* desembaracar C (kit 0.9.3): a carga e a do kit (kit/iop.h). O criterio do port continua: um modulo
+   que o IOP ja conhece pelo nome conta como pronto (o kit diz "recusou" quando ele ja estava la), e a
+   falha vai para o log com o id e o status de sempre. */
+static bool carrega_irx(const char *name, const void *image, unsigned int size) {
+  if (kit_iop_carregar(name, image, size, NULL, 0) == KIT_IRX_CARREGOU) return true;
   if (SifSearchModuleByName(name) > 0) return true;
+  int id, status;
+  kit_iop_ultimo(&id, &status);
   LOG("RNRR: %s: id %d, status %d\n", name, id, status);
   return false;
 }
-#define LOAD(n) load_driver(n##_irx, size_##n##_irx, #n)
+#define LOAD(n) carrega_irx(#n, n##_irx, size_##n##_irx)
 
 static bool start_audio(void) {
   if (SifLoadModule("rom0:LIBSD", 0, NULL) < 0 && !LOAD(freesd)) return false;
@@ -203,17 +204,15 @@ static bool start_audio(void) {
   return audio_capacity >= RNRR_AMOSTRAS * 4 * 2;
 }
 
+/* O reinicio do IOP leva menos de 1 s; 10 s sem resposta = travou (antes esperava para sempre). */
+#define IOP_PRAZO_MS 10000u
+
 static void start_drivers(bool from_disc, bool from_host) {
-  SifInitRpc(0);
   /* Aberto pelo PS2LINK da bancada (host:, so em teste): sem reset do IOP, que
-     derrubaria o host: de onde vem a ROM. */
-  if (!from_host) {
-    while (!SifIopReset("", 0)) {}
-    while (!SifIopSync()) {}
-    SifInitRpc(0);
-  }
-  sbv_patch_enable_lmb();
-  sbv_patch_disable_prefix_check();
+     derrubaria o host: de onde vem a ROM; so o SifInitRpc e os patches do sbv. Antes o
+     reset esperava para sempre; agora, sem resposta no prazo, a tela de erro diz. */
+  if (from_host) kit_iop_preparar();
+  else if (!kit_iop_reiniciar(IOP_PRAZO_MS)) stop_with("O IOP nao respondeu ao reinicio.");
   /* De uma imagem de disco (modo ISO do OPL) o pendrive esta em uso pelo
      driver do proprio OPL. Carregar uma segunda pilha USB falha ou atrapalha
      a leitura da ISO, entao os ajustes vao para o Memory Card. */

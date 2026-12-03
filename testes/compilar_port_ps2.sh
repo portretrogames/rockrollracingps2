@@ -35,11 +35,12 @@ if [ -z "${SOM_SPU2:-}" ] && [ -n "${SOM_EXATO:-}" ]; then
 fi
 SOM_SPU2="${SOM_SPU2:-0}"
 [ "$SOM_SPU2" = 1 ] && OPT="$OPT -DRNRR_SOM_SPU2"
-FL_MON=(); [ "$MONITOR" = 1 ] && FL_MON=(-DKIT_MONITOR -I"$AQUI/kit/include")
-FL_NUCLEO=(-D_EE -G0 $OPT -DSC_SMP_AOT=1 "${PS2INC[@]}" "${INC[@]}" ${FL_MON[@]+"${FL_MON[@]}"})
+FL_MON=(); [ "$MONITOR" = 1 ] && FL_MON=(-DKIT_MONITOR)
+# desembaracar C (kit 0.9.3): o port usa o kit/include (iop, controle, cartao, relogio) em todas as versoes
+FL_NUCLEO=(-D_EE -G0 $OPT -DSC_SMP_AOT=1 "${PS2INC[@]}" "${INC[@]}" -I"$AQUI/kit/include" ${FL_MON[@]+"${FL_MON[@]}"})
 FL_PS2=(-D_EE -G0 -O2 $([ "${EXATO:-0}" = 1 ] || echo -DRNRR_QUADRO) $([ "$SOM_SPU2" = 1 ] && echo -DRNRR_SOM_SPU2 || true) -fno-strict-aliasing -fwrapv -Wall -Wextra -Wno-unknown-pragmas
         -DRNRR_VERSAO="\"$VERSAO\"" "${PS2INC[@]}" "${INC[@]}" -I"$AQUI/ps2" -I"$AQUI/kit/snes" -I"$AQUI/kit/snes/compat" -I"$AQUI/ps2/arquivos"
-        -I"$AQUI/ps2/audsrv/include" ${FL_MON[@]+"${FL_MON[@]}"})
+        -I"$AQUI/ps2/audsrv/include" -I"$AQUI/kit/include" ${FL_MON[@]+"${FL_MON[@]}"})
 
 # audsrv: sai do codigo em ps2/audsrv (PS2SDK com o volume do PCM corrigido, LEIA-ME.txt de la).
 # Caminhos relativos: o make nao aceita os espacos do caminho do projeto.
@@ -73,12 +74,15 @@ if [ "$MONITOR" = 1 ]; then
     mips64r5900el-ps2-elf-gcc -G0 -c "$SAI/irx/$n.c" -o "$SAI/irx/$n.o"
     IRX_OBJS+=("$SAI/irx/$n.o")
   done
-  mips64r5900el-ps2-elf-gcc -D_EE -G0 -O2 -Wall "${FL_MON[@]}" "${PS2INC[@]}" -c "$AQUI/kit/src/monitor.c" -o "$SAI/irx/kit_monitor.o"
+  mips64r5900el-ps2-elf-gcc -D_EE -G0 -O2 -Wall "${FL_MON[@]}" -I"$AQUI/kit/include" "${PS2INC[@]}" -c "$AQUI/kit/src/monitor.c" -o "$SAI/irx/kit_monitor.o"
   IRX_OBJS+=("$SAI/irx/kit_monitor.o")
-  # kit 0.8.0: o monitor carrega os IRX por kit/src/iop.c (kit/iop.h)
-  mips64r5900el-ps2-elf-gcc -D_EE -G0 -O2 -Wall "${FL_MON[@]}" "${PS2INC[@]}" -c "$AQUI/kit/src/iop.c" -o "$SAI/irx/kit_iop.o"
-  IRX_OBJS+=("$SAI/irx/kit_iop.o")
 fi
+# Modulos do kit que o port usa (desembaracar C): kit/src/iop.c (reinicio do IOP e carga dos IRX; o
+# monitor tambem usa). Compilados como o kit.mk compila (-O2), nas tres versoes.
+for n in iop; do
+  mips64r5900el-ps2-elf-gcc -D_EE -G0 -O2 -Wall -I"$AQUI/kit/include" "${PS2INC[@]}" -c "$AQUI/kit/src/$n.c" -o "$SAI/irx/kit_$n.o"
+  IRX_OBJS+=("$SAI/irx/kit_$n.o")
+done
 
 
 # Duas versoes, sempre (pedido do Guilherme, 02/12/2026; ps2/log.h):
