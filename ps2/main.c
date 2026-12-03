@@ -99,6 +99,12 @@ static const char *card_drivers = "nenhum";
 static struct { int modo; bool p480, wide, compat; } video = {
     KSNES_VIDEO_240P, false, false, false};
 static KsnesOptions opcoes;  /* o que e gravado em RNRR.OPT */
+/* 16:9 so no 480p (03/12/2026, regra de todos os ports, como no Mario v0.14.1): no 240p cada pixel do
+   SNES no 16:9 fica com 1,5 ponto (largura 512, colunas de 1 e 2 pontos) ou 3,75 (1280); o jogo fica
+   em 4:3 e a escolha 16:9 continua guardada, valendo de novo no 480p. */
+static bool tela_16_9_vale(int modo) { return modo == KSNES_VIDEO_480P; }
+static const char *const aviso_16_9[2] = {"O 16:9 é só no 480p.", "16:9 is only for 480p."};
+static unsigned aviso_16_9_quadros;   /* L2+R2+X fora do 480p: "16:9 SO NO 480P" por 4 s */
 static bool opcoes_trocadas;  /* troca feita no jogo ainda nao gravada */
 
 /* L2+R2 + Triangulo: medidor de desempenho. A cada 60 quadros de jogo mostra
@@ -416,6 +422,11 @@ static void draw_notice(void) {
   unsigned serial;
   const char *text = ksnes_notice(&serial);
   if (serial != shown_serial) shown_serial = serial, frames = 240;
+  if (aviso_16_9_quadros) {   /* o aviso do 16:9 por cima do outro */
+    --aviso_16_9_quadros;
+    draw_text(8, RNRR_ALTURA - 16, "16:9 SO NO 480P", 0x00104010);
+    return;
+  }
   if (!frames || !text[0]) return;
   --frames;
   draw_text(8, RNRR_ALTURA - 16, text, 0x00104010);
@@ -538,7 +549,10 @@ static uint16_t video_hotkeys(uint16_t game, uint16_t raw, uint16_t *previous) {
     if (!gs_desenho) rnrr_jogo_gs(NULL);
   }
 #endif
-  if (pressed & PAD_CROSS) {
+  if ((pressed & PAD_CROSS) && !tela_16_9_vale(video.modo)) {
+    aviso_16_9_quadros = 240;
+    LOG("RNRR: L2+R2+X fora do 480p: 16:9 so no 480p\n");
+  } else if (pressed & PAD_CROSS) {
     video.wide = !video.wide;
     opcoes.tela = video.wide;
     ksnes_options_changed(&opcoes);
@@ -1052,7 +1066,7 @@ static void tela_ajustes(KsnesOptions *o, bool contagem, const char *aviso, cons
         ksnes_blip(sound);
       } else if (dir && a.linha != AJUSTE_JOGAR && a.linha != AJUSTE_TRAPACAS) {
         if (a.linha == AJUSTE_VIDEO) a.video = !a.video, mexeu_video = true;   /* so 240p e 480p na tela (v4m) */
-        if (a.linha == AJUSTE_TELA) a.tela = !a.tela;
+        if (a.linha == AJUSTE_TELA && a.video) a.tela = !a.tela;   /* 16:9 so no 480p */
         if (a.linha == AJUSTE_IDIOMA) a.idioma = !a.idioma;
         a.aviso = NULL;
         ksnes_blip(sound);
@@ -1060,7 +1074,13 @@ static void tela_ajustes(KsnesOptions *o, bool contagem, const char *aviso, cons
     }
     if (saindo < 0 && contagem && frame >= 5 * 60) saindo = frame;
     a.segundos = contagem ? 5 - frame / 60 : -1;
-    formato_ajustes(quadro, msx, &a, frame);
+    /* 16:9 so no 480p: no 240p a linha Tela mostra 4:3 (a escolha fica guardada) e, marcada, o aviso */
+    Ajustes mostra = a;
+    if (!a.video) {
+      mostra.tela = 0;
+      if (a.linha == AJUSTE_TELA && !mostra.aviso) mostra.aviso = aviso_16_9[a.idioma == 1];
+    }
+    formato_ajustes(quadro, msx, &mostra, frame);
     int bright = frame < 15 ? frame * 128 / 15 : 128;
     if (saindo >= 0) {
       bright = 128 - (frame - saindo) * 128 / 15;
@@ -1243,7 +1263,7 @@ int main(int argc, char **argv) {
   LOG("RNRR: abertura: comeca\n");
   ksnes_intro_em(gs, quadro_tex.Vram, video.p480, sound, RNRR_VERSAO, 0);
   LOG("RNRR: abertura: terminou\n");
-  video.wide = opcoes.tela == 1;
+  video.wide = opcoes.tela == 1 && tela_16_9_vale(video.modo);   /* 16:9 so no 480p */
 #ifdef RNRR_CONTADORES_PORT
   contadores_liga();
 #endif
