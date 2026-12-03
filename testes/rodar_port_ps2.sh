@@ -35,7 +35,19 @@ fim() {
   [ -n "$BOTPID" ] && { kill "$BOTPID" 2>/dev/null; wait "$BOTPID" 2>/dev/null; } || true
   pkill -x ps2client 2>/dev/null || true   # -x: so o ps2client
   rm -rf "$TMP"                             # a copia da ROM sai daqui
-  [ "${DEIXAR_LIGADO:-0}" = 1 ] || ps2ctl off >/dev/null || true
+  # o do kit (0.9.3): so manda o off se a captura vir imagem e confere depois (um "ps2ctl off" com o
+  # PS2 ja desligado LIGA o console). Ele decide pela captura, e a captura desta bancada erra com este
+  # jogo (03/12/2026: "No Signal" no 240p com o PS2 ligado, e o quadro velho congelado com ele ja
+  # desligado). Por isso a ultima palavra e a rede: pelo host: o PS2LINK continua respondendo ao ping
+  # enquanto o PS2 esta ligado; so com essa prova vai mais um off, e o ping confere.
+  if [ "${DEIXAR_LIGADO:-0}" != 1 ]; then
+    bash "$AQUI/kit/ferramentas/bancada/desligar_ps2.sh" || true
+    IP="${PS2HOSTNAME:-}"   # do bancada.conf (la em cima)
+    if [ -n "$IP" ] && ping -c2 -W2 "$IP" >/dev/null 2>&1; then
+      ps2ctl off >/dev/null 2>&1 || true; sleep 8
+      ! ping -c2 -W2 "$IP" >/dev/null 2>&1 || echo "aviso: o PS2 continua respondendo em $IP: desligue a mao"
+    fi
+  fi
 }
 trap fim EXIT
 # Foto direta da placa (a captura de fundo do ps2tela ficava presa num quadro velho

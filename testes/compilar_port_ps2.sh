@@ -46,6 +46,7 @@ FL_PS2=(-D_EE -G0 -O2 $([ "${EXATO:-0}" = 1 ] || echo -DRNRR_QUADRO) $([ "$SOM_S
 # Caminhos relativos: o make nao aceita os espacos do caminho do projeto.
 make -s -C "$AQUI/ps2/audsrv" IOP_BIN="../../${SAI#"$AQUI/"}/irx/audsrv.irx" \
   IOP_OBJS_DIR="../../${SAI#"$AQUI/"}/irx/audsrv_obj/" >/dev/null
+python3 "$AQUI/kit/ferramentas/confere_irx.py" "$SAI/irx/audsrv.irx" || exit 1   # FileSiz (conferencia do kit)
 # Os outros modulos do IOP vem do PS2SDK; todos entram no ELF (bin2c), como no Mario.
 # A lista (e a ordem de ligacao) e a do ps2/irx_lista.h, a mesma que o main.c declara (desembaracar D).
 mapfile -t IRX_LISTA < <(sed -n 's/^[[:space:]]*X(\([A-Za-z0-9_]\{1,\}\)).*/\1/p' "$AQUI/ps2/irx_lista.h")
@@ -58,31 +59,46 @@ for n in "${IRX_LISTA[@]}"; do
   mips64r5900el-ps2-elf-gcc -G0 -c "$SAI/irx/$n.c" -o "$SAI/irx/$n.o"
   IRX_OBJS+=("$SAI/irx/$n.o")
 done
+# Modulos do kit que o port usa sempre (desembaracar C): iop.c (reinicio do IOP e carga dos IRX),
+# controle.c e cartao.c. Compilados como o kit.mk compila (-O2), nas tres versoes, depois do monitor.
+KIT_FONTES=(src/iop.c src/controle.c src/cartao.c)
+kit_objeto() {   # kit_objeto <src/x.c>: compila kit/<src/x.c> em irx/kit_x.o e poe no IRX_OBJS
+  local o="$SAI/irx/kit_$(basename "$1" .c).o"
+  mips64r5900el-ps2-elf-gcc -D_EE -G0 -O2 -Wall ${FL_MON[@]+"${FL_MON[@]}"} -I"$AQUI/kit/include" "${PS2INC[@]}" -c "$AQUI/kit/$1" -o "$o"
+  IRX_OBJS+=("$o")
+}
 if [ "$MONITOR" = 1 ]; then
-  # rgmon.irx do kit (caminhos relativos: o make nao aceita os espacos do caminho do projeto)
-  rel_sai="${SAI#"$AQUI/"}"
-  ( cd "$AQUI" && mkdir -p "$rel_sai/irx/rgmon_obj" &&
-    make -s -f kit/iop/rgmon/Makefile IOP_BIN="$rel_sai/irx/rgmon.irx" IOP_OBJS_DIR="$rel_sai/irx/rgmon_obj/" \
-      IOP_SRC_DIR=kit/iop/rgmon/src/ IOP_INCS="-Ikit/iop/rgmon/src -I$PS2SDK/iop/include -I$PS2SDK/common/include" >/dev/null )
-  # o mesmo cuidado do kit.mk: FileSiz do LOAD multiplo de 4 (senao o IOP do console trava)
-  python3 -c "import struct,sys;d=open(sys.argv[1],'rb').read();po=struct.unpack_from('<I',d,28)[0];es,n=struct.unpack_from('<HH',d,42);ph=[struct.unpack_from('<8I',d,po+i*es) for i in range(n)];bad=[hex(p[4]) for p in ph if p[0]==1 and p[4]%4];sys.exit('ERRO: rgmon.irx com FileSiz nao multiplo de 4' if bad else 0)" "$SAI/irx/rgmon.irx"
-  for par in "ps2dev9:$PS2SDK/iop/irx/ps2dev9.irx" "netman:$PS2SDK/iop/irx/netman.irx" "smap:$PS2SDK/iop/irx/smap.irx" \
-             "ps2ip_nm:$PS2SDK/iop/irx/ps2ip-nm.irx" "rgmon:$SAI/irx/rgmon.irx"; do
-    n="${par%%:*}"; src="${par#*:}"
+  # Fontes e IRX do monitor: a lista e a do kit (kit.mk, alvo kit-lista-monitor, kit 0.9.1), uma linha por
+  # item: "fonte src/x.c", "irx_sdk <nome>" (iop/irx do PS2SDK), "irx_kit rgmon" (compilado do kit/iop/rgmon).
+  # Caminhos relativos: o make nao aceita os espacos do caminho do projeto.
+  mapfile -t MON_LISTA < <(cd "$AQUI" && make -s -f kit/kit.mk KIT_DIR=kit kit-lista-monitor)
+  (( ${#MON_LISTA[@]} > 0 )) || { echo "ERRO: lista do monitor vazia (make -f kit/kit.mk kit-lista-monitor)"; exit 1; }
+  MON_FONTES=()
+  for item in "${MON_LISTA[@]}"; do
+    tipo="${item%% *}"; n="${item#* }"
+    case "$tipo" in
+      fonte) [[ " ${KIT_FONTES[*]} " == *" $n "* ]] || MON_FONTES+=("$n"); continue ;;   # iop.c ja vai sempre
+      irx_sdk) src="$PS2SDK/iop/irx/$n.irx" ;;
+      irx_kit)
+        [ "$n" = rgmon ] || { echo "ERRO: IRX do kit desconhecido na lista do monitor: $n"; exit 1; }
+        rel_sai="${SAI#"$AQUI/"}"
+        ( cd "$AQUI" && mkdir -p "$rel_sai/irx/rgmon_obj" &&
+          make -s -f kit/iop/rgmon/Makefile IOP_BIN="$rel_sai/irx/rgmon.irx" IOP_OBJS_DIR="$rel_sai/irx/rgmon_obj/" \
+            IOP_SRC_DIR=kit/iop/rgmon/src/ IOP_INCS="-Ikit/iop/rgmon/src -I$PS2SDK/iop/include -I$PS2SDK/common/include" >/dev/null )
+        src="$SAI/irx/rgmon.irx"
+        # FileSiz do LOAD multiplo de 4 (senao o IOP do console trava): a conferencia do kit
+        python3 "$AQUI/kit/ferramentas/confere_irx.py" "$src" || { rm -f "$src"; exit 1; } ;;
+      *) echo "ERRO: item desconhecido na lista do monitor: $item"; exit 1 ;;
+    esac
+    c="${n//-/_}"   # ps2ip-nm -> ps2ip_nm_irx no C
     [ -f "$src" ] || { echo "ERRO: falta $src"; exit 1; }
-    bin2c "$src" "$SAI/irx/$n.c" "${n}_irx" >/dev/null
-    mips64r5900el-ps2-elf-gcc -G0 -c "$SAI/irx/$n.c" -o "$SAI/irx/$n.o"
-    IRX_OBJS+=("$SAI/irx/$n.o")
+    bin2c "$src" "$SAI/irx/$c.c" "${c}_irx" >/dev/null
+    mips64r5900el-ps2-elf-gcc -G0 -c "$SAI/irx/$c.c" -o "$SAI/irx/$c.o"
+    IRX_OBJS+=("$SAI/irx/$c.o")
   done
-  mips64r5900el-ps2-elf-gcc -D_EE -G0 -O2 -Wall "${FL_MON[@]}" -I"$AQUI/kit/include" "${PS2INC[@]}" -c "$AQUI/kit/src/monitor.c" -o "$SAI/irx/kit_monitor.o"
-  IRX_OBJS+=("$SAI/irx/kit_monitor.o")
+  for f in "${MON_FONTES[@]}"; do kit_objeto "$f"; done
 fi
-# Modulos do kit que o port usa (desembaracar C): kit/src/iop.c (reinicio do IOP e carga dos IRX; o
-# monitor tambem usa), controle.c e cartao.c. Compilados como o kit.mk compila (-O2), nas tres versoes.
-for n in iop controle cartao; do
-  mips64r5900el-ps2-elf-gcc -D_EE -G0 -O2 -Wall -I"$AQUI/kit/include" "${PS2INC[@]}" -c "$AQUI/kit/src/$n.c" -o "$SAI/irx/kit_$n.o"
-  IRX_OBJS+=("$SAI/irx/kit_$n.o")
-done
+for f in "${KIT_FONTES[@]}"; do kit_objeto "$f"; done
 
 
 # Duas versoes, sempre (pedido do Guilherme, 02/12/2026; ps2/log.h):
