@@ -7,13 +7,18 @@
 # Saída: 0 desligado; 3 continua ligado ou não deu para conferir (com o motivo).
 # Use com a trava da bancada já pega por quem chamou (não pega de novo).
 set -uo pipefail
+# 0.9.3: o "off" da ps2bot segura o botão — com o PS2 JÁ desligado, isso LIGA o console (visto no PS2 real).
+# Por isso, com --sinal disponível, primeiro confere; só manda o off se houver imagem.
+sinal() { timeout 40 ps2tela --sinal 2>/dev/null | tail -n 1; }
+tem_sinal=0
+grep -q -- '--sinal' "$(command -v ps2tela 2>/dev/null || echo /nao/existe)" 2>/dev/null && tem_sinal=1
+if [ "$tem_sinal" = 1 ] && [ "$(sinal)" = nao ]; then exit 0; fi   # já desligado: não mexe
 off_ok=1
 ps2ctl off >/dev/null 2>&1 || { off_ok=0; echo "desligar_ps2: ps2ctl off falhou (placa?)" >&2; }
-if ! grep -q -- '--sinal' "$(command -v ps2tela 2>/dev/null || echo /nao/existe)" 2>/dev/null; then
+if [ "$tem_sinal" = 0 ]; then
   echo "desligar_ps2: o ps2tela instalado não tem --sinal (rode o instalar.sh do AUTOMACAO_PS2); sem conferir" >&2
   [ "$off_ok" = 1 ] && exit 0 || exit 3
 fi
-sinal() { timeout 40 ps2tela --sinal 2>/dev/null | tail -n 1; }
 for tentativa in 1 2 3; do
   sleep 8
   r="$(sinal)"

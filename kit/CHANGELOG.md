@@ -1,5 +1,11 @@
 # Changelog — ps2-port-kit
 
+## 0.9.3 — 03/12/2026
+- `desligar_ps2.sh`: o `off` da ps2bot segura o botão, e com o PS2 **já desligado** isso o **liga** (visto no PS2
+  real). Agora confere primeiro pelo `ps2tela --sinal` e só manda o `off` se houver imagem. Pode ter sido a causa
+  dos "não desligou" do RnRR (um `ps2ctl off` a mais depois do script já ter desligado). Regra: nunca mandar
+  `ps2ctl off` às cegas; usar o `desligar_ps2.sh`.
+
 ## 0.9.2 — 03/12/2026 (revisão da 0.9.1)
 - `desligar_ps2.sh`: só a resposta "nao" do `ps2tela --sinal` conta como desligado (erro ou demora do ps2tela = não
   deu para saber, tenta de novo); até 3 tentativas; sai 3 também quando o `ps2ctl off` falha e não dá para conferir.
