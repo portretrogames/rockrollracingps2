@@ -12,7 +12,7 @@ SUF=""; [ "${BASE:-0}" = 1 ] && SUF="_base"
 EXTRA=(); if [ "${PG:-0}" = 1 ]; then SUF="${SUF}_pg"; EXTRA=(-pg); fi
 SAI="$AQUI/build/bench_pc$SUF"
 mkdir -p "$SAI/o"
-FL=($OPT "${EXTRA[@]}" -DSC_SMP_AOT=1 "${INC[@]}")
+FL=($OPT "${EXTRA[@]}" -DSC_SMP_AOT=1 "${INC[@]}" -I"$AQUI/kit/include")
 objeto() { local rel="${1#"$AQUI/"}"; rel="${rel%.*}"; echo "$SAI/o/${rel//\//__}.o"; }
 compila() {
   local f="$1" o; o="$(objeto "$f")"
@@ -23,7 +23,7 @@ compila() {
 }
 OBJS=(); PIDS=(); FALHOU=0
 EXTRA_SRC=(); [[ "$OPT" == *RNRR_SOM_SPU2* ]] && EXTRA_SRC=("$AQUI/testes/spu2_sim.c")   # v4a
-EXTRA_SRC+=("$AQUI/kit/snes/trapacas.c")   # v4m: RNRR_TRAPACAS no bench (o mesmo leitor do PS2)
+EXTRA_SRC+=("$AQUI/kit/src/trapacas.c")   # v4m: RNRR_TRAPACAS no bench (o mesmo leitor do PS2)
 for f in "${FONTES_NUCLEO[@]}" "$AQUI/testes/bench_pc.c" "${EXTRA_SRC[@]}"; do
   OBJS+=("$(objeto "$f")"); compila "$f" & PIDS+=($!)
   if (( ${#PIDS[@]} >= JOBS )); then for p in "${PIDS[@]}"; do wait "$p" || FALHOU=1; done; PIDS=(); fi
