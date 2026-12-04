@@ -160,6 +160,9 @@ núcleo e a regra do CRC: `nucleo/ORIGEM.md`. Não existe `CHECKLISTS.md` neste 
 6. Atualizar o LEIA-PRIMEIRO (e o catálogo, se foi erro; versão nova também em `ORIGEM.md`) e
    reportar: o que mudou, onde foi testado (PC ou console) e a medida antes/depois.
 
+## Pendências dos estudos de SNES (04/12/2026)
+Ver `docs/PENDENCIAS_ESTUDOS_SNES.md`: avisos dentro da área segura da TV (`draw_notice`), VRAM conferida no `check.sh` (`kit/ferramentas/vram_orcamento.py`), o que não fazer (480p 704). Stick e save relido já feitos (kit 0.15.0). Ferramentas de teste: `kit/snes/testes/` (kit 0.16.0).
+
 ## Ferramentas comuns (03/12/2026)
 Use o que está em "Ferramentas do time" no `PORT RETROGAMES/CLAUDE.md`: `rgforge` (PCSX2 e console com veredito), monitor do kit (`KIT_MARCA`, `rgmon.py`), PCSX2/DuckStation com MCP e as skills `rg-*`.
 - **Monitor aqui:** o port não usa o `kit.mk`: compilar `kit/src/monitor.c` e embutir os IRX de rede + `kit/iop/rgmon` como na seção "Monitor" do `kit/kit.mk`. Primeiro uso sugerido: marcar o laço do 65816 (v4k), PPU→GS e som.
