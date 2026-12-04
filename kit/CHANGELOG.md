@@ -1,5 +1,25 @@
 # Changelog — ps2-port-kit
 
+## 0.17.0 — 04/12/2026 (modos de vídeo padrão dos testes na bancada)
+Decisão do Guilherme, para todos os ports: o teste na bancada roda em **480p 4:3, 480p 16:9 e 240p 4:3**.
+A captura UGREEN da bancada não sincroniza 240p (catálogo de erros do RnRR), então o 240p é conferido **só pelo
+log**, e o **480i 4:3** fica só para fotografar o que o 240p desenha (mesmo tempo de quadro, 224 linhas).
+- **`kit/teste_video.h`** (novo): `-DKIT_TESTE_VIDEO=<n>` só no ELF de teste (0 = 480p 4:3, 1 = 480p 16:9,
+  2 = 240p 4:3, 3 = 480i 4:3; outro número não compila). `kit_teste_video(&video, &tela, &entrelacado)` troca as
+  escolhas salvas pelo modo do teste e devolve 1 (o port não confirma nem grava os ajustes); sem a definição
+  devolve 0, não mexe nas escolhas e só zera `entrelacado` (ELF de verdade igual). `kit_teste_video_nome()` para o log.
+- **`ferramentas/bancada/matriz_video.sh [-m modos] -- <comando do port>`** (novo): roda o teste do port uma vez
+  por modo, com `KIT_TESTE_VIDEO`, `KIT_TESTE_VIDEO_NOME` e `KIT_SEM_FOTO=1` no 240p no ambiente, e mostra a
+  tabela (sai com 1 se algum modo falhou).
+- Cada port liga isso no ELF de teste e no script de bancada dele (agente de cada port; ver a documentação de
+  cada port). Nenhum ELF de verdade muda.
+- Testado no PC: `testes/teste_video_pc.c` sem a definição e com os 4 modos (ASan/UBSan, `-Werror`), o 5º modo
+  não compila; o header compila no gcc do EE; `matriz_video.sh` com um comando de mentira (variáveis, resumo,
+  saída 1 com um modo falhando, modo desconhecido recusado).
+- Revisão (ChatGPT + Gemini): `matriz_video.sh` executável, lista de modos vazia e `-m` sem argumento recusados;
+  `_Static_assert` (`static_assert` em C++) pega `-DKIT_TESTE_VIDEO=<nome de enum>` (o `#if` lia como 0); textos
+  acertados. O header compila em C e C++ (gcc do PC e do EE).
+
 ## 0.16.0 — 04/12/2026 (estudos de SNES: suíte de testes de vídeo e som, VRAM conferida no build)
 Pedido do Guilherme: montar no kit o que os estudos de SNES deram e deixar os ajustes de cada port na documentação
 dele, para o agente de cada port fazer a sua parte. Nada aqui muda um ELF: são ferramentas de PC.
