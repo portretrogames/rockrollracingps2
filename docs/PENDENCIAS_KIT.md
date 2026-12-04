@@ -33,5 +33,11 @@ Não há 240p 16:9: o 16:9 só existe no 480p (kit 0.9.6). O ELF de verdade não
   `testes/compilar_port_ps2.sh` (a lista que separa as opções de teste) e `testes/rodar_port_ps2.sh` (o `VIDEO=n` de
   apertar Direita deixa de ser preciso).
 - O 480i já existe (`KSNES_VIDEO_480I`).
-- Decidir com o Guilherme se o teste usa a largura normal (1280) ou o modo compatível (512/640). O cartão da
-  bancada está com `compat=1`.
+- **Largura: decidido pelo Guilherme (04/12/2026, 17h17).** O teste usa a **largura normal (1280)**, igual aos outros
+  ports: o padrão e a melhor imagem, desde que não fique lento nem dê erro.
+  - Medido em 04/12: 480p 1280 CT16 a 59,5 quadros/s, sem erro e com 80 KB de VRAM livres (`teste-zelda3-no-rnrr`).
+  - O cartão da bancada tem `compat=1`. O ELF de teste não pode herdar isso: hoje `ps2/main.c` copia o
+    `compat` salvo; com `KIT_TESTE_VIDEO` é preciso forçar `compat = 0`.
+  - O modo compatível (512/640) continua só como saída para TV que não mostra 1280, fora da matriz de teste.
+  - Se um modo ficar abaixo de 59 quadros/s ou mostrar erro no log, parar e avisar o Guilherme. Não trocar sozinho
+    para o compatível.
