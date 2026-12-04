@@ -1,5 +1,41 @@
 # Changelog — ps2-port-kit
 
+## 0.18.0 — 04/12/2026 (logo 3D mais suave)
+Pedido do Guilherme: deixar a logomarca 3D da abertura mais suave. A função e a animação são as mesmas
+(`kit_logo3d_desenha`, `kit_logo3d_animacao`): nenhum port muda código, só sincroniza.
+- **Beira arredondada (chanfro):** a borda das letras, do "play" e do contorno do controle virou um quarto de
+  círculo de 2,6 texels, com luz própria e brilho especular (Blinn, e^32) que corre pela beira ao girar. A
+  inclinação vem da distância até a borda (medida na imagem 2x, sem scipy), quantizada em 16 direções x 3
+  inclinações; o .c faz uma tabela de cores (49 classes x 16 cores) uma vez por quadro, nada de luz por pixel.
+- **Borda sem serrilhado:** a face lê a textura em bilinear (4 texels, alfa e cor pesados pelo alfa) só onde há
+  borda; no miolo (4 texels cheios) continua o texel mais perto e no vazio (4 texels vazios) pula o pixel —
+  marcas que o gerador grava em cada texel. A lateral pega a normal do chanfro (mais lisa) e também brilha.
+- **Lateral mais barata:** cada texel de borda é um segmento reto na tela da frente às costas (2 divisões por
+  coluna e um ponto por pixel do segmento), no lugar de até 48 pontos projetados um a um. `/15` da mistura virou
+  `* 4370 >> 16` (igual para 0..3825) e `65536 / n` virou tabela: divisão inteira no EE custa ~37 ciclos.
+- **Dados, formato 2:** `logo3d_tex` de 16 bits (alfa, cor, chanfro, vazio, miolo) e `logo3d_chanfro[]`; o .c
+  recusa o `logo3d_dados.h` antigo (`#error`). `previa_vinheta.gif` refeito.
+- **Medido no PS2** (bancada, `rgforge console`, os 300 quadros da animação, EE, 320 x 224, largura 240), na
+  mesma hora e com o mesmo teste: antes 8,1 ms/quadro em média e pior 15,1 ms (q = 48, lateral girando);
+  agora **10,1 ms em média e pior 11,5 ms** (q = 56). O pior quadro, que é o que pode estourar os 16,7 ms, caiu
+  3,6 ms; o quadro parado subiu de ~7,5 para ~10 ms (a borda bilinear e a textura em 16 bits).
+- **Revisão (ChatGPT + Gemini, 2 rodadas):** corrigidos — o engrossamento de 1 pixel do gerador deixava pixel
+  preto na borda (agora pega a cor do vizinho); a tabela `65536 / n` perdia até 6% no branco (agora `2^20 / n`
+  com a soma `>> 4`); `w * h` podia estourar o int (agora `w > MAX / h`, mais `px` nulo e posição/tamanho
+  limitados, o que também segura o 16.16 da lateral); quase de perfil, um trecho da face com uma ponta além do
+  horizonte do plano ia inteiro fora (agora só vai pelo caminho rápido com 0 < w < 8 nas duas pontas, o que
+  segura o 16.16, e o resto vai pixel a pixel, fora de linha); o gerador agora aceita logo encostada na
+  margem, recusa imagem sem logo e completa paleta com menos de 16 cores; `_Static_assert` só com inteiros
+  (`KIT_LOGO3D_PROPORCAO_X10000`). Descartado: interpolar 1/w na lateral (a diferença de profundidade entre as
+  pontas é ~2,5% e o erro do w linear fica em ~0,02%, menor que qualquer distância entre superfícies da logo).
+- **Achado no EE (fica de lição):** a mesma conta do pixel como função `static inline` chamada em dois
+  lugares deixou o quadro parado 2,5 ms mais lento (12,2 ms); com `always_inline` 11,3; o certo foi deixar o
+  laço quente como estava e pôr o caminho raro numa função `noinline` à parte. Mexer no laço quente do EE
+  sempre se mede na bancada: no PC a diferença não aparece.
+- Testado no PC: sem aviso com `-std=c11 -pedantic -Wall -Wextra -Wdouble-promotion -Wfloat-conversion`; a
+  prévia antes e depois conferida quadro a quadro; o caminho lento não roda em nenhum quadro da animação
+  (contado no PC); o gerador dá o mesmo `logo3d_dados.h` no container e no PC do Guilherme.
+
 ## 0.17.0 — 04/12/2026 (modos de vídeo padrão dos testes na bancada)
 Decisão do Guilherme, para todos os ports: o teste na bancada roda em **480p 4:3, 480p 16:9 e 240p 4:3**.
 A captura UGREEN da bancada não sincroniza 240p (catálogo de erros do RnRR), então o 240p é conferido **só pelo

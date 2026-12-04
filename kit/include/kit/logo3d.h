@@ -15,7 +15,8 @@
  * O desenho substitui os pixels por cima do que já está no canvas (partículas, fundo); a borda da
  * frente é misturada (antisserrilhado). Usa um z-buffer estático de KIT_LOGO3D_MAX_PX floats: um
  * canvas maior que isso não é desenhado.
- * Custo medido no PC: ver CHANGELOG 0.10.0. Só float (nada de double), sem malloc.
+ * 0.18.0: beira arredondada (chanfro com brilho) e borda suavizada (bilinear). Custo no PS2 (EE, 320 x 224,
+ * largura 240): 10,1 ms/quadro em média, pior 11,5 ms (CHANGELOG 0.10.0 e 0.18.0). Só float, sem malloc.
  *
  * A imagem vem de ferramentas/logo3d/ (gerar_logo3d.py gera src/logo3d_dados.h).
  */
@@ -23,7 +24,8 @@
 #define KIT_LOGO3D_H
 #include <stdint.h>
 
-#define KIT_LOGO3D_PROPORCAO 0.3242f   /* altura / largura da logo (83 / 256 texels; confere em src/logo3d.c) */
+#define KIT_LOGO3D_PROPORCAO 0.3242f   /* altura / largura da logo (83 / 256 texels) */
+#define KIT_LOGO3D_PROPORCAO_X10000 3242 /* a mesma, em inteiro: conferida contra os dados em src/logo3d.c */
 #define KIT_LOGO3D_MAX_PX (320 * 240)
 
 void kit_logo3d_desenha(uint32_t *px, int w, int h, float cx, float cy, float largura, float altura,
