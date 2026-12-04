@@ -222,7 +222,7 @@
     setOcupado(true);
     try {
       let raiz;
-      try { raiz = await window.showDirectoryPicker({ id: 'pendrive-' + CFG.pasta.toLowerCase(), mode: 'readwrite' }); }
+      try { raiz = await window.showDirectoryPicker({ id: ('pd-' + CFG.pasta.toLowerCase()).slice(0, 32), mode: 'readwrite' }); }
       catch (e) { if (e.name !== 'AbortError') caixa('msg2', 'O navegador não liberou a pasta: ' + esc(e.message), true); return; }
       caixa('msg2', ''); barra('barra2', 0);
       await gravarNaPasta(raiz, lista(sel));

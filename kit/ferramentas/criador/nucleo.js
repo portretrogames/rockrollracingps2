@@ -78,9 +78,20 @@ const CriadorNucleo = (() => {
     if (!/^[A-Z0-9_]{1,32}$/.test(cfg.pasta)) throw new Error('pasta: só A-Z, 0-9 e _ (ex.: TEKKEN3)');
     /* O OPL tira o ID do nome da ISO e do SYSTEM.CNF: 4 letras, _, 3 algarismos, ., 2 algarismos. */
     if (!/^[A-Z]{4}_[0-9]{3}\.[0-9]{2}$/.test(cfg.iso_id)) throw new Error('iso_id no formato ABCD_000.01');
-    if (/[\\/:*?"<>|]/.test(cfg.iso_nome)) throw new Error('iso_nome com letra que o FAT32 não aceita');
+    if (/[\\/:*?"<>|\x00-\x1f]/.test(cfg.iso_nome)) throw new Error('iso_nome com letra que o FAT32 não aceita');
+    nomeSimples(cfg.elf, 'elf');
+    if (cfg.leia_me) nomeSimples(cfg.leia_me, 'leia_me');
     return cfg;
   }
+  /* Nome de arquivo simples (sem pasta, sem "..", sem letra que o FAT32 recusa): revisão 0.13.2. */
+  function nomeSimples(n, onde) {
+    if (typeof n !== 'string' || !n || n === '.' || n === '..' || n.length > 120 ||
+        /[\\/:*?"<>|\x00-\x1f]/.test(n) || /^\s|[\s.]$/.test(n))
+      throw new Error('nome de arquivo ruim em ' + onde + ': ' + JSON.stringify(n));
+    return n;
+  }
+  /* Texto ASCII para o PVD da ISO (os campos são a-characters/d-characters). */
+  const ascii = (s, so) => String(s).toUpperCase().replace(so, '_');
   const titleCfg = (cfg) => 'title=' + (cfg.title_cfg || cfg.titulo) + '\nboot=' + cfg.elf + '\n';
   const systemCnf = (cfg) => 'BOOT2 = cdrom0:\\' + cfg.iso_id + ';1\r\nVER = 1.00\r\nVMODE = ' +
                              (cfg.iso_vmode || 'NTSC') + '\r\n';
@@ -145,7 +156,7 @@ const CriadorNucleo = (() => {
     escreve(v + 1, 'CD001', 5, 0);
     cab[v + 6] = 1;
     escreve(v + 8, opcoes.sistema || 'PLAYSTATION', 32, 0x20);
-    escreve(v + 40, (opcoes.volume || 'PS2_PORT').toUpperCase().slice(0, 32), 32, 0x20);
+    escreve(v + 40, ascii(opcoes.volume || 'PS2_PORT', /[^A-Z0-9_]/g).slice(0, 32), 32, 0x20);
     ambos32(v + 80, total);
     ambos16(v + 120, 1);
     ambos16(v + 124, 1);
@@ -157,7 +168,7 @@ const CriadorNucleo = (() => {
     escreve(v + 190, '', 128, 0x20);
     escreve(v + 318, '', 128, 0x20);
     escreve(v + 446, '', 128, 0x20);
-    escreve(v + 574, (opcoes.aplicativo || 'CRIADOR PS2-PORT-KIT - RETROGAMES').slice(0, 128), 128, 0x20);
+    escreve(v + 574, ascii(opcoes.aplicativo || 'CRIADOR PS2-PORT-KIT - RETROGAMES', /[^A-Z0-9_ .-]/g).slice(0, 128), 128, 0x20);
     escreve(v + 702, '', 37, 0x20);
     escreve(v + 739, '', 37, 0x20);
     escreve(v + 776, '', 37, 0x20);
@@ -193,6 +204,8 @@ const CriadorNucleo = (() => {
     return new Blob(partes, { type: 'application/octet-stream' });
   }
 
+  const ZIP_GRANDE = 'o ZIP passaria de 4 GB: use "Gravar no pendrive" ou baixe um formato de cada vez';
+
   /* ----------------------------------------------------------------- ZIP
      ZIP sem compressão, Blob de fatias. Sem ZIP64: cada arquivo e o ZIP inteiro abaixo de 4 GB. Cada item
      com pedaço precisa do crc (o do jogo vem conferido por jogo.js); com dados, é calculado aqui. */
@@ -207,7 +220,7 @@ const CriadorNucleo = (() => {
       const n = tamanhoDe(a);
       const crc = a.dados ? crc32(a.dados) : a.crc;
       if (crc === undefined || crc === null) throw new Error('falta o CRC de ' + a.caminho);
-      if (pos + 30 + nome.length + n >= 2 ** 32) throw new Error('o ZIP passaria de 4 GB');
+      if (pos + 30 + nome.length + n >= 2 ** 32) throw new Error(ZIP_GRANDE);
       const l = new Uint8Array(30 + nome.length), dl = new DataView(l.buffer);
       dl.setUint32(0, 0x04034B50, true); dl.setUint16(4, 20, true); dl.setUint16(6, 0x0800, true);
       dl.setUint16(10, hora, true); dl.setUint16(12, dia, true); dl.setUint32(14, crc, true);
@@ -224,6 +237,7 @@ const CriadorNucleo = (() => {
       pos += l.length + n;
     }
     const tamCentral = central.reduce((s, c) => s + c.length, 0);
+    if (pos + tamCentral + 22 >= 2 ** 32) throw new Error(ZIP_GRANDE);   /* revisão 0.13.2: o ZIP inteiro */
     const fim = new Uint8Array(22), df = new DataView(fim.buffer);
     df.setUint32(0, 0x06054B50, true); df.setUint16(8, lista.length, true); df.setUint16(10, lista.length, true);
     df.setUint32(12, tamCentral, true); df.setUint32(16, pos, true);
@@ -245,6 +259,13 @@ const CriadorNucleo = (() => {
     if (!elf || !elf.length) throw new Error('falta o ELF');
     const doJogo = (jogo && jogo.arquivos) || [];
     extras = extras || [];
+    /* revisão 0.13.2: nomes simples e sem repetir (o FAT32 não diferencia maiúsculas) */
+    const vistos = new Set([cfg.elf, 'title.cfg', cfg.leia_me || 'LEIA-ME.txt', 'SYSTEM.CNF', cfg.iso_id].map((n) => n.toUpperCase()));
+    for (const a of [...doJogo, ...extras]) {
+      const k = nomeSimples(a.nome, 'jogo.js').toUpperCase();
+      if (vistos.has(k)) throw new Error('nome repetido: ' + a.nome);
+      vistos.add(k);
+    }
     const lista = [];
     if (modo === 'app' || modo === 'dois') {
       const p = pastaApp(cfg);
@@ -284,7 +305,7 @@ const CriadorNucleo = (() => {
   const blobDoItem = (a) => (a.blob ? a.blob : a.dados ? new Blob([a.dados]) : blobDe(a.pedaco));
   const totalDaLista = (lista) => lista.reduce((s, a) => s + (a.blob ? a.blob.size : tamanhoDe(a)), 0);
 
-  return { crc32, hex8, pedaco, blobDe, ler, crcPedaco, agora, conferirCfg, titleCfg, systemCnf, pastaApp,
+  return { crc32, hex8, pedaco, blobDe, ler, crcPedaco, agora, conferirCfg, nomeSimples, titleCfg, systemCnf, pastaApp,
            caminhoIso, CD_MAX, gerarIsoBlob, gerarZipBlob, arquivosParaGravar, zipDaLista, blobDoItem,
            totalDaLista };
 })();

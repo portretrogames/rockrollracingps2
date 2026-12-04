@@ -1,2 +1,2 @@
-ps2-port-kit v0.13.1 (2026-12-03) — sem ps1/
+ps2-port-kit v0.13.2+mudanças (2026-12-03) — sem ps1/
 Cópia gerada por ferramentas/sincronizar.sh — não editar aqui; corrigir na base.

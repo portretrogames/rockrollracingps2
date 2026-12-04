@@ -41,6 +41,7 @@ function args(v) {
 
 /* Um arquivo do disco como o File do navegador ({name, size, slice}), sem ler tudo. */
 async function arquivo(p) {
+  if (typeof fs.openAsBlob !== 'function') throw new Error('precisa do Node 20 ou mais novo (fs.openAsBlob)');
   const blob = await fs.openAsBlob(p);
   return { name: path.basename(p), size: blob.size, slice: (a, b) => blob.slice(a, b) };
 }
@@ -48,7 +49,8 @@ async function arquivo(p) {
 async function grava(destino, item) {
   const alvo = path.join(destino, ...item.caminho.split('/'));
   fs.mkdirSync(path.dirname(alvo), { recursive: true });
-  const tmp = alvo + '.criando';
+  /* revisão 0.13.2: temporário único (duas execuções no mesmo destino não escrevem no mesmo arquivo) */
+  const tmp = alvo + '.criando-' + process.pid + '-' + Math.random().toString(36).slice(2, 8);
   try {
     await pipeline(Readable.fromWeb(N.blobDoItem(item).stream()), fs.createWriteStream(tmp));
     fs.renameSync(tmp, alvo);
@@ -76,10 +78,16 @@ async function main() {
     jogo = await J.conferir(arqs, (t) => { if (t !== ultimo) { ultimo = t; console.log('  ' + t + '...'); } });
     for (const i of jogo.itens || []) console.log((i.classe === 'warn' ? '  AVISO ' : '  ok    ') + i.html.replace(/<[^>]+>/g, ''));
   } else if (a.modo !== 'app') throw new Error('ISO sem o jogo não serve: passe --jogo-js e os arquivos');
-  const quando = a.data ? N.agora(new Date(a.data)) : undefined;
-  if (quando && a.data.match(/([+-])(\d\d):(\d\d)$/)) {
-    const m = a.data.match(/([+-])(\d\d):(\d\d)$/);
-    const fuso = (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3]));
+  let quando;
+  if (a.data) {   /* revisão 0.13.2: data inválida é erro; Z = UTC; sem fuso = hora do computador */
+    const t = new Date(a.data).getTime();
+    if (!Number.isFinite(t)) throw new Error('--data inválida: ' + a.data);
+    quando = N.agora(new Date(t));
+  }
+  const mFuso = a.data && a.data.match(/(?:([+-])(\d\d):(\d\d)|Z)$/i);
+  if (quando && mFuso) {
+    const m = mFuso;
+    const fuso = m[1] ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
     const d = new Date(new Date(a.data).getTime() + fuso * 60000);
     Object.assign(quando, { ano: d.getUTCFullYear(), mes: d.getUTCMonth() + 1, dia: d.getUTCDate(),
                             hora: d.getUTCHours(), min: d.getUTCMinutes(), seg: d.getUTCSeconds(), fuso });

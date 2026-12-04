@@ -1,5 +1,16 @@
 # Changelog — ps2-port-kit
 
+## 0.13.2 — 03/12/2026 (revisão da equipe do criador)
+- `nucleo.js`: nomes de arquivo do `jogo.js` e do `criador.json` têm de ser simples (sem pasta, `..` ou letra que o
+  FAT32 recusa) e não podem repetir (sem diferenciar maiúsculas); o limite de 4 GB do ZIP conta o diretório
+  central, e o erro diz o que fazer; textos do PVD da ISO só em ASCII.
+- `criar.js`: temporário com nome único (duas execuções no mesmo destino); `--data` inválida é erro e aceita `Z`
+  (UTC); pede o Node 20+ (`fs.openAsBlob`) com mensagem.
+- `modelo.html`: o `id` do `showDirectoryPicker` fica dentro de 32 letras. `montar_criador.py` valida `pasta`,
+  `iso_nome` e `elf`. `ps2_cdrom_caminho` recusa variante negativa.
+- Testado: host (`testar.js` com os casos novos) e Tekken (`make test`; `make iso` duas vezes com a mesma data = a
+  mesma ISO; a ISO no PCSX2 como disco; página no Chrome sem janela).
+
 ## 0.13.1 — 03/12/2026
 - `ps2_cdrom_caminho` virou `static inline` no `ps1/cdrom.h`: o `som.c` usava e o teste do som do Tekken (que liga
   só o `som.c`) não achava a função. Sem mudança no que faz. Testado: Tekken `make test` e build.

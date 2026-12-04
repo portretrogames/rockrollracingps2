@@ -87,6 +87,12 @@ print(len(z.namelist()), z.getinfo('APPS/JOGOTESTE/JOGO.BIN').file_size)`, path.
   assert.throws(() => N.arquivosParaGravar({ cfg: { ...CFG, iso_id: 'TST_1' }, elf }), /iso_id/);
   assert.throws(() => N.arquivosParaGravar({ cfg: { ...CFG, pasta: 'a/b' }, elf }), /pasta/);
   assert.throws(() => N.gerarIsoBlob([{ nome: 'A;1', dados: elf }, { nome: 'a;1', dados: elf }]), /dois arquivos/);
+  /* revisão 0.13.2: nomes com pasta ou repetidos (sem diferenciar maiúsculas) */
+  const um = (nome) => ({ arquivos: [{ nome, dados: new Uint8Array([1]) }] });
+  assert.throws(() => N.arquivosParaGravar({ cfg: CFG, elf, jogo: um('../X.BIN') }), /nome de arquivo ruim/);
+  assert.throws(() => N.arquivosParaGravar({ cfg: CFG, elf, jogo: um('a/b.bin') }), /nome de arquivo ruim/);
+  assert.throws(() => N.arquivosParaGravar({ cfg: CFG, elf, jogo: um('TITLE.CFG') }), /repetido/);
+  assert.throws(() => N.arquivosParaGravar({ cfg: { ...CFG, elf: '../x.elf' }, elf }), /nome de arquivo ruim/);
   console.log('erros: ok');
 
   /* 5. criar.js de ponta a ponta, com um jogo.js falso */
@@ -116,6 +122,15 @@ if (typeof module !== 'undefined') module.exports = JogoCriador;`);
     '--elf', path.join(dir, 'jogo.elf'), '--destino', path.join(TMP, 'd3')]).toString();
   assert.match(so, /CRIADOR: OK/);
   assert.deepStrictEqual(fs.readdirSync(path.join(TMP, 'd3/APPS/JOGOTESTE')).sort(), ['jogoteste.elf', 'title.cfg']);
+  const base = ['--config', path.join(dir, 'criador.json'), '--elf', path.join(dir, 'jogo.elf'), '--modo', 'iso',
+    '--jogo-js', path.join(dir, 'jogo.js'), path.join(dir, 'faixa1.bin')];
+  execFileSync('node', [path.join(__dirname, 'criar.js'), ...base, '--destino', path.join(TMP, 'z1'), '--data', '2026-12-04T02:30:00Z']);
+  execFileSync('node', [path.join(__dirname, 'criar.js'), ...base, '--destino', path.join(TMP, 'z2'), '--data', '2026-12-04T02:30:00Z']);
+  assert.ok(fs.readFileSync(path.join(TMP, 'z1/CD/TSTE_000.01.Jogo Teste.iso')).equals(fs.readFileSync(path.join(TMP, 'z2/CD/TSTE_000.01.Jogo Teste.iso'))), 'data em UTC (Z) = mesma ISO');
+  let ruim = '';
+  try { execFileSync('node', [path.join(__dirname, 'criar.js'), ...base, '--destino', path.join(TMP, 'z3'), '--data', 'ontem']); }
+  catch (e) { ruim = e.stdout.toString(); }
+  assert.match(ruim, /CRIADOR: ERRO --data inválida/);
   console.log('criar.js: ok (pasta + ISO iguais com a mesma data; pacote sem o jogo)');
 
   /* 6. a página montada tem tudo trocado */

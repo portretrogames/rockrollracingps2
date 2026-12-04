@@ -49,6 +49,10 @@ def main():
             raise SystemExit(f"{a.config}: falta '{k}'")
     if not re.fullmatch(r"[A-Z]{4}_[0-9]{3}\.[0-9]{2}", cfg["iso_id"]):
         raise SystemExit(f"{a.config}: iso_id no formato ABCD_000.01")
+    if not re.fullmatch(r"[A-Z0-9_]{1,32}", cfg["pasta"]):
+        raise SystemExit(f"{a.config}: pasta só com A-Z, 0-9 e _")
+    if re.search(r'[\\/:*?"<>|\x00-\x1f]', cfg["iso_nome"] + cfg["elf"]):
+        raise SystemExit(f"{a.config}: iso_nome/elf com letra que o FAT32 não aceita")
     elf = Path(a.elf).read_bytes()
     if elf[:4] != b"\x7fELF":
         raise SystemExit(f"{a.elf} não é um ELF")
