@@ -138,10 +138,12 @@ compila() {
 # Camada do PS2: todos os .c de ps2/ (menos o modulo do IOP, ps2/audsrv, e as ferramentas) e da
 # camada SNES do kit (kit/snes, ps2-port-kit 0.6.0; jogo_snes.h diz o que e do jogo). Ordem de
 # ligacao pelo caminho dentro da camada (abertura/intro.c, ..., trapacas.c), a mesma de quando
-# tudo estava em ps2/: o ELF saiu identico na mudanca.
+# tudo estava em ps2/: o ELF saiu identico na mudanca. kit/snes/testes (kit 0.16.0) e a suite de testes do PC:
+# fica de fora.
 mapfile -t CAMADA < <( { find "$AQUI/ps2" -name '*.c' -not -path "$AQUI/ps2/audsrv/*" -not -path "$AQUI/ps2/ferramentas/*" \
                            | sed "s|^$AQUI/ps2/\(.*\)|\1\t&|"
-                         find "$AQUI/kit/snes" -name '*.c' | sed "s|^$AQUI/kit/snes/\(.*\)|\1\t&|"; } \
+                         find "$AQUI/kit/snes" -name '*.c' -not -path "$AQUI/kit/snes/testes/*" \
+                           | sed "s|^$AQUI/kit/snes/\(.*\)|\1\t&|"; } \
                        | LC_ALL=C sort | cut -f2)
 mkdir -p "$SAI/o_log"
 OBJS=(); OBJS_LOG=(); PIDS=(); FALHOU=0
