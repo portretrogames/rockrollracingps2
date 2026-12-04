@@ -24,3 +24,7 @@ __pycache__/
 
 # Traducao: material de revisao (como no Mario); a fonte dos textos e ptbr/textos_ptbr.py
 Tradução ptbr/
+
+# Site: gerados na publicação (workflow) ou pelo site/listar_fotos.py
+site/fotos.json
+site/criador.html

@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rock n' Roll Racing — port nativo para PS2</title>
+<meta name="description" content="Port nativo e gratuito de Rock n' Roll Racing (SNES) para o PlayStation 2, em português do Brasil. Roda direto no PS2 pelo OPL.">
+<meta property="og:title" content="Rock n' Roll Racing — port nativo para PS2">
+<meta property="og:description" content="Não é emulador: o jogo roda direto no processador do PS2, com tradução em português do Brasil e dinheiro em R$.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=VT323&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#120708; --panel:#1f0d10; --panel2:#2a1216; --line:#4a1f26;
+    --gold:#f08a24; --gold2:#ffc163; --text:#f1e9e6; --mut:#c1a8a4; --ok:#69d38a; --warn:#f0b35a;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 Inter,system-ui,sans-serif;
+    background-image:radial-gradient(ellipse at 50% -10%,#4a1410 0,transparent 60%),
+      repeating-linear-gradient(0deg,transparent 0 3px,rgba(255,255,255,.012) 3px 4px)}
+  a{color:var(--gold2)}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+  .pix{font-family:VT323,monospace;letter-spacing:.5px}
+  nav{position:sticky;top:0;z-index:5;background:rgba(18,7,8,.88);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+  nav .wrap{display:flex;align-items:center;gap:22px;height:56px}
+  nav .brand{font-family:VT323,monospace;font-size:24px;color:var(--gold);text-decoration:none;margin-right:auto}
+  nav a.l{color:var(--mut);text-decoration:none;font-size:14px}
+  nav a.l:hover{color:var(--text)}
+  @media(max-width:760px){nav a.l{display:none}}
+
+  header{padding:72px 0 48px}
+  .hero{display:grid;grid-template-columns:1.05fr 1fr;gap:44px;align-items:center}
+  @media(max-width:860px){.hero{grid-template-columns:1fr}}
+  .tag{display:inline-block;border:1px solid var(--gold);color:var(--gold);padding:2px 10px;font-size:20px;margin-bottom:18px}
+  h1{font-size:clamp(32px,5vw,52px);line-height:1.05;margin:0 0 16px;font-weight:800;letter-spacing:-.02em}
+  h1 span{display:block;color:var(--gold)}
+  .lead{color:var(--mut);font-size:18px;margin:0 0 28px;max-width:34em}
+  .btns{display:flex;flex-wrap:wrap;gap:12px}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:13px 20px;font-weight:600;text-decoration:none;
+    border:2px solid var(--gold);color:var(--bg);background:var(--gold);transition:.15s}
+  .btn:hover{background:var(--gold2);border-color:var(--gold2)}
+  .btn.ghost{background:transparent;color:var(--gold)}
+  .btn.ghost:hover{background:rgba(240,138,36,.12)}
+  .rel{margin-top:16px;color:var(--mut);font-size:14px;min-height:1.6em}
+  .screen{position:relative;border:3px solid var(--gold);padding:6px;background:var(--panel);box-shadow:0 20px 60px rgba(0,0,0,.5)}
+  .screen::after{content:"";position:absolute;inset:6px;pointer-events:none;
+    background:repeating-linear-gradient(0deg,rgba(0,0,0,.18) 0 1px,transparent 1px 3px)}
+  .screen img{display:block;width:100%;height:auto;image-rendering:pixelated}
+
+  section{padding:56px 0;border-top:1px solid var(--line)}
+  h2{font-size:30px;margin:0 0 8px;letter-spacing:-.01em}
+  h2 small{display:block;font-family:VT323,monospace;color:var(--gold);font-size:22px;font-weight:400;letter-spacing:1px;text-transform:uppercase}
+  .sub{color:var(--mut);margin:0 0 30px;max-width:46em}
+
+  .feat{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  @media(max-width:860px){.feat{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);padding:20px 22px}
+  .card h3{margin:0 0 6px;font-size:17px}
+  .card p{margin:0;color:var(--mut);font-size:15px}
+  .card .ic{font-family:VT323,monospace;color:var(--gold);font-size:26px;line-height:1;margin-bottom:10px}
+
+  .gal{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  @media(max-width:860px){.gal{grid-template-columns:repeat(2,1fr)}}
+  @media(max-width:560px){.gal{grid-template-columns:1fr}}
+  figure{margin:0}
+  figure .screen{padding:4px;border-width:2px}
+  .gal figure .screen{cursor:zoom-in}
+  figcaption{color:var(--mut);font-size:14px;margin-top:8px}
+  #zoom{position:fixed;inset:0;z-index:9;background:rgba(0,0,0,.9);display:none;align-items:center;justify-content:center;padding:20px;cursor:zoom-out;flex-direction:column;gap:10px}
+  #zoom.on{display:flex}
+  #zoom img{max-width:100%;max-height:85vh;image-rendering:pixelated;border:2px solid var(--gold)}
+  #zoom p{color:var(--text);margin:0}
+
+  .steps{display:grid;gap:16px}
+  .way{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--gold);padding:22px 24px}
+  .way h3{margin:0 0 4px;font-size:19px}
+  .way .badge{font-family:VT323,monospace;color:var(--bg);background:var(--gold);padding:0 8px;font-size:18px;margin-left:8px;vertical-align:2px;white-space:nowrap;display:inline-block}
+  .way ol{margin:10px 0 0;padding-left:22px;color:var(--text)}
+  .way li{margin:4px 0}
+  code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em;background:var(--panel2);border:1px solid var(--line);padding:1px 6px}
+  .note{margin-top:18px;padding:14px 18px;background:rgba(240,138,36,.08);border:1px solid rgba(240,138,36,.35);color:var(--text);font-size:15px}
+
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:36px;align-items:start}
+  @media(max-width:860px){.two{grid-template-columns:1fr}}
+  ul.k{margin:0;padding:0;list-style:none}
+  ul.k li{padding:10px 0;border-bottom:1px dashed var(--line)}
+  kbd{font-family:VT323,monospace;font-size:18px;background:var(--panel2);border:1px solid var(--gold);color:var(--gold2);padding:0 7px}
+
+  .cred{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+  @media(max-width:760px){.cred{grid-template-columns:1fr}}
+
+  .apoio{display:grid;grid-template-columns:auto 1fr;gap:32px;align-items:center;background:var(--panel);border:2px solid var(--gold);padding:28px}
+  @media(max-width:760px){.apoio{grid-template-columns:1fr;text-align:center}}
+  .apoio img{width:200px;height:200px;background:#fff;padding:10px;image-rendering:pixelated}
+  .key{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:14px 0}
+  .key code{font-size:14px;padding:6px 10px;word-break:break-all}
+  .copy{cursor:pointer;border:1px solid var(--gold);background:transparent;color:var(--gold);padding:6px 12px;font:600 14px Inter,sans-serif}
+  .copy:hover{background:rgba(240,138,36,.12)}
+
+  footer{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--mut);font-size:14px}
+  footer p{margin:6px 0}
+  .btn.red{background:#d8442f;border-color:#d8442f;color:#fff}
+  .btn.red:hover{background:#ee5a43;border-color:#ee5a43}
+  .erro{display:grid;grid-template-columns:1.1fr 1fr;gap:28px;background:var(--panel);border:2px solid #d8442f;padding:28px}
+  @media(max-width:860px){.erro{grid-template-columns:1fr}}
+  .erro h3{margin:0 0 8px}
+  .erro ol{margin:8px 0 0;padding-left:22px}
+  .erro li{margin:6px 0}
+  .erro .side{display:flex;flex-direction:column;gap:12px;justify-content:center}
+  .erro .side p{margin:0;color:var(--mut);font-size:14px}
+</style>
+</head>
+<body>
+
+<nav><div class="wrap">
+  <a class="brand" href="https://portretrogames.github.io/">← PORTS RETROGAMES</a>
+  <a class="l" href="#telas">Telas</a>
+  <a class="l" href="#jogar">Como jogar</a>
+  <a class="l" href="#controles">Controles</a>
+  <a class="l" href="#creditos">Créditos</a>
+  <a class="l" href="#erro">Reportar erro</a>
+  <a class="l" href="#apoie">Apoie</a>
+  <a class="l" href="https://github.com/portretrogames/rockrollracingps2">GitHub</a>
+</div></nav>
+
+<header><div class="wrap hero">
+  <div>
+    <div class="tag pix">PORT NATIVO · PT-BR · GRÁTIS · BETA</div>
+    <h1>Rock n' Roll Racing <span>no PlayStation 2</span></h1>
+    <p class="lead">Não é emulador do SNES: o código do jogo, traduzido para C, foi compilado para o processador do PS2. Roda pelo OPL, em 240p ou 480p, com o som do SNES e tradução em português do Brasil (dinheiro em R$).</p>
+    <div class="btns">
+      <a class="btn" id="dl" href="https://github.com/portretrogames/rockrollracingps2/releases">⬇ Baixar o pacote</a>
+      <a class="btn ghost" id="criar" href="criador.html" hidden>Montar no pendrive pelo navegador</a>
+    </div>
+    <div class="rel" id="rel">Todas as versões em Releases.</div>
+  </div>
+  <figure id="capa"></figure>
+</div></header>
+
+<section><div class="wrap">
+  <h2><small>O que tem de novo</small>Feito para o PS2, não emulado</h2>
+  <p class="sub">A lógica do jogo roda direto no Emotion Engine, na velocidade certa. Gráficos, músicas e pistas são lidos da sua própria cópia do cartucho.</p>
+  <div class="feat">
+    <div class="card"><div class="ic">PT-BR</div><h3>Tradução brasileira</h3><p>Textos do jogo em português, com dinheiro em reais (R$). Dá para voltar ao inglês na tela AJUSTES.</p></div>
+    <div class="card"><div class="ic">240p · 480p</div><h3>Para qualquer TV</h3><p>240p pelo cabo AV (o mais nítido, igual ao SNES) ou 480p por componente e HDMI, com 4:3 ou 16:9 no 480p.</p></div>
+    <div class="card"><div class="ic">SOM</div><h3>A trilha de rock original</h3><p>O processador de som do SNES reproduzido no PS2, com as músicas e os efeitos do jeito do cartucho.</p></div>
+    <div class="card"><div class="ic">AJUSTES</div><h3>Salvos para a próxima</h3><p>Vídeo, tela, idioma e trapaças ficam gravados no pendrive ou no Memory Card, com ícone próprio no navegador do PS2.</p></div>
+    <div class="card"><div class="ic">TRAPAÇAS</div><h3>Códigos Pro Action Replay</h3><p>5 trapaças prontas (grana, tiros, turbo...) que você liga na tela AJUSTES ou no meio do jogo.</p></div>
+    <div class="card"><div class="ic">OPL</div><h3>Capa e ícone no OPL</h3><p>O pacote traz capa, logo, fundo e ícone para a lista de aplicativos do OPL.</p></div>
+  </div>
+</div></section>
+
+<section id="telas"><div class="wrap">
+  <h2><small>Telas</small>Rodando no port</h2>
+  <p class="sub">Clique numa imagem para ver maior.</p>
+  <div class="gal" id="gal"></div>
+</div></section>
+
+<section id="jogar"><div class="wrap">
+  <h2><small>Como jogar</small>Do computador para o pendrive</h2>
+  <p class="sub">Você precisa da <b>sua própria cópia americana</b> de <i>Rock N' Roll Racing (USA)</i>, em SFC, SMC ou ZIP. O jogo não vem no pacote nem neste site.</p>
+  <div class="steps">
+    <div class="way">
+      <h3>Pelo pacote no pendrive</h3>
+      <ol>
+        <li>Baixe e extraia o <a href="https://github.com/portretrogames/rockrollracingps2/releases">pacote da última versão</a>.</li>
+        <li>Copie a pasta <code>APPS/RNRR</code> para dentro de <code>APPS</code> na raiz de um pendrive FAT32.</li>
+        <li>Coloque a sua cópia do jogo dentro de <code>APPS/RNRR</code> (por exemplo <code>RNRR.SFC</code> ou o ZIP).</li>
+        <li>No OPL, abra <b>Aplicativos → Rock n Roll Racing</b>, ou pelo wLaunchELF <code>mass:/APPS/RNRR/RNRR.ELF</code>.</li>
+      </ol>
+      <div class="note">Se a cópia for de outra versão (europeia, japonesa, hack ou com cabeçalho), o port avisa na tela e não abre.</div>
+    </div>
+  </div>
+</div></section>
+
+<section id="controles"><div class="wrap two">
+  <div>
+    <h2><small>Controles</small>No controle do PS2</h2>
+    <p class="sub" style="margin-bottom:12px">Cada botão do PS2 vale um do SNES. As funções (acelerar, atirar, turbo, armadilha) são as do jogo e podem ser trocadas no menu de opções dele.</p>
+    <ul class="k">
+      <li><kbd>✕</kbd> B · <kbd>○</kbd> A · <kbd>□</kbd> Y · <kbd>△</kbd> X</li>
+      <li><kbd>L1</kbd> L · <kbd>R1</kbd> R</li>
+      <li><kbd>START</kbd> Start · <kbd>SELECT</kbd> Select</li>
+      <li>Na corrida, o analógico esquerdo também vale como direcional</li>
+    </ul>
+  </div>
+  <div>
+    <h2><small>Atalhos</small>Durante o jogo</h2>
+    <ul class="k">
+      <li><kbd>L2</kbd> + <kbd>R2</kbd> + <kbd>✕</kbd> troca entre 4:3 e 16:9 (no 480p)</li>
+      <li><kbd>L2</kbd> + <kbd>R2</kbd> + <kbd>SELECT</kbd> lista de trapaças (o jogo pausa)</li>
+    </ul>
+    <div class="note">Projeto em beta. Os letreiros grandes dourados ainda estão em inglês. Achou um erro? <a href="#erro">Reporte aqui</a>.</div>
+  </div>
+</div></section>
+
+<section id="erro"><div class="wrap">
+  <h2><small>Reportar erro</small>Achou um problema? Conte para a gente</h2>
+  <p class="sub">Cada relato vira uma página pública no GitHub onde você manda fotos e vídeos e acompanha a correção.</p>
+  <div class="erro">
+    <div>
+      <h3>Como mandar um bom relato</h3>
+      <ol>
+        <li>Tire uma <b>foto da tela</b> com o erro (ou grave um vídeo curto).</li>
+        <li>Anote em qual tela estava, o que apertou e o modo de vídeo (240p ou 480p).</li>
+        <li>Clique em <b>Reportar erro</b>, preencha o formulário e <b>arraste</b> as fotos e os vídeos para a última caixa.</li>
+      </ol>
+    </div>
+    <div class="side">
+      <a class="btn red" href="https://github.com/portretrogames/rockrollracingps2/issues/new?template=erro.yml">Reportar erro</a>
+      <a class="btn ghost" href="https://github.com/portretrogames/rockrollracingps2/issues">Ver erros já relatados</a>
+      <p>É preciso uma conta no GitHub (gratuita). Aceita imagens e vídeos curtos de até 10 MB.</p>
+    </div>
+  </div>
+</div></section>
+
+<section id="creditos"><div class="wrap">
+  <h2><small>Créditos</small>Quem fez este port existir</h2>
+  <p class="sub">Projeto gratuito e feito por fãs, em cima do trabalho de muita gente. Detalhes em <a href="https://github.com/portretrogames/rockrollracingps2/blob/main/THIRD-PARTY-NOTICES.txt">THIRD-PARTY-NOTICES.txt</a>.</p>
+  <div class="cred">
+    <div class="card"><h3>Guilherme Soti · Retrogames Patos de Minas</h3><p>Ideia, direção, as escolhas da tradução e todos os testes num PS2 de verdade.</p></div>
+    <div class="card"><h3>Claude</h3><p>Camada do PS2, núcleo leve, tradução dentro do port e documentação.</p></div>
+    <div class="card"><h3>O jogo em C</h3><p><a href="https://github.com/Junior-Jones/Rock-N-Roll-Racing-SNES-Static-Recomp">Recompilação estática de Junior-Jones</a> (zlib). Som derivado do Snes9x/byuu (licença não comercial).</p></div>
+    <div class="card"><h3>Ferramentas do PS2</h3><p><a href="https://github.com/ps2dev/ps2dev">ps2dev</a>, <a href="https://github.com/ps2dev/ps2sdk">PS2SDK</a>, <a href="https://github.com/ps2dev/gsKit">gsKit</a>, zlib, MiniZip, FatFs e o <a href="https://github.com/ps2homebrew/Open-PS2-Loader">OPL</a>.</p></div>
+  </div>
+</div></section>
+
+<section id="apoie"><div class="wrap">
+  <h2><small>Apoie</small>Ajude os próximos ports</h2>
+  <p class="sub">O port é e vai continuar gratuito. Se ele te ajudou e você quiser apoiar os próximos, qualquer valor ajuda.</p>
+  <div class="apoio">
+    <img src="pix-qrcode.png" alt="QR code Pix para doação" width="200" height="200">
+    <div>
+      <h3 style="margin:0">Pix (chave aleatória)</h3>
+      <div class="key">
+        <code id="pixkey">f19e4d1b-f35c-4541-919b-87a2cb540b9c</code>
+        <button class="copy" data-copy="pixkey">Copiar chave</button>
+        <button class="copy" data-copy="pixcc">Copiar Pix copia e cola</button>
+      </div>
+      <span id="pixcc" hidden>00020126580014br.gov.bcb.pix0136f19e4d1b-f35c-4541-919b-87a2cb540b9c5204000053039865802BR5914GUILHERME SOTI6014PATOS DE MINAS62070503***63048E1F</span>
+      <p style="margin:6px 0 0;color:var(--mut)">De fora do Brasil? / Outside Brazil? <a href="https://ko-fi.com/guilhermesoti">ko-fi.com/guilhermesoti</a></p>
+      <p style="margin:6px 0 0;color:var(--mut);font-size:14px">Doação é voluntária e não libera nada extra: o código e as builds continuam livres para todos.</p>
+    </div>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  <p><i>Rock n' Roll Racing</i> © 1993 Interplay Productions / Silicon &amp; Synapse (hoje Blizzard Entertainment). Este site e o repositório não contêm o jogo nem seus dados: é preciso ter a sua própria cópia americana do cartucho. Projeto de fãs, sem ligação com eles. Proibido vender.</p>
+  <p><a href="https://portretrogames.github.io/">Outros ports da Retrogames</a> · <a href="https://github.com/portretrogames/rockrollracingps2">github.com/portretrogames/rockrollracingps2</a></p>
+</div></footer>
+
+<div id="zoom"><img alt=""><p></p></div>
+
+<script>
+  /* Telas: a lista vem do fotos.json, montado a partir da pasta site/fotos
+     (o workflow do site gera; localmente: python3 site/listar_fotos.py).
+     A primeira foto também vai no topo da página. */
+  (async () => {
+    let fotos = [];
+    try { const r = await fetch("fotos.json", {cache: "no-store"}); if (r.ok) fotos = await r.json(); } catch (e) {}
+    const gal = document.getElementById("gal");
+    const fig = (f, lazy) => {
+      const el = document.createElement("figure");
+      const s = document.createElement("div"); s.className = "screen";
+      const img = document.createElement("img");
+      img.src = "fotos/" + encodeURIComponent(f.arquivo); img.alt = f.legenda;
+      if (f.largura) { img.width = f.largura; img.height = f.altura; }
+      if (lazy) img.loading = "lazy";
+      s.append(img);
+      const c = document.createElement("figcaption"); c.textContent = f.legenda;
+      el.append(s, c);
+      return el;
+    };
+    if (!fotos.length) { document.getElementById("telas").hidden = true; return; }
+    document.getElementById("capa").replaceWith(Object.assign(fig(fotos[0], false), {id: "capa"}));
+    const og = document.createElement("meta"); og.setAttribute("property", "og:image");
+    og.content = "fotos/" + encodeURIComponent(fotos[0].arquivo); document.head.append(og);
+    fotos.forEach(f => {
+      const el = fig(f, true);
+      el.querySelector(".screen").addEventListener("click", () => {
+        const z = document.getElementById("zoom");
+        z.querySelector("img").src = el.querySelector("img").src;
+        z.querySelector("p").textContent = f.legenda;
+        z.classList.add("on");
+      });
+      gal.append(el);
+    });
+  })();
+  document.getElementById("zoom").addEventListener("click", e => e.currentTarget.classList.remove("on"));
+  document.addEventListener("keydown", e => { if (e.key === "Escape") document.getElementById("zoom").classList.remove("on"); });
+
+  /* O criador (montar no pendrive pelo navegador) só aparece quando a release trouxer um. */
+  fetch("criador.html", {method: "HEAD"}).then(r => { if (r.ok) document.getElementById("criar").hidden = false; }).catch(() => {});
+
+  (async () => {
+    try {
+      // a release mais nova, beta (pré-lançamento) ou não
+      const r = await fetch("https://api.github.com/repos/portretrogames/rockrollracingps2/releases?per_page=1");
+      if (!r.ok) return;
+      const rel = (await r.json())[0];
+      if (!rel) return;
+      const zip = (rel.assets || []).find(a => /\.zip$/i.test(a.name));
+      if (zip) document.getElementById("dl").href = zip.browser_download_url;
+      const d = new Date(rel.published_at).toLocaleDateString("pt-BR");
+      const el = document.getElementById("rel");
+      el.textContent = "";
+      const a = document.createElement("a");
+      a.href = rel.html_url; a.textContent = rel.name || rel.tag_name;
+      el.append("Versão mais recente: ", a, " · " + d);
+    } catch (e) {}
+  })();
+  document.querySelectorAll(".copy").forEach(b => b.addEventListener("click", async () => {
+    const t = document.getElementById(b.dataset.copy).textContent.trim();
+    try { await navigator.clipboard.writeText(t); const o = b.textContent; b.textContent = "Copiado!"; setTimeout(() => b.textContent = o, 1500); } catch (e) {}
+  }));
+</script>
+</body>
+</html>

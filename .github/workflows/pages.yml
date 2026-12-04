@@ -1,0 +1,51 @@
+# Publica o site do projeto (pasta site/) no GitHub Pages.
+# Roda quando o site muda (inclusive foto nova em site/fotos), quando sai uma release
+# nova (para o site levar o criador dela) e também à mão (Actions > Site > Run workflow).
+# A galeria vem do fotos.json, montado aqui pelo site/listar_fotos.py.
+# O criador (HTML que monta o pendrive no navegador) não fica no código: se a release
+# mais nova tiver um arquivo Criar_*.html, ele vai para o site como criador.html.
+name: Site
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/pages.yml"]
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Montar o site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p _site
+          cp -r site/. _site/
+          rm -f _site/listar_fotos.py _site/novas_fotos.sh _site/criador.html
+          python3 site/listar_fotos.py _site
+          # O criador da release mais nova (mesmo marcada como pré-lançamento), se tiver
+          TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq ".[0].tagName" || true)
+          if [ -n "$TAG" ] && gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "Criar_*.html" --dir /tmp/rel; then
+            cp /tmp/rel/Criar_*.html _site/criador.html
+          else
+            echo "Sem criador na release mais nova: o botão fica escondido"
+          fi
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4

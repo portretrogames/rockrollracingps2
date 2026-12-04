@@ -18,6 +18,22 @@ histórico das versões do núcleo está em `nucleo/ORIGEM.md`.
 Pacote: `bash pacote/montar_pacote.sh v0.1` gera `../PACOTE/RNRR_PS2_v0.1.zip` (ELF,
 `title.cfg`, `TRAPACAS.TXT`, pasta `ART`, `LEIA-ME.txt` e licenças; nunca a ROM).
 
+## Site e fotos
+
+Site: <https://portretrogames.github.io/rockrollracingps2/> (pasta `site/`, publicado pelo
+`.github/workflows/pages.yml` a cada mudança em `site/` e a cada release).
+
+As fotos da galeria são as imagens da pasta `site/fotos/`: a ordem é a do número da frente
+do nome e a legenda é o resto do nome ("03 Escolha do piloto.png"). A primeira vai também no
+topo da página. Para trocar as fotos, escolha um dos jeitos:
+
+- **Pelo GitHub (sem instalar nada):** abra a pasta `site/fotos`, *Add file → Upload files*,
+  arraste as imagens já com o nome certo e confirme. Para tirar uma, abra o arquivo e apague.
+- **Pelo PC:** `bash site/novas_fotos.sh imagem.png "Legenda" --enviar` (ajusta o tamanho,
+  numera, faz o commit só das fotos e envia). `--ver` mostra a página no navegador antes.
+
+Em 1 ou 2 minutos o site se atualiza sozinho.
+
 ## Pastas
 
 - `nucleo/` — o `runtime/` da base com as mudanças do port (`nucleo/ORIGEM.md`).
