@@ -1,7 +1,7 @@
 /* QR code do Pix do projeto (BR Code estatico, chave aleatoria). Gerado a partir de
  * docs/pix-qrcode.png; 1 = modulo escuro. */
-#define INTRO_QR_N 45
-static const char intro_qr[INTRO_QR_N][INTRO_QR_N + 1] = {
+#define ABERTURA_QR_N 45
+static const char abertura_qr[ABERTURA_QR_N][ABERTURA_QR_N + 1] = {
     "111111101111010101000100010001100000101111111",
     "100000101010011101011011000011111101001000001",
     "101110100000110000010010101000010101001011101",

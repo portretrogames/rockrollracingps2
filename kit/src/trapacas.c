@@ -1,5 +1,6 @@
-/* trapacas.c - v4m: copiado do port do Mario (v0.14), sem mudar a logica. Veja trapacas.h. */
-#include "trapacas.h"
+/* kit/src/trapacas.c — ver kit/trapacas.h. Veio da camada SNES (v4m: do Mario v0.14); 0.11.0: base do kit,
+   com o GameShark do PS1 (do Yu-Gi-Oh) ao lado do Pro Action Replay do SNES. */
+#include "kit/trapacas.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -23,7 +24,7 @@ static long posicao_ram(uint32_t endereco) {
 
 /* Um codigo em s[0..n): "AAAAAA:VV", "AAAAAA=VV" ou "AAAAAAVV" (um ':' ou
    '=' so, depois do sexto algarismo). */
-static bool codigo(const char *s, size_t n, TrapacaCodigo *c) {
+static bool codigo_snes(const char *s, size_t n, TrapacaCodigo *c) {
   char d[8];
   size_t k = 0;
   bool separou = false;
@@ -42,6 +43,29 @@ static bool codigo(const char *s, size_t n, TrapacaCodigo *c) {
   if (p < 0) return false;
   c->ram = (uint32_t)p;
   c->valor = (uint8_t)(hex(d[6]) << 4 | hex(d[7]));
+  c->tipo = 0;
+  return true;
+}
+
+/* PS1 (GameShark, do Yu-Gi-Oh): 8 algarismos, um separador opcional (espaco ou ':'), 4 algarismos. */
+static bool codigo_ps1(const char *s, size_t n, TrapacaCodigo *c) {
+  char d[12];
+  size_t k = 0;
+  uint32_t a = 0;
+  uint16_t v = 0;
+  for (size_t i = 0; i < n; ++i) {
+    if ((s[i] == ' ' || s[i] == ':' || s[i] == '\t') && k == 8) continue;
+    if (hex((unsigned char)s[i]) < 0 || k == 12) return false;
+    d[k++] = s[i];
+  }
+  if (k != 12) return false;
+  for (int i = 0; i < 8; ++i) a = a << 4 | (uint32_t)hex(d[i]);
+  for (int i = 8; i < 12; ++i) v = (uint16_t)(v << 4 | (uint16_t)hex(d[i]));
+  unsigned tipo = a >> 24;
+  if (tipo != 0x80 && tipo != 0x30 && tipo != 0xD0 && tipo != 0xD1 && tipo != 0xE0 && tipo != 0xE1) return false;
+  if ((a & 0xFFFFFF) >= 0x200000) return false;                          /* fora dos 2 MB */
+  if ((tipo == 0x80 || tipo == 0xD0 || tipo == 0xD1) && (a & 1)) return false;  /* 16 bits: endereco par */
+  c->ram = a & 0x1FFFFF, c->valor = v, c->tipo = (uint8_t)tipo;
   return true;
 }
 
@@ -78,8 +102,12 @@ size_t trapacas_corte(const char *texto, size_t n) {
   return fim;
 }
 
-void trapacas_le(Trapacas *t, const char *texto, size_t n) {
+void trapacas_le(Trapacas *t, const char *texto, size_t n) { kit_trapacas_le(t, KIT_TRAP_SNES, texto, n); }
+
+void kit_trapacas_le(Trapacas *t, int plataforma, const char *texto, size_t n) {
   memset(t, 0, sizeof(*t));
+  t->plataforma = plataforma;
+  bool (*codigo)(const char *, size_t, TrapacaCodigo *) = plataforma == KIT_TRAP_PS1 ? codigo_ps1 : codigo_snes;
   size_t i = 0;
   int numero = 0;
   /* Marca de ordem de bytes do UTF-8 no comeco (Bloco de Notas). */
@@ -108,10 +136,22 @@ void trapacas_le(Trapacas *t, const char *texto, size_t n) {
     copia_nome(tr->nome, l, (size_t)(igual - l));
     if (!tr->nome[0]) snprintf(tr->nome, sizeof(tr->nome), "Linha %d", numero);
     const char *s = igual + 1, *e = l + tam;
+    const bool ps1 = plataforma == KIT_TRAP_PS1;  /* no PS1 o espaco fica dentro do codigo (8 + 4) */
     while (s < e) {
       while (s < e && (espaco((unsigned char)*s) || *s == '+' || *s == ',')) ++s;
       const char *c = s;
-      while (s < e && !espaco((unsigned char)*s) && *s != '+' && *s != ',') ++s;
+      while (s < e && (ps1 || !espaco((unsigned char)*s)) && *s != '+' && *s != ',') ++s;
+      if (ps1) {  /* tira os espacos do fim */
+        const char *f = s;
+        while (f > c && espaco((unsigned char)f[-1])) --f;
+        if (f == c) continue;
+        TrapacaCodigo cod;
+        if (tr->codigos < TRAPACA_CODIGOS && codigo(c, (size_t)(f - c), &cod))
+          tr->codigo[tr->codigos++] = cod;
+        else
+          ++tr->recusados;
+        continue;
+      }
       if (s == c) continue;
       TrapacaCodigo cod;
       if (tr->codigos < TRAPACA_CODIGOS && codigo(c, (size_t)(s - c), &cod))
@@ -132,13 +172,15 @@ static uint32_t endereco_snes(uint32_t ram) { return (ram < 0x10000 ? 0x7E0000u 
 static bool mesmos_codigos(const Trapaca *a, const Trapaca *b) {
   if (a->codigos != b->codigos) return false;
   for (int c = 0; c < a->codigos; ++c)
-    if (a->codigo[c].ram != b->codigo[c].ram || a->codigo[c].valor != b->codigo[c].valor) return false;
+    if (a->codigo[c].ram != b->codigo[c].ram || a->codigo[c].valor != b->codigo[c].valor ||
+        a->codigo[c].tipo != b->codigo[c].tipo)
+      return false;
   return true;
 }
 
 int trapacas_liga_salvas(Trapacas *t, const char *texto, size_t n) {
   static Trapacas salvas;  /* o TRAPACAS.LIG lido com o mesmo leitor (BOM, comentarios) */
-  trapacas_le(&salvas, texto, n);
+  kit_trapacas_le(&salvas, t->plataforma, texto, n);
   int ligou = 0;
   for (int s = 0; s < salvas.n; ++s) {
     const Trapaca *e = &salvas.t[s];
@@ -166,8 +208,11 @@ int trapacas_texto_ligadas(const Trapacas *t, char *texto, size_t tamanho) {
     if (!tr->ligada || tr->codigos <= 0) continue;
     w = snprintf(texto + n, tamanho - n, "%s =", tr->nome);
     for (int c = 0; c < tr->codigos && w >= 0 && n + (size_t)w < tamanho; ++c) {
-      int m = snprintf(texto + n + w, tamanho - n - (size_t)w, "%s%06X:%02X", c ? "+" : " ",
-                       (unsigned)endereco_snes(tr->codigo[c].ram), tr->codigo[c].valor);
+      int m = t->plataforma == KIT_TRAP_PS1
+                  ? snprintf(texto + n + w, tamanho - n - (size_t)w, "%s%08X %04X", c ? " + " : " ",
+                             (unsigned)((uint32_t)tr->codigo[c].tipo << 24 | tr->codigo[c].ram), tr->codigo[c].valor)
+                  : snprintf(texto + n + w, tamanho - n - (size_t)w, "%s%06X:%02X", c ? "+" : " ",
+                             (unsigned)endereco_snes(tr->codigo[c].ram), tr->codigo[c].valor);
       w = m < 0 ? -1 : w + m;
     }
     if (w < 0) break;
@@ -192,6 +237,30 @@ void trapacas_aplica(const Trapacas *t, uint8_t *ram) {
   for (int k = 0; k < t->n; ++k) {
     const Trapaca *tr = &t->t[k];
     if (!tr->ligada) continue;
-    for (int c = 0; c < tr->codigos; ++c) ram[tr->codigo[c].ram] = tr->codigo[c].valor;
+    if (t->plataforma != KIT_TRAP_PS1) {
+      for (int c = 0; c < tr->codigos; ++c) ram[tr->codigo[c].ram] = (uint8_t)tr->codigo[c].valor;
+      continue;
+    }
+    bool pula = false;  /* PS1: D0/D1/E0/E1 decidem o codigo seguinte */
+    for (int c = 0; c < tr->codigos; ++c) {
+      uint32_t a = tr->codigo[c].ram;
+      uint16_t v = tr->codigo[c].valor;
+      if (pula) {
+        pula = false;
+        continue;
+      }
+      switch (tr->codigo[c].tipo) {
+      case 0x80: ram[a] = (uint8_t)v, ram[a + 1] = (uint8_t)(v >> 8); break;
+      case 0x30: ram[a] = (uint8_t)v; break;
+      case 0xD0: case 0xD1: {
+        uint16_t atual = (uint16_t)(ram[a] | ram[a + 1] << 8);
+        pula = tr->codigo[c].tipo == 0xD0 ? atual != v : atual == v;
+        break;
+      }
+      case 0xE0: case 0xE1:
+        pula = tr->codigo[c].tipo == 0xE0 ? ram[a] != (uint8_t)v : ram[a] == (uint8_t)v;
+        break;
+      }
+    }
   }
 }

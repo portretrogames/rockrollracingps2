@@ -64,7 +64,7 @@ done
 # controle.c e cartao.c. Compilados como o kit.mk compila (-O2), nas tres versoes, depois do monitor.
 # Duas copias de cada (kit 0.9.4): KIT_OBJS_LOG com as mensagens (RNRR_LOG.ELF e RNRR_MON.ELF) e KIT_OBJS
 # com -DKIT_SEM_PRINTF (o RNRR.ELF de lancamento, sem log; kit/saida.h).
-KIT_FONTES=(src/iop.c src/controle.c src/cartao.c)
+KIT_FONTES=(src/iop.c src/controle.c src/cartao.c src/logo3d.c src/abertura.c src/ajustes.c src/trapacas.c)  # kit 0.11.0: telas comuns
 KIT_OBJS=(); KIT_OBJS_LOG=()
 mkdir -p "$SAI/irx/sem_printf"
 kit_objeto() {   # kit_objeto <src/x.c>: compila kit/<src/x.c> em irx/kit_x.o e irx/sem_printf/kit_x.o

@@ -53,7 +53,13 @@ Toda mudança no kit vai com o registro, no mesmo commit da base:
   `sincronizar.sh --conferir` falha e lista os commits novos da base.
 
 ### Camadas
+- `include/kit/abertura.h`, `ajustes.h`, `trapacas.h`, `logo3d.h` — **telas iguais em todos os ports**
+  (0.11.0): abertura (vinheta com a logomarca 3D, título, "Apoie o projeto" com o QR do Pix), AJUSTES, carregando,
+  teste do vídeo, lista de trapaças e as trapaças (SNES e PS1). Desenhadas num quadro 320 x 224; o port mostra,
+  lê os botões e manda o som. Opcionais: `EE_OBJS += $(KIT_TELAS_OBJS)` e `EE_LIBS += -ldebug`.
 - `include/`, `src/`, `iop/`, `kit.mk` — **base PS2** (qualquer port: PS1, SNES…).
+  Inclui (0.10.0) `kit/logo3d.h`: a logomarca da Retrogames em 3D para a vinheta de abertura
+  (dados gerados por `ferramentas/logo3d/gerar_logo3d.py`).
 - `ps1/` — **compatibilidade PS1** para ports recompilados (modelo psxrecomp):
   GPU→GS, CD, BIOS HLE, IRQ/timers/DMA, GTE, MDEC, SPU→SPU2, XA/CD-DA, controle,
   memória e memory card do PS1; o jogo só fornece o `jogo.h`. Licença

@@ -8,10 +8,10 @@ byte a byte, ao de antes.
 
 | arquivo | o que faz |
 |---|---|
-| `abertura/intro.c`, `intro.h`, `intro_qr.h` | abertura da Retrogames, tela "Apoie o projeto" (QR do Pix), bip e som dos menus, mostrar quadro com/sem suavização |
-| `ajustes/formato.c`, `formato.h` | telas AJUSTES (vídeo 240p/480p, tela, idioma, trapaças), "Carregando", "A IMAGEM APARECEU?" |
+| `abertura/intro.c`, `intro.h` | a abertura comum do kit (0.11.0: `kit/abertura.h`, logo 3D e QR do Pix) mostrada pelo gsKit; bip e som dos menus, mostrar quadro com/sem suavização |
+| `ajustes/formato.c`, `formato.h` | nomes antigos das telas comuns do kit (0.11.0: `kit/ajustes.h` — AJUSTES, "Carregando", "A IMAGEM APARECEU?", lista de trapaças) com o título e as pastas do `jogo_snes.h` |
 | `arquivos/files.c`, `files.h` | pasta do ELF, ROM do jogador (também em .zip) conferida por tamanho e CRC32, ajustes `<ARQ>.CFG` (Gravador) e `<ARQ>.OPT` (gravado em etapas com `crc=`), Memory Card com ícone 3D, arquivos ilegíveis viram `.BAD` |
-| `trapacas.c`, `trapacas.h` | trapaças (TRAPACAS.TXT/LIG) escritas na WRAM a cada quadro |
+| `trapacas.h` | as trapaças são do kit (0.11.0: `kit/trapacas.h`, SNES e PS1); `trapacas_le` lê no formato do SNES |
 | `reamostra.c`, `reamostra.h` | filtro FIR 32 → 48 kHz (polifásico, Q14) antes do audsrv |
 | `compat/ints.h` | tipos inteiros para o minizip |
 

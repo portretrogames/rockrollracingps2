@@ -1,5 +1,61 @@
 # Changelog — ps2-port-kit
 
+## 0.11.0 — 03/12/2026 (telas iguais em todos os ports)
+Pedido do Guilherme: abertura (com a logomarca 3D no lugar do cubo e o QR code), AJUSTES e trapaças iguais em
+todos os ports. Antes só a camada SNES tinha (RnRR); o Tekken 3, o Yu-Gi-Oh e o Mario têm cópias próprias, e o
+SOTN e o Digimon não têm.
+- **`kit/abertura.h` + `src/abertura.c`** (base, para qualquer port): `kit_abertura(&KitAbertura)` faz a vinheta
+  (partículas + logo 3D + "MANUTENCAO . COMPRA . VENDA" + "Patos de Minas - MG" + "apresenta"), o título do port e
+  a tela "Apoie o projeto" com o QR do Pix (`src/abertura_qr.h`, que era `snes/abertura/intro_qr.h`). O port só dá
+  `mostra(quadro 320 x 224, brilho)` (gsKit, GS próprio...), `botoes()` (START/X) e o som (`som_livre`,
+  `som_manda`, taxa). Mesmas cenas, tempos e textos da camada SNES. `snes/abertura/intro.c` virou a ligação com o
+  gsKit/libpad/audsrv (as funções `ksnes_*` continuam iguais para o RnRR).
+- **`kit/ajustes.h` + `src/ajustes.c`** (era `snes/ajustes/formato.c`): `kit_ajustes`, `kit_ajustes_carregando`,
+  `kit_ajustes_confirma`, `kit_ajustes_trapacas`, com `kit_ajustes_jogo(&KitAjustesJogo)` para o título, as
+  pastas e `sem_16_9` (jogo só 4:3: linha Tela fixa, "Este jogo é só 4:3."). `snes/ajustes/formato.{c,h}` ficam
+  com os nomes antigos (`formato_*`) e os valores do `jogo_snes.h`. Tela AJUSTES **idêntica pixel a pixel** à 0.9.6
+  (renderizada no PC, 240p e 480p).
+- **`kit/trapacas.h` + `src/trapacas.c`** (era `snes/trapacas.c`): ganhou o GameShark do PS1 (do Yu-Gi-Oh: 80, 30,
+  D0, D1, E0, E1; RAM de 2 MB) com `kit_trapacas_le(t, KIT_TRAP_PS1, ...)`; `trapacas_le` continua no formato do
+  SNES. TRAPACAS.LIG nos dois formatos. Testado no PC (ler, ligar, aplicar, condicionais, gravar e religar).
+- **`kit/desenho.h`** (era `snes/desenho.h`; o de snes/ guarda os nomes `KSNES_*`).
+- `kit.mk`: `KIT_TELAS_OBJS` (abertura, ajustes, trapaças, logo 3D) — opcional, com `-ldebug`. A logo 3D saiu do
+  `KIT_OBJS` (300 KB de z-buffer na .bss só para quem usa a abertura).
+- RnRR: o `compilar_port_ps2.sh` precisa de `src/abertura.c src/ajustes.c src/trapacas.c src/logo3d.c` no
+  `KIT_FONTES` (feito na sincronização). PS2 real (RnRR, `host:`): abertura começou e terminou; a foto não sai
+  (a UGREEN não pega o 240p deste jogo), quadros conferidos no PC.
+
+## 0.10.0 — 03/12/2026 (logomarca 3D na abertura)
+- **`kit/logo3d.h` + `src/logo3d.c`:** a logomarca da Retrogames (controle + "play" vermelho + RETRO GAMES)
+  extrudada em 3D, com lateral iluminada, desenhada pela CPU no canvas 0x00RRGGBB das aberturas. Substitui o
+  cubo dourado da vinheta. `kit_logo3d_desenha(px, w, h, cx, cy, largura, altura, ay, ax, nivel)` e
+  `kit_logo3d_animacao(q, &ay, &ax)` (entra com duas voltas freando, para de frente em 90 quadros e balança de
+  leve). Frente/costas por mapeamento inverso (uma divisão por pixel), lateral pelos texels de borda, z-buffer
+  estático (`KIT_LOGO3D_MAX_PX` = 320 x 240 floats, 300 KB na .bss). Só float, sem malloc, sem double
+  (conferido com `-Wdouble-promotion`).
+- **Dados:** `src/logo3d_dados.h` é GERADO por `ferramentas/logo3d/gerar_logo3d.py` a partir de
+  `ferramentas/logo3d/logo loja retrogames.jpg` (256 x 83 texels, 16 cores, 2134 texels de borda). A linha
+  "MANUTENÇÃO . COMPRA . VENDA" fica fora da peça 3D (fina demais) e vira texto na abertura.
+  `ferramentas/logo3d/previa.c` gera no PC os quadros da vinheta (para ver sem o console).
+- **`snes/abertura/intro.c`:** cubo (e `glow_line`) saem; entra a logo 3D. O texto grande "RETROGAMES" saiu
+  (o nome já está na logo); no lugar, "MANUTENCAO . COMPRA . VENDA" em y = 138, e o brilho (`sweep`) passa pela
+  logo depois que ela para. "Patos de Minas - MG" e "apresenta" continuam.
+- `kit.mk`: `kit_logo3d.o` no `KIT_OBJS`; a regra `kit_%.o` passa a depender também de `src/*.h` (regra de
+  padrão: não vira alvo padrão de quem inclui o `kit.mk` antes do `all`).
+- **Ports que listam os fontes do kit à mão** (RnRR pelo `compilar_port_ps2.sh`, SOTN pelo patch do psyz):
+  somar `kit/src/logo3d.c` (e `-I kit/src` não é preciso: o .c inclui o `logo3d_dados.h` ao lado dele).
+- **Ports de PS1 com abertura própria** (Tekken 3 `ps2/runtime/abertura.c`, Yu-Gi-Oh, SOTN): trocar a chamada
+  `cubo(...)` por `kit_logo3d_animacao` + `kit_logo3d_desenha` (Tekken: canvas 256 x 224 com pixel largo, usar
+  largura ~200 \* 0,8 e `V_CY`).
+- Testado no PC (prévia, 0,16 ms/quadro) e **medido no PS2** (EE, 320 x 224, largura 240, os 300 quadros da
+  animação): com uma divisão por pixel dava 12,6 ms/quadro (pior 19 ms) — passava do quadro de 16,7 ms. A face
+  passou a dividir só a cada 16 pixels (u, v em 16.16 e w em linha reta no trecho; perspectiva leve, diferença
+  invisível na prévia, < 250 pixels de borda por quadro): **8,1 ms/quadro, pior 15,0 ms** (o pior é a lateral
+  girando, de q = 30 a 60). `-O3 -ffast-math` só ganhava 14%. Falta medir a abertura inteira com o monitor; se
+  algum quadro passar de 16,7 ms na volta, a vinheta só anda mais devagar ali (o som segue pela fila).
+- Compilado com o PS2SDK dentro do RnRR (abertura da camada snes/). A 0.10.0 foi feita por outro agente; fechada
+  e commitada a pedido do Guilherme (03/12, 21h) para todos os ports usarem a mesma abertura.
+
 ## 0.9.6 — 03/12/2026 (16:9 só no 480p)
 - Decisão do Guilherme para todos os ports (como no Mario v0.14.1; no RnRR em 765b707/6e816b5): **16:9 só no
   480p**. No 240p cada pixel do SNES no 16:9 fica com 1,5 ponto (largura 512, colunas de 1 e 2 pontos) ou 3,75
