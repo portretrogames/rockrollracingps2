@@ -88,6 +88,12 @@ else
     echo "ℹ️  base ps2-port-kit não encontrada; kit/: $(head -1 kit/ORIGEM.txt 2>/dev/null)"
 fi
 
+echo "=== 2c. VRAM do GS por modo de vídeo (kit/ferramentas/vram_orcamento.py) ==="
+# Cada modo cabe nos 4 MB e o medido na bancada bate com o modelo (ps2/vram_declaracao.py; o 480p 1280 CT16
+# tem só 80 KB livres: textura nova passa por aqui).
+python3 kit/ferramentas/vram_orcamento.py ps2/vram_declaracao.py || { echo "❌ VRAM: algum modo não cabe ou o medido mudou"; exit 1; }
+echo "✅ VRAM: todos os modos cabem e batem com o medido"
+
 echo "=== 3. Git ==="
 # -uall: arquivo dentro de pasta nova aparece com o caminho; cut tira o prefixo de
 # status; quotepath=false: acentos sem aspas

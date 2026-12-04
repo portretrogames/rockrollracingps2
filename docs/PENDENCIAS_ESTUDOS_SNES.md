@@ -9,8 +9,13 @@ Relatórios: `Playstation 2/_ESTUDO/estudos/teste-melhorias-snes-2026-12-04.md`,
 
 - **Stick esquerdo como direcional:** `kit_controle_stick_8dir` (kit 0.15.0), commit `0be3d67`.
 - **Save relido antes de apagar a outra cópia:** `kit_cartao`, kit 0.15.0.
-- **Fila do som:** `rg_fila_*` testada na branch `teste/zelda3-ideias`. O audsrv do RnRR ainda usa a marca
-  `vazio`; trocar pela regra do `kit/fila_som.h` é opcional, com o audsrv único do kit (item A).
+- **Fila do som:** o audsrv do RnRR usa a regra do `kit/fila_som.h` desde `2b90739` (04/12; sai a marca `vazio`;
+  som igual no PS2).
+- **Item 1 (avisos na área segura):** feito em 04/12 à tarde — `AVISO_X = 16`, `AVISO_Y = RNRR_ALTURA - 24` no
+  `draw_notice`. Falta só conferir numa TV que corta a borda (a captura mostra a imagem inteira).
+- **Item 2 (VRAM no build):** feito em 04/12 à tarde — `ps2/vram_declaracao.py` (com o 240p 1280 medido, 0x39C000) e
+  a etapa "2c" do `check.sh`.
+- **kit 0.16.0:** o `testes/compilar_port_ps2.sh` deixa `kit/snes/testes` (só PC) fora da camada do port (`5f88897`).
 
 ## 1. Avisos fora da borda da TV (`ps2/main.c`, `draw_notice`)
 

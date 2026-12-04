@@ -433,7 +433,9 @@ static void draw_text(unsigned x, unsigned y, const char *msg, uint32_t bg) {
 #endif
 }
 
-/* "AJUSTES CARREGADOS: ..." e "AJUSTES SALVOS: ...", por 4 segundos. */
+/* "AJUSTES CARREGADOS: ..." e "AJUSTES SALVOS: ...", por 4 segundos. Dentro da area segura da TV (estudos de
+   SNES, 04/12/2026): antes em (8, altura - 16), perto demais da borda que uma TV de tubo corta. */
+enum { AVISO_X = 16, AVISO_Y = RNRR_ALTURA - 24 };
 static void draw_notice(void) {
   static unsigned shown_serial = ~0u, frames;
   unsigned serial;
@@ -441,12 +443,12 @@ static void draw_notice(void) {
   if (serial != shown_serial) shown_serial = serial, frames = 240;
   if (aviso_16_9_quadros) {   /* o aviso do 16:9 por cima do outro */
     --aviso_16_9_quadros;
-    draw_text(8, RNRR_ALTURA - 16, "16:9 SO NO 480P", 0x00104010);
+    draw_text(AVISO_X, AVISO_Y, "16:9 SO NO 480P", 0x00104010);
     return;
   }
   if (!frames || !text[0]) return;
   --frames;
-  draw_text(8, RNRR_ALTURA - 16, text, 0x00104010);
+  draw_text(AVISO_X, AVISO_Y, text, 0x00104010);
 }
 
 /* v3i: troca de tela sem parar o EE. O gsKit_sync_flip esperava o vsync com o EE
