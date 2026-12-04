@@ -93,6 +93,11 @@ print(len(z.namelist()), z.getinfo('APPS/JOGOTESTE/JOGO.BIN').file_size)`, path.
   assert.throws(() => N.arquivosParaGravar({ cfg: CFG, elf, jogo: um('a/b.bin') }), /nome de arquivo ruim/);
   assert.throws(() => N.arquivosParaGravar({ cfg: CFG, elf, jogo: um('TITLE.CFG') }), /repetido/);
   assert.throws(() => N.arquivosParaGravar({ cfg: { ...CFG, elf: '../x.elf' }, elf }), /nome de arquivo ruim/);
+  assert.throws(() => N.arquivosParaGravar({ cfg: { ...CFG, elf: 'title.cfg' }, elf }), /nomes diferentes/);
+  /* 0.13.3: cada destino tem os seus nomes: SYSTEM.CNF do jogo só conflita na ISO */
+  assert.ok(N.arquivosParaGravar({ cfg: CFG, modo: 'app', elf, jogo: um('SYSTEM.CNF') }).length === 3);
+  assert.throws(() => N.arquivosParaGravar({ cfg: CFG, modo: 'iso', elf, jogo: um('SYSTEM.CNF') }), /repetido na ISO/);
+  assert.ok(N.arquivosParaGravar({ cfg: CFG, modo: 'iso', elf, jogo: um('TITLE.CFG') }).length === 1);
   console.log('erros: ok');
 
   /* 5. criar.js de ponta a ponta, com um jogo.js falso */
@@ -126,7 +131,17 @@ if (typeof module !== 'undefined') module.exports = JogoCriador;`);
     '--jogo-js', path.join(dir, 'jogo.js'), path.join(dir, 'faixa1.bin')];
   execFileSync('node', [path.join(__dirname, 'criar.js'), ...base, '--destino', path.join(TMP, 'z1'), '--data', '2026-12-04T02:30:00Z']);
   execFileSync('node', [path.join(__dirname, 'criar.js'), ...base, '--destino', path.join(TMP, 'z2'), '--data', '2026-12-04T02:30:00Z']);
-  assert.ok(fs.readFileSync(path.join(TMP, 'z1/CD/TSTE_000.01.Jogo Teste.iso')).equals(fs.readFileSync(path.join(TMP, 'z2/CD/TSTE_000.01.Jogo Teste.iso'))), 'data em UTC (Z) = mesma ISO');
+  const zi = fs.readFileSync(path.join(TMP, 'z1/CD/TSTE_000.01.Jogo Teste.iso'));
+  assert.ok(zi.equals(fs.readFileSync(path.join(TMP, 'z2/CD/TSTE_000.01.Jogo Teste.iso'))), 'data em UTC (Z) = mesma ISO');
+  /* a data gravada no PVD é a pedida, em UTC (fuso 0), qualquer que seja o fuso do computador */
+  assert.strictEqual(zi.toString('latin1', 16 * 2048 + 813, 16 * 2048 + 829), '2026120402300000');
+  assert.strictEqual(zi[16 * 2048 + 829], 0);
+  for (const d of ['2026-02-30T12:00:00Z', '2026-12-04']) {
+    let saida = '';
+    try { execFileSync('node', [path.join(__dirname, 'criar.js'), ...base, '--destino', path.join(TMP, 'z4'), '--data', d]); }
+    catch (e) { saida = e.stdout.toString(); }
+    assert.match(saida, /--data inválida/, d);
+  }
   let ruim = '';
   try { execFileSync('node', [path.join(__dirname, 'criar.js'), ...base, '--destino', path.join(TMP, 'z3'), '--data', 'ontem']); }
   catch (e) { ruim = e.stdout.toString(); }

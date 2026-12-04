@@ -81,6 +81,9 @@ const CriadorNucleo = (() => {
     if (/[\\/:*?"<>|\x00-\x1f]/.test(cfg.iso_nome)) throw new Error('iso_nome com letra que o FAT32 não aceita');
     nomeSimples(cfg.elf, 'elf');
     if (cfg.leia_me) nomeSimples(cfg.leia_me, 'leia_me');
+    /* 0.13.3: os nomes fixos da pasta APPS não podem coincidir entre si */
+    const fixos = [cfg.elf, 'title.cfg', cfg.leia_me || 'LEIA-ME.txt'].map((n) => n.toUpperCase());
+    if (new Set(fixos).size !== fixos.length) throw new Error('elf, title.cfg e leia_me precisam ter nomes diferentes');
     return cfg;
   }
   /* Nome de arquivo simples (sem pasta, sem "..", sem letra que o FAT32 recusa): revisão 0.13.2. */
@@ -155,7 +158,7 @@ const CriadorNucleo = (() => {
     cab[v] = 1;
     escreve(v + 1, 'CD001', 5, 0);
     cab[v + 6] = 1;
-    escreve(v + 8, opcoes.sistema || 'PLAYSTATION', 32, 0x20);
+    escreve(v + 8, ascii(opcoes.sistema || 'PLAYSTATION', /[^A-Z0-9_ ]/g).slice(0, 32), 32, 0x20);
     escreve(v + 40, ascii(opcoes.volume || 'PS2_PORT', /[^A-Z0-9_]/g).slice(0, 32), 32, 0x20);
     ambos32(v + 80, total);
     ambos16(v + 120, 1);
@@ -259,12 +262,18 @@ const CriadorNucleo = (() => {
     if (!elf || !elf.length) throw new Error('falta o ELF');
     const doJogo = (jogo && jogo.arquivos) || [];
     extras = extras || [];
-    /* revisão 0.13.2: nomes simples e sem repetir (o FAT32 não diferencia maiúsculas) */
-    const vistos = new Set([cfg.elf, 'title.cfg', cfg.leia_me || 'LEIA-ME.txt', 'SYSTEM.CNF', cfg.iso_id].map((n) => n.toUpperCase()));
-    for (const a of [...doJogo, ...extras]) {
+    /* revisão 0.13.2/0.13.3: nomes simples e sem repetir (o FAT32 não diferencia maiúsculas), conferidos
+       em cada destino: a pasta APPS (com o ELF, title.cfg e LEIA-ME) e a raiz da ISO (SYSTEM.CNF e o ELF). */
+    const naApp = modo !== 'iso', naIsoTambem = modo !== 'app';
+    const vApp = new Set([cfg.elf, 'title.cfg', cfg.leia_me || 'LEIA-ME.txt'].map((n) => n.toUpperCase()));
+    const vIso = new Set(['SYSTEM.CNF', cfg.iso_id]);
+    for (const a of [...doJogo.map((x) => ({ ...x, extra: false })), ...extras.map((x) => ({ ...x, extra: true }))]) {
       const k = nomeSimples(a.nome, 'jogo.js').toUpperCase();
-      if (vistos.has(k)) throw new Error('nome repetido: ' + a.nome);
-      vistos.add(k);
+      if (naApp) { if (vApp.has(k)) throw new Error('nome repetido na pasta APPS: ' + a.nome); vApp.add(k); }
+      if (naIsoTambem && (a.extra || a.naIso !== false)) {
+        if (vIso.has(k)) throw new Error('nome repetido na ISO: ' + a.nome);
+        vIso.add(k);
+      }
     }
     const lista = [];
     if (modo === 'app' || modo === 'dois') {

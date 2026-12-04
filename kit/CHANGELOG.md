@@ -1,5 +1,14 @@
 # Changelog — ps2-port-kit
 
+## 0.13.3 — 03/12/2026 (2ª rodada da revisão do criador)
+- `nucleo.js`: `elf`, `title.cfg` e `leia_me` com nomes diferentes; nomes repetidos conferidos em cada destino (pasta
+  APPS e raiz da ISO), não juntos; o campo de sistema do PVD também só em ASCII.
+- `criar.js`: temporário curto na mesma pasta (nome longo passava de 255 bytes); `--data` só no formato
+  `AAAA-MM-DDTHH:MM[:SS][Z|±HH:MM]` e dia que não existe é erro. Não rode dois `criar.js` na mesma pasta ao mesmo tempo.
+- `montar_criador.py`: `elf`/`leia_me` com a mesma regra do `nomeSimples`.
+- `sincronizar.sh`: `revisoes/` e `.equipe/` sem commit na base não marcam a cópia como `+mudanças`.
+- Testado: host (`testar.js`, com a data do PVD em UTC e os casos novos) e Tekken (`make test`, build).
+
 ## 0.13.2 — 03/12/2026 (revisão da equipe do criador)
 - `nucleo.js`: nomes de arquivo do `jogo.js` e do `criador.json` têm de ser simples (sem pasta, `..` ou letra que o
   FAT32 recusa) e não podem repetir (sem diferenciar maiúsculas); o limite de 4 GB do ZIP conta o diretório

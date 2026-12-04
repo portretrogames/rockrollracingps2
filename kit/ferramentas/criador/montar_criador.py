@@ -51,8 +51,13 @@ def main():
         raise SystemExit(f"{a.config}: iso_id no formato ABCD_000.01")
     if not re.fullmatch(r"[A-Z0-9_]{1,32}", cfg["pasta"]):
         raise SystemExit(f"{a.config}: pasta só com A-Z, 0-9 e _")
-    if re.search(r'[\\/:*?"<>|\x00-\x1f]', cfg["iso_nome"] + cfg["elf"]):
-        raise SystemExit(f"{a.config}: iso_nome/elf com letra que o FAT32 não aceita")
+    if re.search(r'[\\/:*?"<>|\x00-\x1f]', cfg["iso_nome"]):
+        raise SystemExit(f"{a.config}: iso_nome com letra que o FAT32 não aceita")
+    for k in ("elf", "leia_me"):   # 0.13.3: a mesma regra do nomeSimples do nucleo.js
+        n = cfg.get(k)
+        if n is not None and (n in (".", "..") or len(n) > 120 or re.search(r'[\\/:*?"<>|\x00-\x1f]', n)
+                              or n != n.strip() or n.endswith(".")):
+            raise SystemExit(f"{a.config}: '{k}' não é um nome de arquivo simples")
     elf = Path(a.elf).read_bytes()
     if elf[:4] != b"\x7fELF":
         raise SystemExit(f"{a.elf} não é um ELF")

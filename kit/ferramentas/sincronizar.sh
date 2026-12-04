@@ -73,7 +73,8 @@ if [ "$CONFERIR" = 1 ]; then
 fi
 
 SUJO=""
-if [ -n "$(git -C "$BASE" status --porcelain)" ]; then
+# 0.13.3: o relatório do revisar.sh (revisoes/, .equipe/) não vai para os ports: não conta como mudança
+if [ -n "$(git -C "$BASE" status --porcelain -- . ':!revisoes' ':!.equipe')" ]; then
     echo "AVISO: a base tem mudanças sem commit; a ORIGEM vai marcar '+mudanças'"
     SUJO="+mudanças"
 fi

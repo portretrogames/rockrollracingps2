@@ -49,8 +49,10 @@ async function arquivo(p) {
 async function grava(destino, item) {
   const alvo = path.join(destino, ...item.caminho.split('/'));
   fs.mkdirSync(path.dirname(alvo), { recursive: true });
-  /* revisão 0.13.2: temporário único (duas execuções no mesmo destino não escrevem no mesmo arquivo) */
-  const tmp = alvo + '.criando-' + process.pid + '-' + Math.random().toString(36).slice(2, 8);
+  /* revisão 0.13.2/0.13.3: temporário único e curto, na mesma pasta (duas execuções não escrevem no mesmo
+     arquivo; o nome não passa de 255 bytes). Duas execuções no mesmo destino ainda trocam arquivo a arquivo:
+     não rode duas ao mesmo tempo na mesma pasta. */
+  const tmp = path.join(path.dirname(alvo), '.criando-' + process.pid + '-' + Math.random().toString(36).slice(2, 8));
   try {
     await pipeline(Readable.fromWeb(N.blobDoItem(item).stream()), fs.createWriteStream(tmp));
     fs.renameSync(tmp, alvo);
@@ -79,9 +81,13 @@ async function main() {
     for (const i of jogo.itens || []) console.log((i.classe === 'warn' ? '  AVISO ' : '  ok    ') + i.html.replace(/<[^>]+>/g, ''));
   } else if (a.modo !== 'app') throw new Error('ISO sem o jogo não serve: passe --jogo-js e os arquivos');
   let quando;
-  if (a.data) {   /* revisão 0.13.2: data inválida é erro; Z = UTC; sem fuso = hora do computador */
-    const t = new Date(a.data).getTime();
-    if (!Number.isFinite(t)) throw new Error('--data inválida: ' + a.data);
+  if (a.data) {   /* revisão 0.13.2/0.13.3: AAAA-MM-DDTHH:MM[:SS][Z|±HH:MM]; dia que não existe é erro; Z = UTC;
+                     sem fuso = hora do computador */
+    const m = a.data.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(Z|[+-]\d{2}:\d{2})?$/i);
+    const t = m ? new Date(a.data).getTime() : NaN;
+    const dia = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
+    if (!Number.isFinite(t) || dia.getUTCMonth() !== +m[2] - 1 || dia.getUTCDate() !== +m[3] || +m[4] > 23 || +m[5] > 59 || +(m[6] || 0) > 59)
+      throw new Error('--data inválida (use AAAA-MM-DDTHH:MM:SS-03:00): ' + a.data);
     quando = N.agora(new Date(t));
   }
   const mFuso = a.data && a.data.match(/(?:([+-])(\d\d):(\d\d)|Z)$/i);
