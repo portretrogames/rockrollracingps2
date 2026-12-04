@@ -68,4 +68,13 @@ typedef struct {
 void kit_ajustes_trapacas(uint32_t *px, const unsigned char *fonte, const ListaTrapacas *l, int frame,
                       const uint32_t *cena);
 
+/* 0.12.0: tela de erro (falta o disco, falta um arquivo...): título em laranja e até 6 linhas, no lugar de
+   voltar ao navegador sem dizer nada. O port fica nela (mostra o quadro em laço) ou volta ao OSD com um botão. */
+void kit_ajustes_erro(uint32_t *px, const unsigned char *fonte, const char *titulo, const char *const *linhas,
+                      int n, int frame);
+/* A mensagem igual em todos os ports para "não achei o jogo": onde pôr o arquivo (pasta do kit_ajustes_jogo)
+   e qual o nome esperado ('arquivo', ex.: "TEKKEN3.BIN"); 'detalhe' é uma linha a mais (ou NULL). */
+void kit_ajustes_erro_disco(uint32_t *px, const unsigned char *fonte, int idioma, const char *arquivo,
+                            const char *detalhe, int frame);
+
 #endif

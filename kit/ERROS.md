@@ -30,6 +30,7 @@ o console.
 
 | ID | Versão | Módulo | Problema → correção | Testado |
 |---|---|---|---|---|
+| C13 | 0.12.0 | `ferramentas/sincronizar.sh` | A base tinha `.equipe/` (revisão da equipe rodada nela) e o `sincronizar.sh --conferir` via diferença com a cópia de todos os ports: o `check.sh` de cada port falhava. `.equipe` e `revisoes` no `FORA`. | host (`--conferir` no Tekken, 03/12) |
 | C12 | 0.7.0 | `exemplo/Makefile` | K10: o `kit.mk` entra antes do `all:` e a regra do `audsrv.irx` virava o alvo padrão; `make` sem alvo não gerava o ELF. `.DEFAULT_GOAL := all` (o `rgforge` já fazia `make all`). | host (rgforge novo + compilar, 03/12) |
 | C1 | Tekken V61 → kit 0.5.0 | `ps1/gs_render.c` | O autoteste do boot passava 3000 polígonos aleatórios pelo cache de texturas de verdade e descartava a fila sem limpar o estado: fatias "enviadas" sem envio (acerto falso) e `blocos_textura` cheio, anulando a economia da limpeza de tela desde a V29. Estado zerado no fim do autoteste. | PS2 (Tekken V61, pendrive) |
 | C2 | Tekken V61 → 0.5.0 | `ps1/bios_hle.c` | Laço da espera do quadro conferia IRQs a cada 256 desvios quando não havia música (até ~0,8 ms de atraso no passo seguinte): agora a cada 4. | PS2 |

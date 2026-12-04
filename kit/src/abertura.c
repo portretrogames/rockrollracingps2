@@ -43,7 +43,7 @@ static void synth(int taxa) {
     float a2 = 2 * a, ca2 = cosf(a2), sa2 = sinf(a2);
     float c = 1, s = 0, c2 = 1, s2 = 0, env = 0.16f, decay = expf(-2.4f / taxa);
     float pan = 0.25f + 0.1f * n; /* da esquerda para a direita */
-    for (int i = start; i < sound_frames; i++) {
+    for (int i = start; i < (int)sound_frames; i++) {
       float nc = c * ca - s * sa, ns = s * ca + c * sa, nc2 = c2 * ca2 - s2 * sa2, ns2 = s2 * ca2 + c2 * sa2;
       float attack = (float)(i - start) / (taxa / 200);
       c = nc, s = ns, c2 = nc2, s2 = ns2;
@@ -58,7 +58,7 @@ static void synth(int taxa) {
     }
   }
   /* sem estalo no fim */
-  for (int i = sound_frames - taxa / 4; i < sound_frames; i++) {
+  for (int i = (int)sound_frames - taxa / 4; i < (int)sound_frames; i++) {
     float f = (float)(sound_frames - i) / (taxa / 4);
     sound[i * 2] = (int16_t)(sound[i * 2] * f), sound[i * 2 + 1] = (int16_t)(sound[i * 2 + 1] * f);
   }

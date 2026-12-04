@@ -55,14 +55,17 @@ Toda mudança no kit vai com o registro, no mesmo commit da base:
 ### Camadas
 - `include/kit/abertura.h`, `ajustes.h`, `trapacas.h`, `logo3d.h` — **telas iguais em todos os ports**
   (0.11.0): abertura (vinheta com a logomarca 3D, título, "Apoie o projeto" com o QR do Pix), AJUSTES, carregando,
-  teste do vídeo, lista de trapaças e as trapaças (SNES e PS1). Desenhadas num quadro 320 x 224; o port mostra,
+  teste do vídeo, lista de trapaças e as trapaças (SNES e PS1); 0.12.0: tela de erro ("JOGO NÃO ENCONTRADO"). Desenhadas num quadro 320 x 224; o port mostra,
   lê os botões e manda o som. Opcionais: `EE_OBJS += $(KIT_TELAS_OBJS)` e `EE_LIBS += -ldebug`.
 - `include/`, `src/`, `iop/`, `kit.mk` — **base PS2** (qualquer port: PS1, SNES…).
   Inclui (0.10.0) `kit/logo3d.h`: a logomarca da Retrogames em 3D para a vinheta de abertura
   (dados gerados por `ferramentas/logo3d/gerar_logo3d.py`).
+- `ferramentas/comprimir_elf.sh`, `ferramentas/gerar_icone.py` (0.12.0) — ELF comprimido (lzma) e o ícone
+  do save no Memory Card do PS2, iguais para todos os ports (antes cada port tinha a sua cópia).
 - `ps1/` — **compatibilidade PS1** para ports recompilados (modelo psxrecomp):
   GPU→GS, CD, BIOS HLE, IRQ/timers/DMA, GTE, MDEC, SPU→SPU2, XA/CD-DA, controle,
-  memória e memory card do PS1; o jogo só fornece o `jogo.h`. Licença
+  memória e memory card do PS1, carregador do PS-X EXE (0.12.0, `ps1/exe.h`); o jogo fornece o `jogo.h` e o que
+  está em `ps1/jogo_ganchos.h`. Licença
   PolyForm Noncommercial (ver `ps1/README.md`). Usado pelo Tekken 3.
 - `snes/` — **camada SNES** (0.6.0): abertura, AJUSTES, ROM/pendrive/Memory Card,
   trapaças, reamostragem do som; o jogo fornece o `jogo_snes.h`. zlib/MIT (ver

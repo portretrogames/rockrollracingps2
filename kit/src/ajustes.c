@@ -462,3 +462,35 @@ void kit_ajustes_confirma(uint32_t *destino, const unsigned char *letras, int vi
   texto((W - lw) / 2 + 1, 116, linha, 0x000001, 5);
   texto((W - lw) / 2, 115, linha, DOURADO, 5);
 }
+
+/* ---- erro (0.12.0) ---- */
+
+void kit_ajustes_erro(uint32_t *destino, const unsigned char *letras, const char *titulo, const char *const *linhas,
+                      int n, int frame) {
+  px = destino;
+  fonte = letras;
+  fundo(frame);
+  texto_sombra(40, titulo ? titulo : "ERRO", LARANJA, 2);
+  fill(W / 2 - 100, 59, 200, 1, 0xC8962E);
+  if (n > 6) n = 6;
+  for (int i = 0; i < n; i++)
+    if (linhas[i]) texto_em(0, W, 74 + i * 14, linhas[i], i ? TEXTO : BRANCO);
+  if (jogo.titulo) texto_em(0, W, 184, jogo.titulo, DOURADO);
+  texto_em(0, W, 196, "Retrogames Patos de Minas", CINZA);
+}
+
+void kit_ajustes_erro_disco(uint32_t *destino, const unsigned char *letras, int idioma, const char *arquivo,
+                            const char *detalhe, int frame) {
+  static char l1[64], l2[64];
+  const char *pasta = jogo.pasta && *jogo.pasta ? jogo.pasta : "?";
+  const int en = idioma == 1;
+  snprintf(l1, sizeof(l1), en ? "Put %s in" : "Coloque %s em", arquivo ? arquivo : (en ? "the game" : "o jogo"));
+  snprintf(l2, sizeof(l2), "mass:/APPS/%s/", pasta);
+  const char *linhas[5] = {
+    l1, l2,
+    en ? "(USB drive) and turn the console off and on." : "(pendrive) e desligue e ligue o console.",
+    en ? "The game disc image is not part of this port." : "A imagem do jogo não vem com este port.",
+    detalhe,
+  };
+  kit_ajustes_erro(destino, letras, en ? "GAME NOT FOUND" : "JOGO NÃO ENCONTRADO", linhas, detalhe ? 5 : 4, frame);
+}

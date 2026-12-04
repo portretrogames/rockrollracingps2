@@ -1,5 +1,32 @@
 # Changelog — ps2-port-kit
 
+## 0.12.0 — 03/12/2026 (o que o Tekken 3 tinha de genérico vem para a base)
+Da verificação do Tekken 3 com as ferramentas novas (`_ESTUDO/estudos/desembaracar/tekken3-2026-12-03.md`).
+- **`ps1/exe.c` + `ps1/exe.h`:** carregador do PS-X EXE que estava no `main.c` do Tekken:
+  `ps1_exe_carregar_arquivo` (arquivo solto), `ps1_exe_carregar_do_disco` (ISO9660 da faixa 1: `BOOT` do
+  `SYSTEM.CNF`, pastas, corpo a partir do 2º setor; `padrao` se não tiver SYSTEM.CNF) e
+  `ps1_exe_registradores` (pc, gp, sp/fp como a BIOS deixa). Cabeçalho conferido num lugar só (assinatura,
+  cabe na RAM, cabe no arquivo). Mesmo comportamento do Tekken V61.
+- **`ps1/jogo_ganchos.h`:** a lista do que a camada PS1 chama e o port fornece (despacho, nativas de
+  overlay, cartão), com quem fornece no Tekken. `interp.c` e `video_gs.c` incluem ele em vez de `extern`
+  soltos; o compilador confere o protótipo nos dois lados. `ps1/README.md` lista tudo.
+- **`kit_ajustes_erro` / `kit_ajustes_erro_disco`** (`kit/ajustes.h`): tela "JOGO NÃO ENCONTRADO" igual em
+  todos os ports (onde pôr o arquivo, nome esperado, uma linha de detalhe; PT/EN). Antes o Tekken voltava ao
+  navegador sem dizer nada.
+- **`ferramentas/comprimir_elf.sh`:** o compressor do ELF (ps2-packer lzma, stub compilado do fonte) que o
+  Tekken, o SOTN e o Digimon tinham copiado. Cache em `~/.cache/ps2-port-kit/` (usa o antigo do SOTN se já
+  existir). Uso: `bash ../kit/ferramentas/comprimir_elf.sh entrada.elf saida.elf`.
+- **`ferramentas/gerar_icone.py`:** o ícone 3D do save no Memory Card do PS2 (Tekken e Digimon tinham
+  cópias), agora com rótulo, título, nome e prefixo pela linha de comando. Com os valores de cada port os
+  dados saem iguais byte a byte (só muda a 1ª linha do comentário).
+- **`sincronizar.sh`:** `.equipe/` e `revisoes/` (resultado do `revisar.sh` rodado na base) ficam fora da
+  cópia: com eles o `--conferir` falhava em todos os ports (ERROS C13).
+- `src/abertura.c`: dois avisos de sinal (`-Wsign-compare`) que impediam compilar no PC com `-Werror`
+  (teste das telas do Tekken). Sem mudança no que faz.
+- Testado: host (Tekken: `make test` com as telas do kit, abertura, erro e trapaças PS1), PCSX2 (Tekken V62:
+  abertura → vídeo; sem o disco → tela de erro; com TRAPACAS.TXT → lista) e PS2 real pelo pendrive (Tekken V62
+  comprimido por `ferramentas/comprimir_elf.sh`: abertura do kit, jogo, luta Xiaoyu x Jin).
+
 ## 0.11.0 — 03/12/2026 (telas iguais em todos os ports)
 Pedido do Guilherme: abertura (com a logomarca 3D no lugar do cubo e o QR code), AJUSTES e trapaças iguais em
 todos os ports. Antes só a camada SNES tinha (RnRR); o Tekken 3, o Yu-Gi-Oh e o Mario têm cópias próprias, e o

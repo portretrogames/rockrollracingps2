@@ -31,6 +31,9 @@ done
 DEST="${1:?uso: $0 [--conferir] [--sem-ps1] [--sem-snes] <pasta kit do port>}"
 
 FORA=(.git ORIGEM.txt .gitignore exemplo/build exemplo/exemplo.elf __pycache__)   # 0.9.0: sem saídas de compilação
+# 0.12.0: resultados da revisão da equipe (revisar.sh rodado na base) não são do kit: sem isso o --conferir de
+# todos os ports falhava enquanto existisse .equipe/ na base
+FORA+=(.equipe revisoes)
 [ "$SEM_PS1" = 1 ] && FORA+=(ps1)
 [ "$SEM_SNES" = 1 ] && FORA+=(snes)
 OPCOES=""
