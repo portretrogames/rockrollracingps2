@@ -167,3 +167,6 @@ Ver `docs/PENDENCIAS_ESTUDOS_SNES.md`: avisos dentro da área segura da TV (`dra
 Use o que está em "Ferramentas do time" no `PORT RETROGAMES/CLAUDE.md`: `rgforge` (PCSX2 e console com veredito), monitor do kit (`KIT_MARCA`, `rgmon.py`), PCSX2/DuckStation com MCP e as skills `rg-*`.
 - **Monitor aqui:** o port não usa o `kit.mk`: compilar `kit/src/monitor.c` e embutir os IRX de rede + `kit/iop/rgmon` como na seção "Monitor" do `kit/kit.mk`. Primeiro uso sugerido: marcar o laço do 65816 (v4k), PPU→GS e som.
 - **Recompilação:** estudo em `_ESTUDO/estudos/criacoes/recomp65816` (skill `rg-snes-recomp`). O laço do interpretador continua sendo o caminho do port (decisão do usuário); recompilar só como acelerador de funções quentes, se a medida pedir.
+
+## Pendências do kit (04/12/2026)
+Ver `docs/PENDENCIAS_KIT.md`: testes na bancada nos modos de vídeo padrão (480p 4:3, 480p 16:9, 240p 4:3 pelo log; 480i só para a foto do 240p — kit 0.17.0).
