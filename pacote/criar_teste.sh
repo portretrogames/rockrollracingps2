@@ -16,7 +16,7 @@ CRIADOR="$AQUI/kit/ferramentas/criador"
 [ ! -e "$D" ] || { echo "ERRO: $D ja existe"; exit 1; }
 TMP="$(mktemp -d /tmp/rnrr_teste.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
-VERSAO="$V" bash "$AQUI/testes/compilar_port_ps2.sh" > "$TMP/compila.txt" 2>&1 || { cat "$TMP/compila.txt"; exit 1; }
+MONITOR=0 PS2_OPT= VERSAO="$V" bash "$AQUI/testes/compilar_port_ps2.sh" > "$TMP/compila.txt" 2>&1 || { cat "$TMP/compila.txt"; exit 1; }
 sed "s/@VERSAO@/$V/" "$AQUI/pacote/LEIA-ME.txt" > "$TMP/LEIA-ME.txt"
 node "$CRIADOR/criar.js" --config "$AQUI/ps2/criador/criador.json" --elf "$ELF" --leia-me "$TMP/LEIA-ME.txt" \
   --modo dois --destino "$D" --jogo-js "$AQUI/ps2/criador/jogo.js" "$ROM"

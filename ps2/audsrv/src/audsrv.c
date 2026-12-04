@@ -335,9 +335,10 @@ int audsrv_queued()
  */
 int audsrv_wait_audio(int buflen)
 {
-	if (ringbuf_size < buflen)
+	/* kit 0.15.0: com a palavra vaga do kit/fila_som.h o livre nunca passa de ringbuf_size - 4; um
+	 * pedido maior esperaria para sempre (revisao 04/12/2026) */
+	if (kit_fila_livre(0, 0, ringbuf_size) < buflen)
 	{
-		/* this will never happen */
 		return AUDSRV_ERR_ARGS;
 	}
 

@@ -248,14 +248,17 @@ static void start_drivers(bool from_disc, bool from_host) {
    (jogo.h faz o resto da conversao). */
 static uint16_t read_pad(int port, unsigned *connected, uint16_t *raw) {
   kit_controle_estado e;
-  if (!kit_controle_ler(port, &e)) return 0;   /* o kit le pela libpad (estavel ou procurando) */
+  static kit_stick_estado stick[2];   /* histerese do stick (kit 0.15.0), por porta */
+  if (!kit_controle_ler(port, &e)) {   /* o kit le pela libpad (estavel ou procurando) */
+    stick[port & 1] = (kit_stick_estado){0};   /* sem leitura: a histerese recomeca (revisao 04/12) */
+    return 0;
+  }
   *connected |= 1u << port;
   uint16_t held = (uint16_t)~e.botoes;
   if (raw) *raw = held;   /* menus e atalhos: so os botoes (o stick nao abre menu) */
   /* kit 0.15.0 (ideia do zelda3-ps2): o stick esquerdo tambem e direcional, 8 setores iguais com zona
      redonda (entra a 64 do centro, solta abaixo de 48) e opostos juntos se cancelam. Antes o RnRR nao
      usava o analogico (o kit ja punha o DualShock no modo analogico). */
-  static kit_stick_estado stick[2];
   {
     const uint16_t st = kit_controle_stick_8dir(&e, &stick[port & 1], 64, 48);
 #ifdef RNRR_COM_LOG
