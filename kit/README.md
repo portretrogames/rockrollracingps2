@@ -60,6 +60,9 @@ Toda mudança no kit vai com o registro, no mesmo commit da base:
 - `include/`, `src/`, `iop/`, `kit.mk` — **base PS2** (qualquer port: PS1, SNES…).
   Inclui (0.10.0) `kit/logo3d.h`: a logomarca da Retrogames em 3D para a vinheta de abertura
   (dados gerados por `ferramentas/logo3d/gerar_logo3d.py`).
+- `ferramentas/criador/` (0.13.0) — **o criador comum**: a página `Criar_<Jogo>_PS2.html` do jogador e o
+  `criar.js` do PC montam a pasta `APPS/<PASTA>`, a ISO para o OPL ou os dois, com o `criador.json` e o `jogo.js`
+  do port (ver `ferramentas/criador/README.md`).
 - `ferramentas/comprimir_elf.sh`, `ferramentas/gerar_icone.py` (0.12.0) — ELF comprimido (lzma) e o ícone
   do save no Memory Card do PS2, iguais para todos os ports (antes cada port tinha a sua cópia).
 - `ps1/` — **compatibilidade PS1** para ports recompilados (modelo psxrecomp):

@@ -1,5 +1,21 @@
 # Changelog — ps2-port-kit
 
+## 0.13.0 — 03/12/2026 (criador comum: pasta APPS e ISO para o OPL)
+Pedido do Guilherme: o criador da ISO e do ELF com as pastas APPS igual em todos os ports.
+- **`ferramentas/criador/`** (ver o README de lá): `nucleo.js` (CRC32, ZIP e ISO9660 em Blob de fatias — os
+  arquivos grandes do jogo não são lidos inteiros —, `arquivosParaGravar` nos modos `app`, `iso` e `dois`),
+  `modelo.html` (a página do jogador: escolher a cópia, formato, gravar no pendrive ou baixar ZIP/ISO),
+  `montar_criador.py` (um HTML só, com o ELF e o LEIA-ME), `criar.js` (o mesmo no PC, para os agentes e o
+  `make pacote`) e `testar.js`. O port dá o `criador.json` (nomes, pasta, ID da ISO) e o `jogo.js` (reconhece e
+  confere a cópia). Veio do Criador do Tekken 3 e do Gravador do Mario (ISO como a do pycdlib, testada no OPL).
+- **`ps1/cdrom.c`, `ps1/som.c`:** com a pasta no disco (`cdrom...`, o ELF rodando de dentro da ISO), também
+  tentam `NOME;1` (`ps2_cdrom_caminho`, `cdrom.h`).
+- Testado: host (`testar.js`: pasta, ISO lida de volta e pelo pycdlib, ZIP pelo zipfile, criar.js com a mesma
+  data = ISO igual byte a byte, HTML montado); Tekken V62: `make iso` com o disco de verdade (662 MB) e a ISO
+  rodando no PCSX2 como disco (`rgforge pc arquivo.iso`) até o vídeo de abertura; a página no Chrome sem janela
+  com o disco de verdade (os três modos, sem erro de JS). No console pelo OPL: falta (a ISO não passa pelo
+  copiador da bancada).
+
 ## 0.12.1 — 03/12/2026 (revisão da equipe do 0.12.0)
 - `ps1/exe.c`: o nome do `BOOT` do SYSTEM.CNF é comparado sem diferenciar maiúsculas (um `slus_004.02` em
   minúsculas não achava o arquivo na ISO, que guarda em maiúsculas).
