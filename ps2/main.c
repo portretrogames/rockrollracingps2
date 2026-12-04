@@ -509,7 +509,7 @@ static void present(void) {
   }
   const uint32_t t0 = kit_relogio();
   draw_notice();
-  if (perf.on && perf.text[0]) draw_text(8, RNRR_ALTURA - 26, perf.text, 0x00402000);
+  if (perf.on && perf.text[0]) draw_text(AVISO_X, AVISO_Y - 10, perf.text, 0x00402000);   /* acima do aviso (7 linhas + 3) */
 #ifdef RNRR_QUADRO
   gs_ps2_devolve();   /* v4l: os avisos (gs_ps2_sobe_ret) tambem saem sem esperar; antes da checagem abaixo */
   if (gs_desenho && !gs_ps2_pronto()) {   /* o GIF nao respondeu: volta ao desenhador do EE */
