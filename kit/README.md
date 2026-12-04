@@ -78,8 +78,9 @@ Toda mudança no kit vai com o registro, no mesmo commit da base:
 
 | módulo | header | o que faz |
 |---|---|---|
-| controle | `kit/controle.h` | libpad: abre 1 ou 2 portas, lê botões (ativo em 0, layout PS1/PS2), estado de conexão; 0.3.3: DualShock em modo analógico (sem trava) e sticks `lx/ly/rx/ry` |
-| cartao | `kit/cartao.h` | 0.3.3: memory card do PS2 (rom0:MCMAN/MCSERV + libmc): leitura síncrona; gravação em etapas sem travar o jogo, por `~NOME` (o rom0:MCSERV não renomeia) |
+| controle | `kit/controle.h` | libpad: abre 1 ou 2 portas, lê botões (ativo em 0, layout PS1/PS2), estado de conexão; 0.3.3: DualShock em modo analógico (sem trava) e sticks `lx/ly/rx/ry`; 0.15.0: `kit_controle_stick_8dir` (8 direções, zona redonda com histerese) e `kit_controle_cancela_opostos` |
+| cartao | `kit/cartao.h` | 0.3.3: memory card do PS2 (rom0:MCMAN/MCSERV + libmc): leitura síncrona; gravação em etapas sem travar o jogo, por `~NOME` (o rom0:MCSERV não renomeia); 0.15.0: relê cada arquivo gravado antes de apagar a outra cópia (`KIT_CARTAO_NAO_CONFERE`) |
+| fila_som | `kit/fila_som.h` | 0.15.0: regra da fila circular de um audsrv (palavra vaga, leitor só com bloco inteiro); só cabeçalho, serve no IOP |
 | armazenamento | `kit/armazenamento.h` | caminho `host:` (PCSX2) ou USB do console: reinicia o IOP, carrega iomanX, fileXio, usbd, bdm, bdmfs_fatfs (FAT32/exFAT) e usbmass_bd embutidos no ELF, espera o pendrive montar |
 | diagnóstico | `kit/diagnostico.h` | log em arquivo no pendrive (printf → buffer na RAM, abre/acrescenta/fecha quando o jogo pede, no Tekken a cada ~30 s), estado curto para painel, relógio do EE |
 | iop | `kit/iop.h` | 0.8.0: reiniciar o IOP com prazo, patches do sbv uma vez por reinício, carregar IRX embutido com 3 resultados (carregou / não ligou / recusou). Usado pelo armazenamento, som e monitor; o port pode usar também |

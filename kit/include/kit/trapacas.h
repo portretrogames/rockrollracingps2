@@ -83,4 +83,17 @@ int trapacas_ligadas(const Trapacas *t);
    PS1: ram = o comeco dos 2 MB da RAM do PS1, como o console a ve (little-endian). */
 void trapacas_aplica(const Trapacas *t, uint8_t *ram);
 
+/* 0.14.0 (K14): port NATIVO (o jogo recompilado ou decompilado em C, sem a RAM do PS1 num bloco so, ex.: o
+   SOTN). O port traduz cada endereco do codigo (PS1: 0 a 0x1FFFFF; SNES: 0 a 0x1FFFF da WRAM) para a variavel
+   dele. bytes = 1 ou 2 (little-endian, como o console). As duas devolvem 1 se fizeram, 0 se o port nao
+   conhece o endereco (escrita ignorada; condicao D0/D1/E0/E1 nao lida = pula o codigo seguinte). */
+typedef int (*TrapacaLer)(void *ctx, uint32_t endereco, int bytes, uint16_t *valor);
+typedef int (*TrapacaEscrever)(void *ctx, uint32_t endereco, int bytes, uint16_t valor);
+void trapacas_aplica_cb(const Trapacas *t, TrapacaLer ler, TrapacaEscrever escrever, void *ctx);
+/* Depois de ler o TRAPACAS.TXT: a trapaca com algum endereco que o port nao conhece sai inteira (codigos = 0,
+   desligada; a lista mostra como invalida). conhece(ctx, endereco, bytes, escrita) = 1 se o port sabe ler
+   (escrita 0: condicoes D0/D1/E0/E1) ou escrever (escrita 1: 80/30) ali. Volta quantas sairam. */
+typedef int (*TrapacaConhece)(void *ctx, uint32_t endereco, int bytes, int escrita);
+int trapacas_confere_cb(Trapacas *t, TrapacaConhece conhece, void *ctx);
+
 #endif

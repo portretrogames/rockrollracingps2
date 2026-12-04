@@ -1,5 +1,46 @@
 # Changelog — ps2-port-kit
 
+## 0.15.0 — 04/12/2026 (ideias do zelda3-ps2, testadas no RnRR)
+Pedido do Guilherme: estudar o port do Zelda (github.com/gogeta456/zelda3-ps2, MIT) e trazer o que serve; antes, um
+teste com tudo num port (RnRR, branch `teste/zelda3-ideias`; relatório em
+`Playstation 2/_ESTUDO/estudos/teste-zelda3-no-rnrr-2026-12-04.md`).
+- **`kit/fila_som.h`** (novo): a regra da fila circular de um audsrv — uma palavra sempre vaga (cheia ≠ vazia sem
+  marca "vazio"), o leitor só anda com um bloco inteiro. No RnRR substituiu a marca `vazio` com som e ritmo iguais.
+  Base para o audsrv único do kit (item A); nenhum port muda sozinho.
+- **`kit/controle.h`:** `kit_controle_stick_8dir(e, estado, entra, sai)` — stick como direcional de 8 direções, zona
+  morta redonda com histerese e setores iguais de 45°; `kit_controle_cancela_opostos(m)` — Esquerda+Direita (ou
+  Cima+Baixo) juntas se cancelam. O `kit_controle_stick_direcional` antigo continua igual.
+- **`kit_cartao`:** cada arquivo gravado é relido e comparado antes de apagar a outra cópia (`~NOME` antes de apagar
+  `NOME`; `NOME` antes de apagar `~NOME`); se não confere, `kit_cartao_resultado()` dá `KIT_CARTAO_NAO_CONFERE`
+  (-100) e a outra cópia fica. Muda o comportamento de todos os ports que gravam pelo kit (só mais seguro).
+- **`testes/`** (novo): `teste_pc.c` (fila e stick, ASan/UBSan/alinhamento), `cartao_ps2/` e `stick_ps2/` (ELFs da
+  bancada). `sincronizar.sh` não leva os builds deles.
+- Testado: PC (`testes/teste_pc.c`: 2 milhões de passos na fila, stick em volta do círculo); PS2 da bancada:
+  `teste_cartao` (4 gravações relidas iguais, mesmo tempo da 0.14.0), `teste_stick` (direções, zona e histerese com o
+  ps2bot) e o RnRR inteiro com a fila e o stick (59,6 quadros/s, igual à base).
+- Revisão (ChatGPT + Gemini): a cópia que não confere agora é **apagada** (etapa `APAGA_RUIM`) — um `NOME` ruim
+  que ficasse seria lido no lugar do `~NOME` bom; o buffer é trocado antes da releitura (arquivo de um pedaço não
+  passa por igual sem ler); no stick, raios presos em 1..127 e `sai <= entra` (sai 0 nunca soltava). O
+  `teste_cartao` força a releitura errada (`-DKIT_CARTAO_TESTE`): `~NOME` ruim apagado com o `NOME` antigo intacto;
+  `NOME` ruim apagado com o `~NOME` novo pronto; recuperação direta. Tudo passou no PS2 da bancada.
+- 2ª rodada da revisão: gravação que falha pela metade (arquivo aberto) também apaga o arquivo criado; pedido de
+  apagar recusado tenta de novo até 10 quadros (e mesmo sem conseguir fechar); a releitura começa com o complemento
+  do esperado byte a byte; recusa do mcOpen da releitura também apaga; stick entra com `>=` (com 127, Direita e
+  Baixo puros entram). PC e `teste_cartao` no PS2 passaram de novo.
+- 3ª rodada: antes de apagar a cópia ruim, `VE_CARTAO` confere (mcGetInfo) que o cartão é o mesmo — trocado ou
+  tirado no meio, nada é apagado (o arquivo de mesmo nome no outro cartão pode ser bom); `FECHAR` recusado 10 vezes
+  também apaga o arquivo sem conferir; recusas zeradas em cada etapa nova. `teste_cartao` no PS2: OK.
+
+## 0.14.0 — 04/12/2026 (trapaças em port nativo, K14)
+- **`kit/trapacas.h`:** `trapacas_aplica_cb(t, ler, escrever, ctx)` aplica as trapaças por funções do port, que
+  traduzem o endereço do código (PS1 0–0x1FFFFF, SNES 0–0x1FFFF) para a variável dele: serve para port nativo, sem
+  a RAM do console num bloco só (o SOTN é o primeiro). `trapacas_confere_cb(t, conhece, ctx)` tira inteira a
+  trapaça com algum endereço que o port não sabe ler (condições) ou escrever (80/30); ela fica inválida na lista. Condição D0/D1/E0/E1 que o port não sabe ler pula o
+  código seguinte. O `trapacas_aplica(t, ram)` de sempre virou o caso da RAM contígua (mesmo resultado; Tekken,
+  Mario e RnRR não mudam nada).
+- **`ferramentas/testar_trapacas.c`:** teste no PC (RAM contígua, port nativo, conferência, SNES).
+- Testado: host (gcc, o teste novo) e EE (compilado sem aviso); no SOTN, ver o LEIA-PRIMEIRO de lá.
+
 ## 0.13.3 — 03/12/2026 (2ª rodada da revisão do criador)
 - `nucleo.js`: `elf`, `title.cfg` e `leia_me` com nomes diferentes; nomes repetidos conferidos em cada destino (pasta
   APPS e raiz da ISO), não juntos; o campo de sistema do PVD também só em ASCII.

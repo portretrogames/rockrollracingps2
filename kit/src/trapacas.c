@@ -233,34 +233,86 @@ int trapacas_ligadas(const Trapacas *t) {
   return n;
 }
 
-void trapacas_aplica(const Trapacas *t, uint8_t *ram) {
+/* Bytes que o codigo le ou escreve: 1 ou 2 (PS1 80/D0/D1 = 16 bits; SNES = 1) */
+static int bytes_do_codigo(int plataforma, uint8_t tipo) {
+  if (plataforma != KIT_TRAP_PS1) return 1;
+  return (tipo == 0x80 || tipo == 0xD0 || tipo == 0xD1) ? 2 : 1;
+}
+
+/* 0.14.0 (K14): o mesmo para qualquer memoria, pelas funcoes do port. */
+void trapacas_aplica_cb(const Trapacas *t, TrapacaLer ler, TrapacaEscrever escrever, void *ctx) {
+  if (!t || !escrever) return;  /* sem ler: so as condicoes deixam de valer (pulam o seguinte) */
   for (int k = 0; k < t->n; ++k) {
     const Trapaca *tr = &t->t[k];
     if (!tr->ligada) continue;
     if (t->plataforma != KIT_TRAP_PS1) {
-      for (int c = 0; c < tr->codigos; ++c) ram[tr->codigo[c].ram] = (uint8_t)tr->codigo[c].valor;
+      for (int c = 0; c < tr->codigos; ++c) escrever(ctx, tr->codigo[c].ram, 1, (uint8_t)tr->codigo[c].valor);
       continue;
     }
     bool pula = false;  /* PS1: D0/D1/E0/E1 decidem o codigo seguinte */
     for (int c = 0; c < tr->codigos; ++c) {
       uint32_t a = tr->codigo[c].ram;
       uint16_t v = tr->codigo[c].valor;
+      uint16_t atual = 0;
       if (pula) {
         pula = false;
         continue;
       }
       switch (tr->codigo[c].tipo) {
-      case 0x80: ram[a] = (uint8_t)v, ram[a + 1] = (uint8_t)(v >> 8); break;
-      case 0x30: ram[a] = (uint8_t)v; break;
-      case 0xD0: case 0xD1: {
-        uint16_t atual = (uint16_t)(ram[a] | ram[a + 1] << 8);
+      case 0x80: escrever(ctx, a, 2, v); break;
+      case 0x30: escrever(ctx, a, 1, (uint8_t)v); break;
+      case 0xD0: case 0xD1:
+        /* condicao que o port nao sabe ler: nao arrisca o codigo seguinte */
+        if (!ler || !ler(ctx, a, 2, &atual)) { pula = true; break; }
         pula = tr->codigo[c].tipo == 0xD0 ? atual != v : atual == v;
         break;
-      }
       case 0xE0: case 0xE1:
-        pula = tr->codigo[c].tipo == 0xE0 ? ram[a] != (uint8_t)v : ram[a] == (uint8_t)v;
+        if (!ler || !ler(ctx, a, 1, &atual)) { pula = true; break; }
+        pula = tr->codigo[c].tipo == 0xE0 ? (uint8_t)atual != (uint8_t)v : (uint8_t)atual == (uint8_t)v;
         break;
       }
     }
   }
+}
+
+int trapacas_confere_cb(Trapacas *t, TrapacaConhece conhece, void *ctx) {
+  int recusadas = 0;
+  if (!t || !conhece) return 0;
+  for (int k = 0; k < t->n; ++k) {
+    Trapaca *tr = &t->t[k];
+    int c;
+    for (c = 0; c < tr->codigos; ++c) {
+      uint8_t tipo = tr->codigo[c].tipo;
+      /* SNES: sempre escrita; PS1: 80/30 escrevem, D0/D1/E0/E1 leem */
+      int escrita = t->plataforma != KIT_TRAP_PS1 || tipo == 0x80 || tipo == 0x30;
+      if (!conhece(ctx, tr->codigo[c].ram, bytes_do_codigo(t->plataforma, tipo), escrita)) break;
+    }
+    if (c < tr->codigos) {
+      /* a trapaca inteira sai: metade de uma trapaca (a condicao sem o efeito, ou o contrario) e pior */
+      tr->recusados += tr->codigos;
+      tr->codigos = 0;
+      tr->ligada = false;
+      ++recusadas;
+    }
+  }
+  return recusadas;
+}
+
+/* A RAM contigua (o caso de sempre: WRAM do SNES, RAM do PS1 emulada) */
+static int ram_ler(void *ctx, uint32_t a, int bytes, uint16_t *v) {
+  const uint8_t *ram = ctx;
+  *v = bytes == 2 ? (uint16_t)(ram[a] | ram[a + 1] << 8) : ram[a];
+  return 1;
+}
+
+static int ram_escrever(void *ctx, uint32_t a, int bytes, uint16_t v) {
+  uint8_t *ram = ctx;
+  ram[a] = (uint8_t)v;
+  if (bytes == 2) ram[a + 1] = (uint8_t)(v >> 8);
+  return 1;
+}
+
+void trapacas_aplica(const Trapacas *t, uint8_t *ram) {
+  if (!ram) return;
+  trapacas_aplica_cb(t, ram_ler, ram_escrever, ram);
 }

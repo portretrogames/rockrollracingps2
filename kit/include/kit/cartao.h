@@ -59,7 +59,13 @@ void kit_cartao_passo(void);
 
 int kit_cartao_ocupado(void);
 /* Resultado da última gravação: 1 ok, 0 nenhuma terminou ainda, < 0 erro
- * (o código da libmc). */
+ * (o código da libmc, ou KIT_CARTAO_NAO_CONFERE).
+ * 0.15.0: cada arquivo gravado é relido e comparado com os dados antes de
+ * apagar a outra cópia (~NOME antes de apagar NOME; NOME antes de apagar
+ * ~NOME): um que não confere termina com KIT_CARTAO_NAO_CONFERE e a outra
+ * cópia continua no cartão. (Ideia do zelda3-ps2; o custo medido no PS2 se
+ * perde no tempo do cartão.) */
+enum { KIT_CARTAO_NAO_CONFERE = -100 };
 int kit_cartao_resultado(void);
 
 #endif
