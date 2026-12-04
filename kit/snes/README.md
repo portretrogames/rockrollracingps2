@@ -14,6 +14,7 @@ byte a byte, ao de antes.
 | `trapacas.h` | as trapaças são do kit (0.11.0: `kit/trapacas.h`, SNES e PS1); `trapacas_le` lê no formato do SNES |
 | `reamostra.c`, `reamostra.h` | filtro FIR 32 → 48 kHz (polifásico, Q14) antes do audsrv |
 | `compat/ints.h` | tipos inteiros para o minizip |
+| `testes/` | (0.16.0) só PC: ROMs de teste contra o Mesen e som contra o hardware (`testes/README.md`) |
 
 Os nomes públicos começam com `ksnes_` / `KSNES_` / `Ksnes` ("kit SNES"; `snes_` já
 é usado pelo motor do Mario).

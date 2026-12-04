@@ -1,5 +1,36 @@
 # Changelog — ps2-port-kit
 
+## 0.16.0 — 04/12/2026 (estudos de SNES: suíte de testes de vídeo e som, VRAM conferida no build)
+Pedido do Guilherme: montar no kit o que os estudos de SNES deram e deixar os ajustes de cada port na documentação
+dele, para o agente de cada port fazer a sua parte. Nada aqui muda um ELF: são ferramentas de PC.
+- **`snes/testes/`** (novo, só ports de SNES): `preparar.sh <engine/src do Mario>` monta a pasta de trabalho
+  (`$SNES_TESTES`, fora dos repositórios) com uma cópia do `snes/` do Mario com ganchos de teste
+  (`prepara_fonte.py`), baixa as referências (ROMs de teste undisbeliever e gilyon; `SPC_DSP`/`Snes_Spc` do blargg,
+  LGPL, só para medir) e compila os programas. **Vídeo:** Mesen 2 sem janela como referência
+  (`video/mesen_foto.sh`, 0,7 s por ROM), `roda_rom` (PPU nova e antiga do Mario), `roda_todas.sh` (109 ROMs em
+  ~3,5 min). **Som:** `som/roda_teste_som.sh <rom do SMW>` (~1 min) compara o caminho do port (player C +
+  `dsp.c`) com o driver de som original da ROM no `Snes_Spc`, e cenários sintéticos do `dsp.c` com o `SPC_DSP`;
+  com e sem a correção proposta do KON (`-DCORRIGE_KON`). Os 64 bytes do IPL saem do `apu.c` da cópia, não ficam
+  no kit; ROM nunca entra.
+- **`ferramentas/vram_orcamento.py <declaração.py>`** (novo, qualquer port): modelo do gsKit (tela em páginas de
+  64x32/64x64, textura em blocos de 256 bytes) que confere, no PC, se cada modo de vídeo cabe nos 4 MB do GS e se
+  o medido na bancada bate com o modelo; sai com 1 se não. Exemplo: `ferramentas/vram_exemplo_rnrr.py` (os 4
+  modos medidos do RnRR batem byte a byte).
+- Achados que ficaram para os ports (cada agente faz a sua parte; ver a documentação de cada port):
+  `dsp.c` do Mario com o KON sem zerar a fase (duas vozes na mesma nota se cancelam: −22 dB); a PPU nova do Mario
+  só desenha modo 1 e modo 7 simples; o núcleo do Mario erra `ADDW` (flag H), o wrap da página direta no modo
+  emulação e trava no `BRK`; nesse núcleo o relógio da APU fica errado (32 ciclos forçados por acesso às portas).
+- Testado no PC: `preparar.sh` numa pasta nova e de novo por cima (os ganchos não repetem); `roda_teste_som.sh`
+  com os mesmos números do estudo; `roda_rom` + `mesen_foto.sh` no `cputest-basic`; `vram_orcamento.py` com o
+  exemplo do RnRR.
+- Revisão (ChatGPT + Gemini): caminhos com espaço e `SNES_TESTES` relativo (`realpath`); referência baixada pela
+  metade não conta como pronta (undisbeliever sem ROMs, gilyon só sai do temporário se descompactou);
+  `prepara_fonte.py` para com mensagem se o fonte do Mario mudar (sem `assert`); `mesen_foto.sh` apaga a foto
+  antiga antes e não deixa o caminho quebrar o Lua; `roda_todas.sh` aceita ROM com espaço no nome;
+  `vram_orcamento.py` recusa tamanho negativo e declaração sem modos (e avisa que a declaração é código do port);
+  `replay_blargg` com atraso negativo, `roda_rom` com ROM curta, `dsp_sintetico`/`toca_smw` com argumentos e
+  ROM conferidos. Suíte inteira de novo: mesmos números (som), 109 ROMs em 3 min 21 s (vídeo).
+
 ## 0.15.0 — 04/12/2026 (ideias do zelda3-ps2, testadas no RnRR)
 Pedido do Guilherme: estudar o port do Zelda (github.com/gogeta456/zelda3-ps2, MIT) e trazer o que serve; antes, um
 teste com tudo num port (RnRR, branch `teste/zelda3-ideias`; relatório em
