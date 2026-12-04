@@ -1,5 +1,9 @@
 # Changelog — ps2-port-kit
 
+## 0.13.1 — 03/12/2026
+- `ps2_cdrom_caminho` virou `static inline` no `ps1/cdrom.h`: o `som.c` usava e o teste do som do Tekken (que liga
+  só o `som.c`) não achava a função. Sem mudança no que faz. Testado: Tekken `make test` e build.
+
 ## 0.13.0 — 03/12/2026 (criador comum: pasta APPS e ISO para o OPL)
 Pedido do Guilherme: o criador da ISO e do ELF com as pastas APPS igual em todos os ports.
 - **`ferramentas/criador/`** (ver o README de lá): `nucleo.js` (CRC32, ZIP e ISO9660 em Blob de fatias — os
