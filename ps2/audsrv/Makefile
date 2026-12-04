@@ -8,7 +8,7 @@ IOP_BIN ?= audsrv.irx
 IOP_OBJS_DIR ?= obj/
 IOP_SRC_DIR := src/
 IOP_INC_DIR := include/
-IOP_INCS := -Isrc
+IOP_INCS := -Isrc -I../../kit/include   # kit/fila_som.h (kit 0.15.0)
 IOP_DBGINFOFLAGS := -gdwarf-2 -gz
 IOP_OBJS := audsrv.o upsamplers.o hw.o rpc_server.o rpc_client.o common.o cdrom.o imports.o exports.o adpcm.o snes.o
 .PHONY: all

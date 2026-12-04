@@ -62,9 +62,12 @@ static char ringbuf[20480];
 /** size of ring buffer in bytes */
 static int ringbuf_size = sizeof(ringbuf);
 /* RNRR v4e: o leitor para quando falta som (toca silencio) em vez de passar o escritor e tocar o
- * que sobrou no anel; com writepos == readpos e "vazio", o anel esta vazio (o original so conhecia
- * cheio nesse caso e por isso comecava com o leitor meio anel a frente: ~53 ms de atraso). */
-static volatile int vazio = 1;
+ * que sobrou no anel; com writepos == readpos o anel esta vazio (o original so conhecia cheio nesse
+ * caso e por isso comecava com o leitor meio anel a frente: ~53 ms de atraso). */
+/* kit 0.15.0 (ideia do zelda3-ps2): sem a marca "vazio"; a regra e a do kit/fila_som.h, uma palavra
+ * sempre vaga (cheia e vazia nunca tem as cabecas na mesma posicao) e o leitor so anda com um bloco
+ * inteiro. Testado no RnRR antes (branch teste/zelda3-ideias): som e ritmo iguais. */
+#include "kit/fila_som.h"
 static int faltas;   /* blocos tocados em silencio por falta de som (so diagnostico) */
 static int bloco_bytes = 1364;   /* RNRR v4e: bytes do fluxo por bloco (feed_size do formato atual) */
 /** reading head pointer */
@@ -218,7 +221,6 @@ int audsrv_set_format(int freq, int bits, int channels)
 
 	writepos = 0;
 	readpos = 0;   /* RNRR v4e: comeca vazio (o original deixava ~53 ms de silencio na fila) */
-	vazio = 1;
 
 	DPRINTF("freq %d bits %d channels %d ringbuf_sz %d feed_size %d shift %d\n", freq, bits, channels, ringbuf_size, feed_size, core1_sample_shift);
 
@@ -290,25 +292,13 @@ int audsrv_init()
  */
 int audsrv_available()
 {
-	/* RNRR v4e (revisao): os tres lidos juntos; a thread de tocar (prioridade maior) nao entra no meio */
-	int estado, w, r, v;
+	/* os dois lidos juntos; a thread de tocar (prioridade maior) nao entra no meio */
+	int estado, w, r;
 	CpuSuspendIntr(&estado);
 	w = writepos;
 	r = readpos;
-	v = vazio;
 	CpuResumeIntr(estado);
-	if (w == r && v)
-	{
-		return ringbuf_size;   /* RNRR v4e */
-	}
-	if (w <= r)
-	{
-		return r - w;
-	}
-	else
-	{
-		return (ringbuf_size - (w - r));
-	}
+	return kit_fila_livre(r, w, ringbuf_size);   /* kit 0.15.0: a palavra vaga fica de fora */
 }
 
 /* RNRR v4e: blocos tocados em silencio por falta de som desde a partida (so diagnostico) */
@@ -320,8 +310,8 @@ int audsrv_snes_faltas(void)
 /* RNRR v4a: amostras (no formato do fluxo) escritas no anel e ainda nao lidas */
 int audsrv_snes_queued(void)
 {
-	/* v4e: o mesmo calculo do espaco livre (vazio e cheio distinguidos) */
-	int q = ringbuf_size - audsrv_available();   /* v4e: vazio e cheio distinguidos por "vazio" */
+	/* o que esta na fila (kit/fila_som.h: vazio e cheio distinguidos pela palavra vaga) */
+	int q = kit_fila_na_fila(readpos, writepos, ringbuf_size);   /* kit 0.15.0 */
 	if (q < 0) q = 0;
 	return q >> core1_sample_shift;
 }
@@ -333,7 +323,7 @@ int audsrv_snes_queued(void)
  */
 int audsrv_queued()
 {
-	return ringbuf_size - audsrv_available();   /* RNRR v4e: vazio e cheio distinguidos por "vazio" */
+	return kit_fila_na_fila(readpos, writepos, ringbuf_size);   /* kit 0.15.0 */
 }
 
 /** Blocks until there is enough space to enqueue chunk
@@ -408,9 +398,8 @@ int audsrv_play_audio(const char *buf, int buflen)
 		sent = sent + copy;
 
 		{
-			/* RNRR v4e (revisao): writepos ja normalizado e "vazio" publicados juntos; sem isso a
-			 * thread de tocar (prioridade maior) podia ler tudo entre os dois, marcar vazio e o
-			 * escritor desmarcar depois: anel vazio lido como cheio */
+			/* writepos ja normalizado de uma vez (a thread de tocar tem prioridade maior); a palavra
+			 * vaga do kit/fila_som.h separa cheio de vazio (o escritor nunca grava mais que o livre) */
 			int estado, novo = writepos + copy;
 			if (novo >= ringbuf_size)
 			{
@@ -419,7 +408,6 @@ int audsrv_play_audio(const char *buf, int buflen)
 			}
 			CpuSuspendIntr(&estado);
 			writepos = novo;
-			vazio = 0;
 			CpuResumeIntr(estado);
 		}
 	}
@@ -496,10 +484,8 @@ static void play_thread(void *arg)
 		{
 			/* RNRR v4e: som no anel para este bloco (feed_size bytes, mais folga do
 			 * reamostrador); sem ele o bloco sai em silencio e o leitor espera o escritor */
-			int dados = vazio ? 0 : (writepos - readpos + ringbuf_size) % ringbuf_size;
-			if (!vazio && dados == 0) dados = ringbuf_size;   /* writepos == readpos sem vazio: cheio */
 			/* o reamostrador de 32 kHz estereo le exatamente bloco_bytes (1.364) por bloco */
-			pronto_para_ler = dados >= bloco_bytes;
+			pronto_para_ler = kit_fila_pode_ler(readpos, writepos, ringbuf_size, bloco_bytes);   /* kit 0.15.0 */
 			if (!pronto_para_ler && playing)
 			{
 				if ((++faltas & 255) == 1) DPRINTF("RNRR audsrv: falta de som (%d blocos)\n", faltas);
@@ -521,10 +507,6 @@ static void play_thread(void *arg)
 			}
 			/* RNRR v4a: depois do readpos (o RPC le os dois; ele tem prioridade menor e nao entra no meio) */
 			snes_bloco_gerado(step >> core1_sample_shift);
-			if (readpos == writepos)
-			{
-				vazio = 1;   /* RNRR v4e: o leitor leu tudo */
-			}
 		}
 		else
 		{
