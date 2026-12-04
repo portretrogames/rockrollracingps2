@@ -30,7 +30,8 @@ const JogoCriador = (() => {
     return Object.entries(RNRR_EXTRAS).map(([nome, b64]) => ({ nome, dados: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) }));
   }
   const itemExtras = () => extras().some((e) => e.nome === 'TRAPACAS.TXT')
-    ? [{ classe: 'ok', html: 'A lista de trapaças (<code>TRAPACAS.TXT</code>) vai junto: ligue na tela AJUSTES ou com L2+R2+SELECT.' }] : [];
+    ? [{ classe: 'ok', html: 'A lista de trapaças (<code>TRAPACAS.TXT</code>) vai junto: ligue na tela AJUSTES ou com L2+R2+SELECT. ' +
+                    'Se você pôs códigos seus no TRAPACAS.TXT do pendrive, guarde uma cópia antes de gravar: ele volta à lista padrão.' }] : [];
 
   /* Lê o diretório central do .zip (só o fim do arquivo) e devolve as entradas .sfc/.smc com o CRC e o
      tamanho que o próprio .zip guarda, o método e onde começa o cabeçalho local. O registro do fim

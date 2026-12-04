@@ -26,6 +26,8 @@ No Chrome e no Edge ele grava direto no pendrive; nos outros navegadores
 baixa um ZIP (extraia na raiz do pendrive) ou a ISO (copie para a pasta
 CD do pendrive). Tudo acontece no seu computador: nada vai para a
 internet. A ISO tem a sua cópia do jogo dentro: não compartilhe.
+Gravar de novo troca o TRAPACAS.TXT pela lista padrão: se você pôs
+códigos seus nele, guarde uma cópia antes.
 
 INSTALAR NO PENDRIVE SEM O CRIADOR
 
