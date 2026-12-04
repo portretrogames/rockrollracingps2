@@ -30,8 +30,9 @@ AQUI="$(cd "$(dirname "$0")/.." && pwd)"
 FOTOS="$AQUI/site/fotos"
 mkdir -p "$FOTOS"
 
-IM=""
-if command -v magick >/dev/null; then IM=magick; elif command -v convert >/dev/null; then IM=convert; fi
+IM=""; ID=""   # ImageMagick 7 (magick) ou 6 (convert + identify)
+if command -v magick >/dev/null; then IM=magick; ID="magick identify"
+elif command -v convert >/dev/null && command -v identify >/dev/null; then IM=convert; ID=identify; fi
 
 ENVIAR=0; VER=0; ARGS=()
 for a in "$@"; do
@@ -51,7 +52,7 @@ proximo() {
   for f in "$FOTOS"/*; do
     [ -e "$f" ] || continue
     b="$(basename "$f")"
-    if [[ "$b" =~ ^([0-9]+) ]]; then (( 10#${BASH_REMATCH[1]} > n )) && n=$((10#${BASH_REMATCH[1]})); fi
+    if [[ "$b" =~ ^([0-9]+) ]] && (( 10#${BASH_REMATCH[1]} > n )); then n=$((10#${BASH_REMATCH[1]})); fi
   done
   printf '%02d' $((n + 1))
 }
@@ -63,7 +64,7 @@ for ((i = 0; i < ${#ARGS[@]}; i += 2)); do
   [ -n "$IM" ] || { echo "Falta o ImageMagick: sudo apt install imagemagick" >&2; exit 1; }
   LEG="${LEG//\//-}"   # barra não pode ir no nome do arquivo
   EXT="png"; case "${ORIG,,}" in *.jpg|*.jpeg) EXT="jpg" ;; esac
-  LARG="$($IM identify -format '%w' "$ORIG[0]")"
+  LARG="$($ID -format '%w' "$ORIG[0]")"
   DEST="$FOTOS/$(proximo) $LEG.$EXT"
   if (( LARG <= 320 )); then
     # quadro do SNES (256x224): 4x sem borrar e depois 4:3, como aparece na TV
@@ -88,11 +89,15 @@ fi
 if (( ENVIAR )); then
   cd "$AQUI"
   git add -A -- site/fotos
-  if git diff --cached --quiet -- site/fotos; then
-    echo "Nada novo em site/fotos para enviar."
-  else
+  if ! git diff --cached --quiet -- site/fotos; then
     git commit -q -m "Site: fotos atualizadas" -- site/fotos
-    echo "Vai para o GitHub:"; git log --oneline "@{upstream}..HEAD" 2>/dev/null || git log --oneline -1
+  fi
+  git fetch -q origin 2>/dev/null || true
+  PEND="$(git log --oneline "@{upstream}..HEAD" 2>/dev/null || git log --oneline -1)"
+  if [ -z "$PEND" ]; then
+    echo "Nada novo para enviar."
+  else
+    echo "Vai para o GitHub:"; echo "$PEND"
     git push -q origin HEAD
     echo "Enviado. O site se atualiza em 1 ou 2 minutos."
   fi

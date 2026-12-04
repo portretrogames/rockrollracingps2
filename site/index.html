@@ -7,6 +7,7 @@
 <meta name="description" content="Port nativo e gratuito de Rock n' Roll Racing (SNES) para o PlayStation 2, em português do Brasil. Roda direto no PS2 pelo OPL.">
 <meta property="og:title" content="Rock n' Roll Racing — port nativo para PS2">
 <meta property="og:description" content="Não é emulador: o jogo roda direto no processador do PS2, com tradução em português do Brasil e dinheiro em R$.">
+<!--OG_IMAGE-->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=VT323&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
@@ -167,7 +168,7 @@
       <h3>Pelo pacote no pendrive</h3>
       <ol>
         <li>Baixe e extraia o <a href="https://github.com/portretrogames/rockrollracingps2/releases">pacote da última versão</a>.</li>
-        <li>Copie a pasta <code>APPS/RNRR</code> para dentro de <code>APPS</code> na raiz de um pendrive FAT32.</li>
+        <li>Copie a pasta <code>RNRR</code> (de dentro de <code>APPS</code> do pacote) para a pasta <code>APPS</code> na raiz de um pendrive FAT32. Fica <code>APPS/RNRR/RNRR.ELF</code>.</li>
         <li>Coloque a sua cópia do jogo dentro de <code>APPS/RNRR</code> (por exemplo <code>RNRR.SFC</code> ou o ZIP).</li>
         <li>No OPL, abra <b>Aplicativos → Rock n Roll Racing</b>, ou pelo wLaunchELF <code>mass:/APPS/RNRR/RNRR.ELF</code>.</li>
       </ol>
@@ -276,8 +277,6 @@
     };
     if (!fotos.length) { document.getElementById("telas").hidden = true; return; }
     document.getElementById("capa").replaceWith(Object.assign(fig(fotos[0], false), {id: "capa"}));
-    const og = document.createElement("meta"); og.setAttribute("property", "og:image");
-    og.content = "fotos/" + encodeURIComponent(fotos[0].arquivo); document.head.append(og);
     fotos.forEach(f => {
       const el = fig(f, true);
       el.querySelector(".screen").addEventListener("click", () => {
@@ -314,7 +313,8 @@
   })();
   document.querySelectorAll(".copy").forEach(b => b.addEventListener("click", async () => {
     const t = document.getElementById(b.dataset.copy).textContent.trim();
-    try { await navigator.clipboard.writeText(t); const o = b.textContent; b.textContent = "Copiado!"; setTimeout(() => b.textContent = o, 1500); } catch (e) {}
+    b.dataset.rotulo ??= b.textContent;
+    try { await navigator.clipboard.writeText(t); b.textContent = "Copiado!"; clearTimeout(b._t); b._t = setTimeout(() => b.textContent = b.dataset.rotulo, 1500); } catch (e) {}
   }));
 </script>
 </body>

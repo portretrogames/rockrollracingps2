@@ -27,6 +27,8 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main   # na release, o site é o da main (não o da tag)
       - name: Montar o site
         env:
           GH_TOKEN: ${{ github.token }}
@@ -38,9 +40,14 @@ jobs:
           # O criador da release mais nova (mesmo marcada como pré-lançamento), se tiver
           TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq ".[0].tagName" || true)
           if [ -n "$TAG" ] && gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "Criar_*.html" --dir /tmp/rel; then
-            cp /tmp/rel/Criar_*.html _site/criador.html
+            for f in /tmp/rel/Criar_*.html; do cp "$f" _site/criador.html; break; done
           else
             echo "Sem criador na release mais nova: o botão fica escondido"
+          fi
+          # Prévia do link (WhatsApp, Discord...): a primeira foto, com endereço completo
+          CAPA=$(python3 -c "import json,urllib.parse;f=json.load(open('_site/fotos.json'));print(urllib.parse.quote(f[0]['arquivo']) if f else '')")
+          if [ -n "$CAPA" ]; then
+            sed -i "s|<!--OG_IMAGE-->|<meta property=\"og:image\" content=\"https://portretrogames.github.io/rockrollracingps2/fotos/$CAPA\">|" _site/index.html
           fi
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5

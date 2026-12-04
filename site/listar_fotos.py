@@ -45,15 +45,28 @@ def tamanho(caminho):
         return struct.unpack("<HH", d[6:10])
     if d[:2] == b"\xff\xd8":
         i = 2
-        while i + 9 < len(d):
+        while i + 1 < len(d):
             if d[i] != 0xFF:
-                i += 1
-                continue
-            marca = d[i + 1]
-            if marca in (0xC0, 0xC1, 0xC2):
-                altura, largura = struct.unpack(">HH", d[i + 5:i + 9])
+                return None              # fora de um marcador: arquivo estranho, sem tamanho
+            while i < len(d) and d[i] == 0xFF:
+                i += 1                   # bytes de preenchimento 0xFF
+            if i >= len(d):
+                return None
+            marca = d[i]
+            i += 1
+            if marca in (0xD9, 0xDA):    # fim da imagem ou começo dos dados: não achou o SOF
+                return None
+            if marca == 0x01 or 0xD0 <= marca <= 0xD8:
+                continue                 # marcadores sem campo de tamanho
+            if i + 2 > len(d):
+                return None
+            tam = struct.unpack(">H", d[i:i + 2])[0]
+            if tam < 2:
+                return None
+            if marca in (0xC0, 0xC1, 0xC2) and i + 7 <= len(d):
+                altura, largura = struct.unpack(">HH", d[i + 3:i + 7])
                 return largura, altura
-            i += 2 + struct.unpack(">H", d[i + 2:i + 4])[0]
+            i += tam
     return None
 
 
