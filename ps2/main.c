@@ -1174,7 +1174,7 @@ int main(int argc, char **argv) {
   }
   if (result == ROM_MISSING)
     stop_with("Coloque " JOGO_SNES_ROM_NOME ".zip ou " JOGO_SNES_ROM_CURTA ".SFC\nem APPS/" JOGO_SNES_PASTA
-              " no pendrive FAT32 e abra o ELF de novo.");   /* desembaracar G: tudo do jogo_snes.h */
+              " no pendrive (FAT32 ou exFAT) e abra o ELF de novo.");   /* desembaracar G: tudo do jogo_snes.h */
   if (result != ROM_GOOD) {
     const char *motivo =
         result == ROM_BAD_ZIP ? "ZIP invalido ou sem arquivo .sfc/.smc."

@@ -1,5 +1,6 @@
 #!/bin/bash
-# Monta o pacote de lancamento: ../PACOTE/RNRR_PS2_<versao>.zip
+# Monta o pacote de lancamento: ../PACOTE/RNRR_PS2_<versao>.zip e o criador
+# ../PACOTE/Criar_RockNRollRacing_PS2.html (tambem dentro do zip; o site pega o da release).
 # Uso: bash pacote/montar_pacote.sh v0.1
 # Compila o RNRR.ELF com a versao (sem PS2_OPT: nada de teste no pacote), gera as imagens do OPL e junta LEIA-ME, licencas,
 # APPS/RNRR (ELF, title.cfg, TRAPACAS.TXT) e ART. A ROM nunca entra: o script recusa
@@ -42,9 +43,17 @@ for t in "$P"/*.txt "$P"/LICENSE "$P"/Licencas/*.txt "$P/APPS/RNRR/TRAPACAS.TXT"
   sed -i 's/\r$//; s/$/\r/' "$t"
 done
 
+# Criador (pagina que confere a copia do jogador e monta a pasta APPS e/ou a ISO): sem o jogo dentro.
+python3 "$AQUI/pacote/jogo_criador.py" "$TMP/jogo.js"
+roda python3 "$AQUI/kit/ferramentas/criador/montar_criador.py" --config "$AQUI/ps2/criador/criador.json" \
+  --jogo-js "$TMP/jogo.js" --elf "$P/APPS/RNRR/RNRR.ELF" --leia-me "$P/LEIA-ME.txt" --versao "$V" \
+  --saida "$P/Criar_RockNRollRacing_PS2.html"
+
 # O zip novo so substitui o anterior depois de pronto.
 (cd "$TMP" && zip -qr -X "$TMP/pacote.zip" "$NOME")
 mv -f "$TMP/pacote.zip" "$SAIDA/$NOME.zip"
+cp "$P/Criar_RockNRollRacing_PS2.html" "$SAIDA/"
+echo "Criador: $SAIDA/Criar_RockNRollRacing_PS2.html (asset da release: o site usa)"
 echo "Pacote: $SAIDA/$NOME.zip"
 (cd "$TMP" && find "$NOME" -type f | sort)
 sha256sum "$SAIDA/$NOME.zip"

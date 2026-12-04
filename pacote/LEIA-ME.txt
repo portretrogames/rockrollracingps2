@@ -7,14 +7,27 @@ PS2 (sem emulador). Gratuito, feito por fãs. Proibido vender.
 O QUE VOCÊ PRECISA
 
 - Um PS2 que abra o OPL ou o wLaunchELF (FreeMcBoot, por exemplo).
-- Um pendrive FAT32.
+- Um pendrive em FAT32 ou exFAT.
 - A sua própria cópia de Rock N' Roll Racing (USA) de SNES. O pacote NÃO
   inclui o jogo. Ela precisa ser a americana, sem cabeçalho, com
   1.048.576 bytes (CRC32 7D06F473; SHA-256 9d721753301278325c851f1843d6
   69a697aed757dcf6495a31fc31ddf664b182). Vale o .sfc/.smc ou um .zip com
   ele dentro.
 
-INSTALAR NO PENDRIVE
+JEITO MAIS FÁCIL: O CRIADOR (Criar_RockNRollRacing_PS2.html)
+
+Abra o Criar_RockNRollRacing_PS2.html deste pacote no navegador do
+computador (também fica no site). Escolha a sua cópia do jogo: ele
+confere se é a versão certa. Depois escolha:
+- Aplicativo (pasta APPS): OPL > Aplicativos, ou o wLaunchELF;
+- ISO para o OPL: aparece na lista de jogos do OPL (pasta CD);
+- Os dois.
+No Chrome e no Edge ele grava direto no pendrive; nos outros navegadores
+baixa um ZIP (extraia na raiz do pendrive) ou a ISO (copie para a pasta
+CD do pendrive). Tudo acontece no seu computador: nada vai para a
+internet. A ISO tem a sua cópia do jogo dentro: não compartilhe.
+
+INSTALAR NO PENDRIVE SEM O CRIADOR
 
 1. Copie a pasta APPS/RNRR deste pacote para dentro de APPS na raiz do
    pendrive (fica E:\APPS\RNRR\RNRR.ELF).
@@ -74,9 +87,8 @@ PROBLEMAS CONHECIDOS (BETA)
 - A demonstração da tela de título para depois de uns 4 minutos
   parada; aperte START. O jogo em si não é afetado.
 - Os letreiros grandes dourados do jogo continuam em inglês.
-- O OPL pela ISO ainda não tem um jeito fácil (sem o Gravador): use o
-  APPS. Quem souber usar Python pode gerar a ISO com o
-  ps2/ferramentas/gerar_iso.py do código-fonte.
+- Pela ISO, a lista de trapaças vem dentro do disco e as que você
+  ligar ficam salvas no Memory Card (pasta RNRRPS2).
 
 Achou um erro? Conte qual tela, o que apertou e o modo de vídeo.
 

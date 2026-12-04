@@ -4,7 +4,9 @@
  * ela vai: RNRR.SFC (ROM solta; um .smc com o cabeçalho de 512 bytes vai sem ele) ou RNRR.ZIP (o .zip
  * inteiro, que o runtime abre). O resto (pasta APPS/RNRR, ISO para o OPL, ZIP, gravar no pendrive) é do
  * kit: kit/ferramentas/criador. Usa CriadorNucleo (no navegador vem antes deste arquivo; no Node o
- * criar.js põe em globalThis). Nada é lido inteiro além do necessário (o .zip: só o diretório). */
+ * criar.js põe em globalThis). Nada é lido inteiro além do necessário (o .zip: só o diretório).
+ * Arquivos do port que vão junto da ROM na pasta APPS e na ISO (o TRAPACAS.TXT): o pacote/jogo_criador.py
+ * põe antes deste arquivo um RNRR_EXTRAS = {nome: base64}; sem ele (este arquivo sozinho), vai só a ROM. */
 const JogoCriador = (() => {
   'use strict';
   const N = () => CriadorNucleo;
@@ -21,6 +23,14 @@ const JogoCriador = (() => {
   const u16 = (d, i) => d[i] | (d[i + 1] << 8);
   const u32 = (d, i) => (d[i] | (d[i + 1] << 8) | (d[i + 2] << 16) | (d[i + 3] << 24)) >>> 0;
   const dec = new TextDecoder();
+
+  /* Os arquivos do port (RNRR_EXTRAS, do pacote/jogo_criador.py) no formato da lista do criador. */
+  function extras() {
+    if (typeof RNRR_EXTRAS === 'undefined') return [];
+    return Object.entries(RNRR_EXTRAS).map(([nome, b64]) => ({ nome, dados: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) }));
+  }
+  const itemExtras = () => extras().some((e) => e.nome === 'TRAPACAS.TXT')
+    ? [{ classe: 'ok', html: 'A lista de trapaças (<code>TRAPACAS.TXT</code>) vai junto: ligue na tela AJUSTES ou com L2+R2+SELECT.' }] : [];
 
   /* Lê o diretório central do .zip (só o fim do arquivo) e devolve as entradas .sfc/.smc com o CRC e o
      tamanho que o próprio .zip guarda, o método e onde começa o cabeçalho local. O registro do fim
@@ -108,9 +118,9 @@ const JogoCriador = (() => {
       if (crc !== ROM_CRC) throw new ErroRom('CRC', { nome: a.name, crc });
       const sem = a.size !== ROM_BYTES;
       return {
-        arquivos: [{ nome: NOME_ROM, pedaco: p, crc }],
+        arquivos: [{ nome: NOME_ROM, pedaco: p, crc }, ...extras()],
         itens: [{ classe: 'ok', html: `Rock N' Roll Racing (USA): ${esc0(a.name)} · conferida (CRC ${N().hex8(crc)})` +
-                  (sem ? ' · o cabeçalho de 512 bytes do .smc fica de fora' : '') }],
+                  (sem ? ' · o cabeçalho de 512 bytes do .smc fica de fora' : '') }, ...itemExtras()],
       };
     }
     if (zips.length) {
@@ -122,8 +132,8 @@ const JogoCriador = (() => {
       await conferirEntrada(p, boa);
       const crc = await N().crcPedaco(p, (f) => progresso && progresso('Conferindo o .zip', f));
       return {
-        arquivos: [{ nome: NOME_ZIP, pedaco: p, crc }],
-        itens: [{ classe: 'ok', html: `Rock N' Roll Racing (USA) dentro de ${esc0(a.name)} (${esc0(boa.nome)}) · conferida (CRC ${N().hex8(boa.crc)})` }],
+        arquivos: [{ nome: NOME_ZIP, pedaco: p, crc }, ...extras()],
+        itens: [{ classe: 'ok', html: `Rock N' Roll Racing (USA) dentro de ${esc0(a.name)} (${esc0(boa.nome)}) · conferida (CRC ${N().hex8(boa.crc)})` }, ...itemExtras()],
       };
     }
     throw new ErroRom('SEM_ROM', { outros });
@@ -157,7 +167,7 @@ const JogoCriador = (() => {
     '<code>.zip</code> com ela dentro (um arquivo só).';
 
   return { conferir, explicaErro, textoEscolha, aceitar: '.sfc,.smc,.zip,.SFC,.SMC,.ZIP',
-           ROM_BYTES, ROM_CRC, NOME_ROM, NOME_ZIP, ErroRom, entradasZip, conferirEntrada };
+           ROM_BYTES, ROM_CRC, NOME_ROM, NOME_ZIP, ErroRom, entradasZip, conferirEntrada, extras };
 })();
 
 if (typeof module !== 'undefined') module.exports = JogoCriador;

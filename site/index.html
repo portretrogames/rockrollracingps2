@@ -150,7 +150,7 @@
     <div class="card"><div class="ic">SOM</div><h3>A trilha de rock original</h3><p>O processador de som do SNES reproduzido no PS2, com as músicas e os efeitos do jeito do cartucho.</p></div>
     <div class="card"><div class="ic">AJUSTES</div><h3>Salvos para a próxima</h3><p>Vídeo, tela, idioma e trapaças ficam gravados no pendrive ou no Memory Card, com ícone próprio no navegador do PS2.</p></div>
     <div class="card"><div class="ic">TRAPAÇAS</div><h3>Códigos Pro Action Replay</h3><p>5 trapaças prontas (grana, tiros, turbo...) que você liga na tela AJUSTES ou no meio do jogo.</p></div>
-    <div class="card"><div class="ic">OPL</div><h3>Capa e ícone no OPL</h3><p>O pacote traz capa, logo, fundo e ícone para a lista de aplicativos do OPL.</p></div>
+    <div class="card"><div class="ic">CRIADOR</div><h3>Pasta ou ISO em poucos cliques</h3><p>O Criador confere a sua cópia do jogo e monta a pasta de aplicativo, a ISO para o OPL ou os dois, direto no pendrive (FAT32 ou exFAT).</p></div>
   </div>
 </div></section>
 
@@ -165,16 +165,27 @@
   <p class="sub">Você precisa da <b>sua própria cópia americana</b> de <i>Rock N' Roll Racing (USA)</i>, em SFC, SMC ou ZIP. O jogo não vem no pacote nem neste site.</p>
   <div class="steps">
     <div class="way">
-      <h3>Pelo pacote no pendrive</h3>
+      <h3>Pelo Criador no navegador <span class="badge">MAIS FÁCIL</span></h3>
+      <ol>
+        <li>Abra o <a href="criador.html" class="link-criador">Criador do Rock n' Roll Racing PS2</a> no computador (também vem no pacote como <code>Criar_RockNRollRacing_PS2.html</code>).</li>
+        <li>Escolha a sua cópia do jogo (<code>.sfc</code>, <code>.smc</code> ou <code>.zip</code>): ele confere se é a versão certa.</li>
+        <li>Escolha <b>Aplicativo</b> (pasta APPS), <b>ISO para o OPL</b> ou <b>os dois</b>. No Chrome e no Edge ele grava direto no pendrive; nos outros navegadores baixa um ZIP (extraia na raiz do pendrive) ou a ISO (copie para a pasta <code>CD</code> do pendrive).</li>
+        <li>No OPL, abra <b>Aplicativos → Rock n Roll Racing</b>, ou o jogo na lista de jogos (a ISO).</li>
+      </ol>
+      <div class="note">Tudo acontece no seu computador: nada é enviado para a internet. A lista de trapaças vai junto, na pasta e na ISO.</div>
+    </div>
+    <div class="way">
+      <h3>Sem o Criador (pasta APPS)</h3>
       <ol>
         <li>Baixe e extraia o <a href="https://github.com/portretrogames/rockrollracingps2/releases">pacote da última versão</a>.</li>
-        <li>Copie a pasta <code>RNRR</code> (de dentro de <code>APPS</code> do pacote) para a pasta <code>APPS</code> na raiz de um pendrive FAT32. Fica <code>APPS/RNRR/RNRR.ELF</code>.</li>
+        <li>Copie a pasta <code>RNRR</code> (de dentro de <code>APPS</code> do pacote) para a pasta <code>APPS</code> na raiz de um pendrive em FAT32 ou exFAT. Fica <code>APPS/RNRR/RNRR.ELF</code>.</li>
         <li>Coloque a sua cópia do jogo dentro de <code>APPS/RNRR</code> (por exemplo <code>RNRR.SFC</code> ou o ZIP).</li>
         <li>No OPL, abra <b>Aplicativos → Rock n Roll Racing</b>, ou pelo wLaunchELF <code>mass:/APPS/RNRR/RNRR.ELF</code>.</li>
       </ol>
       <div class="note">Se a cópia for de outra versão (europeia, japonesa, hack ou com cabeçalho), o port avisa na tela e não abre.</div>
     </div>
   </div>
+  <div class="note">O pendrive pode estar em <b>FAT32 ou exFAT</b>. A ISO gerada tem a sua cópia do jogo dentro: não compartilhe esse arquivo.</div>
 </div></section>
 
 <section id="controles"><div class="wrap two">
@@ -292,7 +303,11 @@
   document.addEventListener("keydown", e => { if (e.key === "Escape") document.getElementById("zoom").classList.remove("on"); });
 
   /* O criador (montar no pendrive pelo navegador) só aparece quando a release trouxer um. */
-  fetch("criador.html", {method: "HEAD"}).then(r => { if (r.ok) document.getElementById("criar").hidden = false; }).catch(() => {});
+  fetch("criador.html", {method: "HEAD"}).then(r => {
+    if (r.ok) document.getElementById("criar").hidden = false;
+    else document.querySelectorAll(".link-criador").forEach(a => {   // ainda sem release com o criador
+      a.href = "https://github.com/portretrogames/rockrollracingps2/releases"; a.textContent += " (no pacote da release)"; });
+  }).catch(() => {});
 
   (async () => {
     try {

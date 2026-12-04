@@ -18,12 +18,11 @@ TMP="$(mktemp -d /tmp/rnrr_teste.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 MONITOR=0 PS2_OPT= VERSAO="$V" bash "$AQUI/testes/compilar_port_ps2.sh" > "$TMP/compila.txt" 2>&1 || { cat "$TMP/compila.txt"; exit 1; }
 sed "s/@VERSAO@/$V/" "$AQUI/pacote/LEIA-ME.txt" > "$TMP/LEIA-ME.txt"
+# O jogo.js com o TRAPACAS.TXT embutido (vai na pasta APPS e na ISO): pacote/jogo_criador.py
+python3 "$AQUI/pacote/jogo_criador.py" "$TMP/jogo.js"
 node "$CRIADOR/criar.js" --config "$AQUI/ps2/criador/criador.json" --elf "$ELF" --leia-me "$TMP/LEIA-ME.txt" \
-  --modo dois --destino "$D" --jogo-js "$AQUI/ps2/criador/jogo.js" "$ROM"
-# A lista de trapaças vai na pasta APPS (o criador do kit ainda não leva arquivos extras pela linha de
-# comando; na ISO o jogo segue sem ela, e o TRAPACAS.TXT pode ficar ao lado do save no cartão).
-cp "$AQUI/pacote/TRAPACAS.TXT" "$D/APPS/RNRR/"
-python3 "$CRIADOR/montar_criador.py" --config "$AQUI/ps2/criador/criador.json" --jogo-js "$AQUI/ps2/criador/jogo.js" \
+  --modo dois --destino "$D" --jogo-js "$TMP/jogo.js" "$ROM"
+python3 "$CRIADOR/montar_criador.py" --config "$AQUI/ps2/criador/criador.json" --jogo-js "$TMP/jogo.js" \
   --elf "$ELF" --leia-me "$TMP/LEIA-ME.txt" --versao "$V" --saida "$D/Criar_RockNRollRacing_PS2.html"
 md5sum "$ELF" | sed 's|  .*|  RNRR.ELF|' > "$D/md5.txt"
 echo "teste em: $D"
