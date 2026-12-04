@@ -473,7 +473,7 @@ void kit_ajustes_erro(uint32_t *destino, const unsigned char *letras, const char
   texto_sombra(40, titulo ? titulo : "ERRO", LARANJA, 2);
   fill(W / 2 - 100, 59, 200, 1, 0xC8962E);
   if (n > 6) n = 6;
-  for (int i = 0; i < n; i++)
+  for (int i = 0; linhas && i < n; i++)
     if (linhas[i]) texto_em(0, W, 74 + i * 14, linhas[i], i ? TEXTO : BRANCO);
   if (jogo.titulo) texto_em(0, W, 184, jogo.titulo, DOURADO);
   texto_em(0, W, 196, "Retrogames Patos de Minas", CINZA);

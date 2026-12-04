@@ -1,5 +1,17 @@
 # Changelog — ps2-port-kit
 
+## 0.12.1 — 03/12/2026 (revisão da equipe do 0.12.0)
+- `ps1/exe.c`: o nome do `BOOT` do SYSTEM.CNF é comparado sem diferenciar maiúsculas (um `slus_004.02` em
+  minúsculas não achava o arquivo na ISO, que guarda em maiúsculas).
+- `ferramentas/comprimir_elf.sh`: recusa saída igual à entrada (o ELF com as seções originais se perdia).
+- `ferramentas/gerar_icone.py`: título longo e `--nome` fora do ASCII viram erro com mensagem (antes: `assert`,
+  que o `python3 -O` pula, e o nome era cortado pelo número de letras, não de bytes). Ícone do Tekken igual.
+- `src/ajustes.c`: `kit_ajustes_erro` aceita `linhas` NULL.
+- Descartados (não são erros nos usos de hoje): `ps2_cod_registrar` a cada carga sem liberar a
+  cópia anterior e leitura curta que já escreveu parte da RAM — o EXE é carregado uma vez por boot e, se falhar,
+  o port mostra a tela de erro e sai; um carregamento bom depois reescreve a faixa inteira.
+- Testado: host (gerar_icone igual; saída = entrada recusada) e Tekken (build, `make test`, PCSX2).
+
 ## 0.12.0 — 03/12/2026 (o que o Tekken 3 tinha de genérico vem para a base)
 Da verificação do Tekken 3 com as ferramentas novas (`_ESTUDO/estudos/desembaracar/tekken3-2026-12-03.md`).
 - **`ps1/exe.c` + `ps1/exe.h`:** carregador do PS-X EXE que estava no `main.c` do Tekken:

@@ -21,6 +21,8 @@ set -euo pipefail
 [ $# = 2 ] || { echo "uso: $0 <entrada.elf> <saida.elf>"; exit 1; }
 ENTRADA="$(readlink -f "$1")"
 SAIDA="$(readlink -m "$2")"
+# revisão 0.12.0: a saída não pode ser a própria entrada (o ELF com as seções originais se perdia)
+[ "$ENTRADA" != "$SAIDA" ] || { echo "ERRO: a saída é o próprio ELF de entrada ($ENTRADA)"; exit 1; }
 [ -f "$ENTRADA" ] || { echo "não existe: $1"; exit 1; }
 [ -d "$SAIDA" ] && { echo "a saída tem de ser um arquivo, não pasta: $2"; exit 1; }
 mkdir -p "$(dirname "$SAIDA")"

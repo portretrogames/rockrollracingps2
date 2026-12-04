@@ -163,7 +163,8 @@ def sjis(s):
 def icon_sys(icon_name):
     line1, line2 = ARGS.titulo, ARGS.titulo2
     title = sjis(line1) + sjis(line2)
-    assert len(title) <= 68
+    if len(title) > 68:   # revisão 0.12.0: não com assert (python3 -O pula)
+        sys.exit("gerar_icone.py: --titulo + --titulo2 passam de 68 bytes no icon.sys")
     d = bytearray(964)
     d[0:4] = b'PS2D'
     struct.pack_into('<HHII', d, 4, 0, len(sjis(line1)), 0, 0x60)
@@ -175,8 +176,9 @@ def icon_sys(icon_name):
         struct.pack_into('<4f', d, 128 + 16 * i, *v)
     struct.pack_into('<4f', d, 176, 0.5, 0.5, 0.5, 0.0)
     d[192:192 + len(title)] = title
+    nome = icon_name.encode()   # revisão 0.12.0: tamanho em bytes, não em letras
     for off in (260, 324, 388):
-        d[off:off + len(icon_name)] = icon_name.encode()
+        d[off:off + len(nome)] = nome
     d[452:452 + len(ARGS.versao.encode())] = ARGS.versao.encode()   # area reservada: marca a versao do desenho
     return bytes(d)
 
@@ -206,6 +208,8 @@ def principal():
     for ch in ARGS.rotulo:
         if ch not in FONT:
             sys.exit("gerar_icone.py: letra sem desenho no rotulo: %r (use A-Z, 0-9 e espaco)" % ch)
+    if not ARGS.nome.isascii() or not 0 < len(ARGS.nome) <= 63 or any(c in ARGS.nome for c in '/\\"'):
+        sys.exit("gerar_icone.py: --nome precisa ser um nome simples em ASCII, até 63 letras")
     if len(ARGS.versao.encode()) > 8:
         sys.exit("gerar_icone.py: --versao tem no maximo 8 letras")
     pre = ARGS.prefixo
