@@ -99,11 +99,10 @@ static const char *card_drivers = "nenhum";
 static struct { int modo; bool p480, wide, compat; } video = {
     KSNES_VIDEO_240P, false, false, false};
 static KsnesOptions opcoes;  /* o que e gravado em RNRR.OPT */
-/* 16:9 so no 480p (03/12/2026, regra de todos os ports, como no Mario v0.14.1): no 240p cada pixel do
-   SNES no 16:9 fica com 1,5 ponto (largura 512, colunas de 1 e 2 pontos) ou 3,75 (1280); o jogo fica
-   em 4:3 e a escolha 16:9 continua guardada, valendo de novo no 480p. */
-static bool tela_16_9_vale(int modo) { return modo == KSNES_VIDEO_480P; }
-static const char *const aviso_16_9[2] = {"O 16:9 é só no 480p.", "16:9 is only for 480p."};
+/* 16:9 so no 480p (03/12/2026, regra de todos os ports, como no Mario v0.14.1; kit 0.9.6
+   formato_16_9_vale): no 240p o jogo fica em 4:3 e a escolha 16:9 continua guardada, valendo de novo no
+   480p. A tela AJUSTES do kit ja mostra a linha Tela fixa em 4:3 no 240p, com o aviso no painel. */
+static bool tela_16_9_vale(int modo) { return formato_16_9_vale(modo == KSNES_VIDEO_480P); }
 static unsigned aviso_16_9_quadros;   /* L2+R2+X fora do 480p: "16:9 SO NO 480P" por 4 s */
 static bool opcoes_trocadas;  /* troca feita no jogo ainda nao gravada */
 
@@ -252,7 +251,22 @@ static uint16_t read_pad(int port, unsigned *connected, uint16_t *raw) {
   if (!kit_controle_ler(port, &e)) return 0;   /* o kit le pela libpad (estavel ou procurando) */
   *connected |= 1u << port;
   uint16_t held = (uint16_t)~e.botoes;
-  if (raw) *raw = held;
+  if (raw) *raw = held;   /* menus e atalhos: so os botoes (o stick nao abre menu) */
+  /* kit 0.15.0 (ideia do zelda3-ps2): o stick esquerdo tambem e direcional, 8 setores iguais com zona
+     redonda (entra a 64 do centro, solta abaixo de 48) e opostos juntos se cancelam. Antes o RnRR nao
+     usava o analogico (o kit ja punha o DualShock no modo analogico). */
+  static kit_stick_estado stick[2];
+  {
+    const uint16_t st = kit_controle_stick_8dir(&e, &stick[port & 1], 64, 48);
+#ifdef RNRR_COM_LOG
+    static uint16_t st_antes[2];
+    if (st != st_antes[port & 1]) {
+      LOG("RNRR stick %d: lx %d ly %d analogico %d -> %04x\n", port + 1, e.lx, e.ly, e.analogico, st);
+      st_antes[port & 1] = st;
+    }
+#endif
+    held = kit_controle_cancela_opostos(held | st);
+  }
   /* PS2 -> SNES: a tabela e do port, por cima do kit_controle_ler */
   static const uint16_t mapping[12] = {KIT_BOTAO_X, KIT_BOTAO_QUADRADO, KIT_BOTAO_SELECT, KIT_BOTAO_START,
        KIT_BOTAO_CIMA, KIT_BOTAO_BAIXO, KIT_BOTAO_ESQUERDA, KIT_BOTAO_DIREITA, KIT_BOTAO_CIRCULO,
@@ -1066,7 +1080,7 @@ static void tela_ajustes(KsnesOptions *o, bool contagem, const char *aviso, cons
         ksnes_blip(sound);
       } else if (dir && a.linha != AJUSTE_JOGAR && a.linha != AJUSTE_TRAPACAS) {
         if (a.linha == AJUSTE_VIDEO) a.video = !a.video, mexeu_video = true;   /* so 240p e 480p na tela (v4m) */
-        if (a.linha == AJUSTE_TELA && a.video) a.tela = !a.tela;   /* 16:9 so no 480p */
+        if (a.linha == AJUSTE_TELA && formato_16_9_vale(a.video)) a.tela = !a.tela;   /* 16:9 so no 480p */
         if (a.linha == AJUSTE_IDIOMA) a.idioma = !a.idioma;
         a.aviso = NULL;
         ksnes_blip(sound);
@@ -1074,14 +1088,7 @@ static void tela_ajustes(KsnesOptions *o, bool contagem, const char *aviso, cons
     }
     if (saindo < 0 && contagem && frame >= 5 * 60) saindo = frame;
     a.segundos = contagem ? 5 - frame / 60 : -1;
-    /* 16:9 so no 480p: no 240p a linha Tela mostra 4:3 (a escolha fica guardada) e, marcada, o aviso
-       (por cima de um aviso de video que falhou, que volta ao sair da linha; revisao 03/12/2026) */
-    Ajustes mostra = a;
-    if (!a.video) {
-      mostra.tela = 0;
-      if (a.linha == AJUSTE_TELA) mostra.aviso = aviso_16_9[a.idioma == 1];
-    }
-    formato_ajustes(quadro, msx, &mostra, frame);
+    formato_ajustes(quadro, msx, &a, frame);   /* kit 0.9.6: no 240p a linha Tela fica 4:3, cinza, com o aviso */
     int bright = frame < 15 ? frame * 128 / 15 : 128;
     if (saindo >= 0) {
       bright = 128 - (frame - saindo) * 128 / 15;
