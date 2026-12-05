@@ -41,3 +41,38 @@ Não há 240p 16:9: o 16:9 só existe no 480p (kit 0.9.6). O ELF de verdade não
   - O modo compatível (512/640) continua só como saída para TV que não mostra 1280, fora da matriz de teste.
   - Se um modo ficar abaixo de 59 quadros/s ou mostrar erro no log, parar e avisar o Guilherme. Não trocar sozinho
     para o compatível.
+
+## Kit 0.21.0 — telas com o tema do jogo (como no Mario)
+
+Pedido do Guilherme: as telas antes do jogo (AJUSTES, teste do vídeo, trapaças, carregando, erro, o título e a
+tela de apoio com o QR) com a cara **deste** jogo, como no port do Super Mario World (cena do jogo atrás, caixas no
+estilo das mensagens do jogo, a fonte do jogo, a moeda girando ao lado da linha marcada, os sons do jogo no menu).
+
+O kit 0.21.0 traz `kit/tema.h`. Sem chamar `kit_tema()` nada muda (as telas de sempre). Nada muda no build: o
+desenho do tema vai no `kit_ajustes.o`.
+
+**O que fazer neste port** (agente do port, conferindo na bancada):
+1. Montar um `KitTema` a partir de `kit_tema_padrao()` e chamar `kit_tema(&t)` antes da abertura. Quando a arte
+   do jogo ficar pronta (depois de achar e ler o jogo), chamar `kit_tema()` de novo com os ganchos ligados.
+2. **Arte só dos arquivos do jogador**, lida na hora (disco/ROM). Nada de imagem do jogo no repositório, no
+   pacote ou no site. Antes de achar o jogo, `fundo()` devolve 0 (fica o fundo padrão, ou um desenho do port feito
+   por ele, como a paisagem do Mario).
+3. Ganchos:
+   - `fundo(ctx, px, 320, 224, frame)`: a cena do jogo em 320 x 224 (0x00RRGGBB). Guarde pronta e só copie: é
+     chamado a cada quadro. O kit escurece por cima (`escurece`, Mario usa 0 a 140).
+   - `letra(ctx, latin1, &g)`: a fonte do jogo (até 16 x 16, bit 15 = coluna da esquerda; altura perto de 8 para
+     caber nas linhas das telas). Precisa das acentuadas do português (á à â ã é ê í ó ô õ ú ç); as que o jogo
+     não tem, desenhe no estilo da fonte (o Mario faz assim). Letra que faltar sai na do PS2SDK.
+   - `icone`: quadros de até 16 x 16 de algo do jogo, girando ao lado da linha marcada.
+4. Cores e caixas: `destaque`, `texto`, `caixa`, `borda`... com a paleta do jogo; `caixa_estilo`
+   (`KIT_CAIXA_DUPLA` = como as caixas de mensagem), `caixa_opaca` (Mario 215), `sem_moldura = 1` e
+   `contorno_texto = 1` quando há a cena atrás.
+5. Fica com o port: os **efeitos sonoros do jogo** ao mexer no menu e confirmar, e a **transição** entre as telas
+   (`kit_tema_iris(px, 320, 224, raio)`, como no Mario).
+6. Conferir na bancada em 480p 4:3, 480p 16:9 e 240p (`matriz_video.sh`) que tudo se lê no cabo AV e que o menu
+   não fica lento (o fundo é copiado a cada quadro).
+7. `testes/telas_pc.c` do kit mostra como fica um tema no PC (grava as telas em PPM).
+
+**Ideias para o Rock n' Roll Racing** (o agente decide):
+- Fundo: a tela de título ou uma pista, tiradas da ROM do jogador (como o `smw_capture_scene` do Mario).
+- Fonte e caixas do jogo; ícone: um carrinho virando; sons do menu do próprio jogo.
