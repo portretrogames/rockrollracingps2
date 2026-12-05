@@ -28,3 +28,5 @@ Tradução ptbr/
 # Site: gerados na publicação (workflow) ou pelo site/listar_fotos.py
 site/fotos.json
 site/criador.html
+testes/rede/*.o
+testes/rede/*_irx.c
