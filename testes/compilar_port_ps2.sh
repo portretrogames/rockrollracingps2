@@ -140,7 +140,9 @@ compila() {
 # ligacao pelo caminho dentro da camada (abertura/intro.c, ..., trapacas.c), a mesma de quando
 # tudo estava em ps2/: o ELF saiu identico na mudanca. kit/snes/testes (kit 0.16.0) e a suite de testes do PC:
 # fica de fora.
+# ps2/rede (online, em teste no ramo "online"): fora do port até a versão online entrar de verdade.
 mapfile -t CAMADA < <( { find "$AQUI/ps2" -name '*.c' -not -path "$AQUI/ps2/audsrv/*" -not -path "$AQUI/ps2/ferramentas/*" \
+                           -not -path "$AQUI/ps2/rede/*" \
                            | sed "s|^$AQUI/ps2/\(.*\)|\1\t&|"
                          find "$AQUI/kit/snes" -name '*.c' -not -path "$AQUI/kit/snes/testes/*" \
                            | sed "s|^$AQUI/kit/snes/\(.*\)|\1\t&|"; } \
