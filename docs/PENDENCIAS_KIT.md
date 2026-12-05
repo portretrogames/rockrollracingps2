@@ -76,3 +76,21 @@ desenho do tema vai no `kit_ajustes.o`.
 **Ideias para o Rock n' Roll Racing** (o agente decide):
 - Fundo: a tela de título ou uma pista, tiradas da ROM do jogador (como o `smw_capture_scene` do Mario).
 - Fonte e caixas do jogo; ícone: um carrinho virando; sons do menu do próprio jogo.
+
+## Kit 0.22.0 — modelo do PS2 no log + ideias das pesquisas de 04/12/2026
+
+Relatórios: `Playstation 2/_ESTUDO/estudos/pesquisa-ps1-ps2-dev-2026-12-04.md` e `pesquisa-snes-dev-2026-12-04.md`.
+
+**1. Pôr no log qual PS2 está rodando** (`kit/console.h`, só cabeçalho):
+```c
+#include "kit/console.h"
+KitConsole pc; char linha[KIT_CONSOLE_RESUMO_TAM];
+kit_console_ler(&pc);                       /* depois de iniciar o acesso a arquivos */
+printf("%s\n", kit_console_resumo(&pc, linha, sizeof linha));
+```
+Sai, por exemplo: `PS2: BIOS 2.20 E C 2006-09-05 (ROMVER 0220EC20060905), IOP provavelmente PowerPC (SCPH-75000+)`.
+Motivo: do SCPH-75000 em diante o IOP é um PowerPC imitando o processador do PS1; som, CD e memory card podem ter
+tempo diferente. Com essa linha, um erro que só um jogador vê fica fácil de ligar ao modelo dele.
+
+**2. SNES no GS:** ver `docs/PENDENCIAS_ESTUDOS_SNES.md` (SNESticle: mistura de cores no GS e janelas com 128
+bits, MIT; RnRR do fulalas: 16:9 com placar nas bordas, lógica a 30 por segundo, MSU-1).
