@@ -143,7 +143,8 @@ static int roda(const uint8_t *rom, const char *host, int porta, const char *sal
     for (unsigned q = 0; q < atraso; q++) { meus[q % ANEL] = 0; envia_botoes(q, 0); }
 
     uint64_t inicio = agora_us(), espera_total = 0, pior_espera = 0;
-    unsigned quadros_esperando = 0;
+    unsigned quadros_esperando = 0, lentos = 0;
+    uint64_t nucleo_total = 0, nucleo_pior = 0, crc_pior = 0;
     int16_t som[2 * RNRR_MAX_AMOSTRAS];
     for (unsigned q = 0; q < quadros; q++) {
         unsigned qa = q + atraso;
@@ -168,10 +169,15 @@ static int roda(const uint8_t *rom, const char *host, int porta, const char *sal
         tem_dele[q % ANEL] = 0;
         const char *e = NULL;
         int amostras;
+        uint64_t tn = agora_us();
         if (!rnrr_jogo_quadro(jogador == 1 ? p_meu : p_dele, jogador == 1 ? p_dele : p_meu, NULL, 0, som,
                               RNRR_MAX_AMOSTRAS, &amostras, &e)) {
             snprintf(res, nres, "o jogo parou no quadro %u: %s", q, e ? e : "?"); return 1;
         }
+        tn = agora_us() - tn;
+        nucleo_total += tn;
+        if (tn > nucleo_pior) nucleo_pior = tn;
+        if (tn > 16639u) lentos++;
 #ifndef _EE
         {   /* teste do próprio teste: SINC_ESTRAGA=q muda um byte da WRAM só deste lado nesse quadro */
             static long estraga = -2;
@@ -180,7 +186,10 @@ static int roda(const uint8_t *rom, const char *host, int porta, const char *sal
         }
 #endif
         if (q % 60u == 59u && g_wram) {
+            uint64_t tc = agora_us();
             uint32_t i = q / 60u, h = crc32(g_wram, 128u * 1024u);
+            tc = agora_us() - tc;
+            if (tc > crc_pior) crc_pior = tc;
             uint8_t hm[9] = { 'H' };
             put32(hm + 1, q); put32(hm + 5, h);
             ws_enviar(&con, 1, hm, 9);
@@ -208,6 +217,11 @@ static int roda(const uint8_t *rom, const char *host, int porta, const char *sal
              "(total %.0f ms, pior %.1f ms)",
              quadros, seg, hashes_conferidos, divergencias,
              quadros_esperando, espera_total / 1000.0, pior_espera / 1000.0);
+    {
+        size_t k = strlen(res);
+        snprintf(res + k, nres - k, " | jogo por quadro: media %.1f ms, pior %.1f ms, %u acima de 16,6 ms | resumo %.1f ms",
+                 quadros ? nucleo_total / 1000.0 / quadros : 0.0, nucleo_pior / 1000.0, lentos, crc_pior / 1000.0);
+    }
     if (divergiu_em >= 0) {
         size_t k = strlen(res);
         snprintf(res + k, nres - k, " | DIVERGIU no quadro %d", divergiu_em);
@@ -218,7 +232,8 @@ static int roda(const uint8_t *rom, const char *host, int porta, const char *sal
 #ifdef _EE
 int main(void) {
     static uint8_t rom[RNRR_ROM_BYTES];
-    char res[300];
+    char res[400];
+    unsigned atraso = 3, quadros = 3600;
     sceSifInitRpc(0);
     init_scr();
     scr_printf("RETROGAMES | TESTE DE SINCRONIA DO ONLINE (etapa 2)\n");
@@ -230,7 +245,11 @@ int main(void) {
         while (lido < sizeof(rom) && (r = fread(rom + lido, 1, 65536, f)) > 0) lido += r;
         fclose(f);
     }
-    scr_printf("ROM: %u bytes; reiniciando o IOP...\n", (unsigned)lido);
+    {   /* opcional: host:sinc.txt com "atraso quadros" */
+        FILE *c = fopen("host:sinc.txt", "r");
+        if (c) { unsigned a, b; if (fscanf(c, "%u %u", &a, &b) == 2 && a < 60 && b) { atraso = a; quadros = b; } fclose(c); }
+    }
+    scr_printf("ROM: %u bytes; atraso %u, %u quadros; reiniciando o IOP...\n", (unsigned)lido, atraso, quadros);
     while (!SifIopReset("", 0)) {}
     while (!SifIopSync()) {}
     sceSifInitRpc(0);
@@ -246,14 +265,14 @@ int main(void) {
     int r = rede_iniciar(&info, 10, 20);
     if (r != REDE_OK) { scr_printf("ERRO: %s\n", rede_erro_texto(r)); SleepThread(); }
     scr_printf("IP %d.%d.%d.%d\n", info.ip[0], info.ip[1], info.ip[2], info.ip[3]);
-    int x = roda(rom, "jogo.retrogamesbr.com.br", 80, "SINC", 3600, 1111, 3, res, sizeof(res));
+    int x = roda(rom, "jogo.retrogamesbr.com.br", 80, "SINC", quadros, 1111, atraso, res, sizeof(res));
     scr_printf("%s: %s\n", x == 0 ? "OK" : x == 2 ? "DIVERGIU" : "ERRO", res);
     /* o resultado também vai para o outro lado, por uma sala só de aviso */
     char erro[64];
     if (ws_conectar(&con, "jogo.retrogamesbr.com.br", 80, "/sala/SINCRES", erro, sizeof(erro)) == 0) {
         uint8_t m[64]; int n;
         for (int i = 0; i < 20; i++) if (ws_receber(&con, m, sizeof(m), &n, 250) == WS_TEXTO && n >= 7 && !memcmp(m, "COMECOU", 7)) break;
-        char msg[320];
+        char msg[420];
         snprintf(msg, sizeof(msg), "RPS2 %s: %s", x == 0 ? "OK" : x == 2 ? "DIVERGIU" : "ERRO", res);
         ws_enviar(&con, 1, msg, strlen(msg));
         ws_fechar(&con);
@@ -272,7 +291,7 @@ int main(int argc, char **argv) {
     FILE *f = fopen(argv[1], "rb");
     if (!f || fread(rom, 1, sizeof(rom), f) != RNRR_ROM_BYTES) { fprintf(stderr, "ROM invalida\n"); return 2; }
     fclose(f);
-    char res[300];
+    char res[400];
     int x = roda(rom, argv[2], atoi(argv[3]), argv[4], (uint32_t)strtoul(argv[5], NULL, 10),
                  (uint32_t)strtoul(argv[6], NULL, 10), argc > 7 ? (uint32_t)atoi(argv[7]) : 3, res, sizeof(res));
     printf("%s: %s\n", x == 0 ? "OK" : x == 2 ? "DIVERGIU" : "ERRO", res);
