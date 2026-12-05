@@ -57,3 +57,26 @@ Mario. Para usar no RnRR, é preciso uma ponte pequena (`dsp_write` → escrita 
 
 `kit/snes/testes/README.md`: ROMs de teste contra o Mesen e som contra o hardware. A suíte usa o `snes/` do
 Mario, não o núcleo do RnRR. Para o RnRR serve de referência (Mesen) e para medir o DSP com a ponte do item 3.
+
+## Pesquisa de SNES de 04/12/2026 (relatório: `Playstation 2/_ESTUDO/estudos/pesquisa-snes-dev-2026-12-04.md`)
+
+Cópias no PC, só leitura: `~/estudos/iaddis_SNESticle`, `~/estudos/RetroPortingToolKit_snesrecomp`,
+`~/estudos/fulalas_RNRR`. O agente deste port decide o que vale; antes de copiar código, ver a licença.
+
+- **SNESticle** (MIT, emulador de SNES feito para o PS2, 2004): em `SNESticle/Source/ps2/` está como o autor
+  fez a **mistura de cores do SNES no GS** (`snppublend_gs.cpp`), a mesma mistura com as instruções de 128 bits
+  do EE (`snppublend_mm.cpp`), as janelas com 128 bits (`snmask128.cpp`) e uma conversão de formato no **VU1**
+  (`convert_vu1.dsm`). É a única referência pronta de PPU do SNES no hardware do PS2; MIT deixa reaproveitar
+  código com o aviso de copyright.
+- **Outra recompilação do RnRR** (fulalas/RockNRollRacingSNESRecomp, em cima do snesrecomp; PolyForm
+  Noncommercial): a nossa vem da de Junior-Jones (zlib; sem novidade no repositório dela, continua no `84fe9a7`).
+  Para comparar com o nosso port:
+  1. **16:9 nas corridas** com o placar preso nas bordas e menus/título em 4:3 (`src/rnrr_display.c`,
+     1.143 linhas) e o controle do que aparece nas margens (`src/rnrr_ws_cull.h`; em 32:9 carros "aparecem do
+     nada" nas pontas). Conferir se o nosso 16:9 tem os mesmos problemas de borda.
+  2. **Lógica da corrida a 30 por segundo** em vez de 20 (`src/rnrr_fps30_patch.h`: 17 trocas de bytes na ROM,
+     ligado por padrão, com "overclock" de 150%). No nosso port o código já é C gerado: só servem as trocas que
+     caem em dados; o resto teria de ser refeito no C. Medir antes o custo no EE (a corrida já é a parte pesada).
+  3. **Interpolação de movimento** (fundo e sprites entre os passos da lógica; custa 1 quadro de atraso).
+  4. **MSU-1** (`src/rnrr_msu.c`): música em qualidade de CD trazida pelo jogador; no PS2 seria tocar um arquivo
+     do pendrive no lugar da música do SPC (opcional).
