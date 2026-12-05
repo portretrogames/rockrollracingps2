@@ -3,9 +3,27 @@
 
 #include <stdio.h>
 #include <string.h>
+#ifdef _EE
 #include <ps2ip.h>
 #include <netdb.h>
 #include <timer.h>
+#define semente_inicial() ((uint32_t)GetTimerSystemTime())
+#else   /* PC (testes: o outro jogador no PC) */
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+#define closesocket close
+static uint32_t semente_inicial(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint32_t)(t.tv_nsec ^ (t.tv_sec * 2654435761u));
+}
+#endif
 
 static uint32_t aleatorio(WsConexao *c) {   /* xorshift32; só para a máscara e a chave */
     uint32_t x = c->semente;
@@ -53,7 +71,7 @@ static int espera_dados(int fd, int ms) {
 int ws_conectar(WsConexao *c, const char *host, int porta, const char *caminho, char *erro, int nerro) {
     memset(c, 0, sizeof(*c));
     c->fd = -1;
-    c->semente = (uint32_t)GetTimerSystemTime() | 1u;
+    c->semente = semente_inicial() | 1u;
 
     struct hostent *h = gethostbyname(host);
     if (!h || !h->h_addr_list || !h->h_addr_list[0]) { snprintf(erro, nerro, "DNS: nao achei %s", host); return -1; }
