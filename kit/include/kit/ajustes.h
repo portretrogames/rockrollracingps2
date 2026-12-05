@@ -16,6 +16,8 @@ typedef struct {
   const char *pasta;     /* pasta do pendrive (APPS/<pasta>), para a mensagem das trapaças */
   const char *pasta_mc;  /* pasta do Memory Card */
   int sem_16_9;          /* 1 = o jogo não tem 16:9: a linha Tela fica 4:3, cinza, "Este jogo é só 4:3." */
+  int idioma_so_telas;   /* 0.20.0: 1 = o jogo ainda não tem tradução: a linha Idioma diz que muda só as telas do
+                            port e que o jogo fica em inglês (no lugar de "Jogo e menus em português") */
 } KitAjustesJogo;
 void kit_ajustes_jogo(const KitAjustesJogo *j);
 enum { FORMATO_W = 320, FORMATO_H = 224 };
