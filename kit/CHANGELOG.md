@@ -1,5 +1,25 @@
 # Changelog — ps2-port-kit
 
+## 0.19.0 — 04/12/2026 (kit/ps1 conferido contra um PS1 de verdade: ps1-tests)
+Pedido do Guilherme: a mesma conferência do SNES para o PS1. A referência são resultados gravados num console pelo
+ps1-tests (github.com/JaCzekanski/ps1-tests, MIT). Relatório: `Playstation 2/_ESTUDO/estudos/teste-ps1-tests-2026-12-04.md`.
+- **`ps1/testes/`** (novo, só PC; vai com a camada `ps1/`): `roda_testes_ps1.sh` baixa o ps1-tests e os cabeçalhos
+  da PSn00bSDK (MPL, só tipos/macros) na pasta de trabalho e roda: `gte_fuzz_kit.c` (1100 comandos do GTE gravados
+  num console), `mdec_kit.c` + `compara_mdec.py` (blocos 4/8 bits e quadro 15/24 bits), `gpu_pc/` (os 11 testes
+  `gpu/` com foto da VRAM do console, rodados no desenho em software do `gpu.c` por um shim das funções da PSn00bSDK).
+- Resultado: **GTE 1100/1100 igual ao console** (caminho rápido e completo). MDEC: dois desvios — o bloco não acabava
+  no coeficiente 63 sem FE00h e o 15 bits cortava em vez de arredondar; nenhum aparece nos vídeos da Sony. GPU em
+  software: perto do console (a maior parte 1 degrau de cor; semitransparência B/2+F/2 dá 30 onde o console dá 31).
+- **`mdec.c`:** duas opções novas, **desligadas** (o ELF não muda): `-DKIT_MDEC_FIM_63` (o bloco acaba no coeficiente
+  63, como o console) e `-DKIT_MDEC_ARREDONDA` (8 → 5 bits arredondando). Com as duas, o quadro de teste de 15 bits
+  fica 94% igual ao console e nunca mais que 1 degrau. Desligadas porque o `tests/mdec_test.c` do Tekken compara com o
+  jeito antigo: o agente do Tekken liga, acerta o teste e confere na bancada.
+- Revisão (ChatGPT + Gemini): nome de teste validado no `roda_gpu.sh` (vai para um `rm -rf`), teste
+  que não pinta nada, log do GTE sem casos e tabela/saída do MDEC de tamanho errado agora falham em vez de passar
+  calados; `GetTimInfo` do shim aponta para o próprio TIM (como a PSn00bSDK); `w*h` ímpar no shim.
+- Testado no PC: a suíte inteira (GTE, MDEC com e sem as opções, 11 testes de GPU); o `mdec_test` do Tekken com o
+  `mdec.c` novo (opções desligadas) passa; a conferência do GTE pega um bit trocado de propósito.
+
 ## 0.18.0 — 04/12/2026 (logo 3D mais suave)
 Pedido do Guilherme: deixar a logomarca 3D da abertura mais suave. A função e a animação são as mesmas
 (`kit_logo3d_desenha`, `kit_logo3d_animacao`): nenhum port muda código, só sincroniza.
