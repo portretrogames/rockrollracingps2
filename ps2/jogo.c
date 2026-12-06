@@ -165,3 +165,5 @@ bool rnrr_jogo_gs(const struct GsAlvo *alvo) {
   return false;
 #endif
 }
+
+const uint8_t *rnrr_jogo_vram(void) { return g_m.ppu.vram; }

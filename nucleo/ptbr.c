@@ -279,3 +279,25 @@ void ptbr_glifos(JSV10_2Ppu *p) {
         }
     }
 }
+
+/* Telas do port (ps2/tema_rnrr.c, kit 0.21): a fonte do jogo nas telas antes do jogo. Onde fica a fonte
+ * pequena na VRAM (base em bytes) ou -1; o mesmo teste do ptbr_glifos (o "A" original). */
+int ptbr_base_fonte(const uint8_t *vram) {
+    unsigned base, i, soma;
+    for (base = 0; base < 0x10000u; base += 0x1000u) {
+        const uint8_t *a = vram + base + 0x21u * 16u;
+        for (soma = 0, i = 0; i < 16u; i++) soma += a[i];
+        if (soma == SOMA_GLIFO_A && crc16b(a) == CRC_GLIFO_A) return (int)base;
+    }
+    return -1;
+}
+
+/* O glifo 2bpp (16 bytes) que o port desenhou para a maiuscula acentuada 'letra' (Latin-1: Á À Â Ã É Ê
+ * Í Ó Ô Õ Ú Ç), ou NULL se nao tem. */
+const uint8_t *ptbr_glifo_letra(unsigned letra) {
+    unsigned j;
+    if (!letra) return NULL;
+    for (j = 0; j < PTBR_N_GLIFOS; j++)
+        if (k_ptbr_glifo[j].letra == letra) return k_ptbr_glifo[j].g;
+    return NULL;
+}

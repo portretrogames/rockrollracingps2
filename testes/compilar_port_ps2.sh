@@ -64,7 +64,7 @@ done
 # controle.c e cartao.c. Compilados como o kit.mk compila (-O2), nas tres versoes, depois do monitor.
 # Duas copias de cada (kit 0.9.4): KIT_OBJS_LOG com as mensagens (RNRR_LOG.ELF e RNRR_MON.ELF) e KIT_OBJS
 # com -DKIT_SEM_PRINTF (o RNRR.ELF de lancamento, sem log; kit/saida.h).
-KIT_FONTES=(src/iop.c src/controle.c src/cartao.c src/logo3d.c src/abertura.c src/ajustes.c src/trapacas.c)  # kit 0.11.0: telas comuns
+KIT_FONTES=(src/iop.c src/controle.c src/cartao.c src/logo3d.c src/abertura.c src/ajustes.c src/trapacas.c)  # kit 0.11.0: telas comuns (0.21: o tema vai no ajustes.c)
 KIT_OBJS=(); KIT_OBJS_LOG=()
 mkdir -p "$SAI/irx/sem_printf"
 kit_objeto() {   # kit_objeto <src/x.c>: compila kit/<src/x.c> em irx/kit_x.o e irx/sem_printf/kit_x.o
@@ -112,12 +112,14 @@ for f in "${KIT_FONTES[@]}"; do kit_objeto "$f"; done
 #   RNRR_LOG.ELF  com -DRNRR_COM_LOG: mensagens no PS2LINK, medidor L2+R2+Triangulo, GS/EE L2+R2+L1.
 # O nucleo e igual nas duas (compilado uma vez); so a camada ps2/ e compilada duas vezes.
 # PS2_OPT vai inteiro so no RNRR_LOG.ELF. No RNRR.ELF so entram as opcoes de funcionamento
-# (-DRNRR_TESTE_VIDEO=..., -DRNRR_GS_DESLIGADO), para a bancada poder testar os dois; as de
+# (-DKIT_TESTE_VIDEO=..., kit 0.17, e -DRNRR_GS_DESLIGADO), para a bancada poder testar os dois; as de
 # medida (PERF_LOG, MEDE_PARTES, CONTADORES_PORT, PILHA_SPR...) ficam fora dele.
+# O antigo -DRNRR_TESTE_VIDEO=2 (480i fixo) virou -DKIT_TESTE_VIDEO=3 (testes/teste_video_bancada.sh).
 PS2_OPT_SEM_LOG=()
 for x in ${PS2_OPT:-}; do
   case "$x" in
-    -DRNRR_TESTE_VIDEO=*|-DRNRR_GS_DESLIGADO) PS2_OPT_SEM_LOG+=("$x") ;;
+    -DRNRR_TESTE_VIDEO=*) echo "ERRO: -DRNRR_TESTE_VIDEO saiu; use -DKIT_TESTE_VIDEO=<0..3> (kit/teste_video.h)"; exit 1 ;;
+    -DKIT_TESTE_VIDEO=*|-DRNRR_GS_DESLIGADO) PS2_OPT_SEM_LOG+=("$x") ;;
     *) echo "aviso: $x so no RNRR_LOG.ELF (o RNRR.ELF fica sem)" ;;
   esac
 done

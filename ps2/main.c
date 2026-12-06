@@ -59,6 +59,10 @@
 #include "kit/cartao.h"
 #include "kit/diagnostico.h" /* desembaracar C: kit_relogio e KIT_CICLOS_POR_MS (o Count do EE) */
 #include "irx_lista.h"   /* desembaracar D: a mesma lista que o compilar_port_ps2.sh embute */
+#include "kit/console.h"      /* kit 0.22: qual PS2 (BIOS) na linha do log */
+#include "kit/teste_video.h"  /* kit 0.17: modo de video fixo no ELF de teste da bancada */
+#include "kit/tema.h"         /* kit 0.21: as telas com a cara do jogo */
+#include "tema_rnrr.h"
 #define DECLARE_DRIVER(n) extern unsigned char n##_irx[]; extern unsigned int size_##n##_irx;
 RNRR_IRX_LISTA(DECLARE_DRIVER)
 
@@ -962,7 +966,26 @@ static unsigned botoes(void) {
 }
 
 static void carregando(const char *etapa, int passo) {
-  formato_carregando(quadro, msx, etapa, passo, 4, 0);
+  formato_carregando(quadro, msx, etapa, passo, 5, 0);
+  mostra_quadro(128);
+}
+
+/* kit 0.21: com a cena do jogo atras, a tela AJUSTES entra e sai em circulo (kit_tema_iris), como no
+   Mario; sem ela, o escurecer de sempre. */
+static bool tema_iris;
+/* a cada 30 quadros da captura: a tela de carregando de novo (anda) e, no log, quanto ja levou. O relogio
+   do EE da a volta em 14,5 s: a conta soma os pedacos (cada um bem menor que isso). */
+typedef struct { uint32_t ultimo, ms; } TemaTempo;
+static void tema_tempo_anda(TemaTempo *t) {
+  const uint32_t agora = kit_relogio();
+  t->ms += (agora - t->ultimo) / KIT_CICLOS_POR_MS;
+  t->ultimo = agora;
+}
+static void tema_passo(void *ctx, int feito, int total) {
+  tema_tempo_anda(ctx);
+  LOG("RNRR: tema: quadro %d de %d em %u ms\n", feito, total, (unsigned)((TemaTempo *)ctx)->ms);
+  (void)total;
+  formato_carregando(quadro, msx, "Lendo a arte do jogo...", 3, 5, feito / 30);
   mostra_quadro(128);
 }
 
@@ -1099,6 +1122,11 @@ static void tela_ajustes(KsnesOptions *o, bool contagem, const char *aviso, cons
       bright = 128 - (frame - saindo) * 128 / 15;
       if (frame - saindo > 15) break;
     }
+    if (tema_iris) {   /* kit 0.21: circulo de 0 a 200 pontos (o canto fica a 196 do meio) em 15 quadros */
+      const int raio = saindo >= 0 ? 200 - (frame - saindo) * 200 / 15 : frame < 15 ? frame * 200 / 15 : 200;
+      if (raio < 200) kit_tema_iris(quadro, FORMATO_W, FORMATO_H, raio < 0 ? 0 : raio);
+      bright = 128;
+    }
     mostra_quadro(bright < 0 ? 0 : bright);
   }
   if (mexeu_video) o->video = a.video ? KSNES_VIDEO_480P : KSNES_VIDEO_240P;
@@ -1154,6 +1182,13 @@ int main(int argc, char **argv) {
   carregando(from_disc ? "Controles e Memory Card..." : "Pendrive, controles e Memory Card...", 1);
   start_drivers(from_disc, strncmp(folder, "host", 4) == 0);
   if (!sound) LOG("RNRR: audio indisponivel, continuando.\n");
+  {   /* kit 0.22: qual PS2 (BIOS, regiao, IOP provavel), para separar erro do port de erro de um console */
+    KitConsole ps2;
+    char linha[KIT_CONSOLE_RESUMO_TAM];
+    kit_console_ler(&ps2);
+    LOG("RNRR: %s\n", kit_console_resumo(&ps2, linha, sizeof linha));
+    (void)linha;
+  }
 #ifdef KIT_MONITOR
   {   /* monitor (so no ELF de teste): o IOP ja esta pronto (drivers e audsrv carregados) */
     const int mon = KIT_MON_INICIAR(NULL);
@@ -1188,9 +1223,48 @@ int main(int argc, char **argv) {
     stop_with(msg);
   }
   carregando("Ligando o SNES...", 3);
-  /* A ROM nao e liberada: o nucleo continua lendo dela. */
-  if (!rnrr_jogo_inicia(rom)) stop_with("O nucleo recusou a ROM.");
-  carregando("Pronto!", 4);
+  /* kit 0.21: as telas com a cara do jogo. A captura liga o jogo do jogador e o roda sem tela e sem som
+     ate o menu (tema_rnrr.h), guardando a tela-titulo, a fonte e a caveira; o jogo continua dali depois
+     da abertura (decisao do Guilherme, 06/12/2026: religar do zero cobraria de novo os ~12 s da captura).
+     Se o jogo parar na captura, liga de novo do zero, com as telas de sempre.
+     A ROM nao e liberada: o nucleo continua lendo dela. */
+  {
+    TemaTempo tempo = {kit_relogio(), 0};
+    int tem = tema_rnrr_captura(rom, tema_passo, &tempo);
+    tema_tempo_anda(&tempo);
+    LOG("RNRR: tema: cena %d, fonte %d, icone %d (%d quadros do jogo em %u ms)%s\n", tem > 0 && (tem & TEMA_RNRR_CENA),
+        tem > 0 && (tem & TEMA_RNRR_FONTE), tem > 0 && (tem & TEMA_RNRR_ICONE), TEMA_RNRR_QUADROS,
+        (unsigned)tempo.ms, tem < 0 ? "; o jogo parou: ligado de novo" : "");
+    if (tem < 0) {
+      tem = 0;
+      carregando("Ligando o SNES de novo...", 4);
+      if (!rnrr_jogo_inicia(rom)) stop_with("O nucleo recusou a ROM.");
+    }
+    if (tem) {
+      KitTema t;
+      tema_rnrr_monta(&t);
+      kit_tema(&t);
+    }
+    tema_iris = (tem & TEMA_RNRR_CENA) != 0;
+#ifdef RNRR_MEDE_TEMA   /* so para medir (PS2_OPT): quanto custa desenhar as telas com o tema */
+    {
+      static const Ajustes a = {AJUSTE_VIDEO, 1, 0, 0, -1, 0, 0, NULL, "Ajustes: teste"};
+      uint32_t t1 = kit_relogio();
+      for (int i = 0; i < 30; ++i) kit_tema_fundo(quadro, FORMATO_W, FORMATO_H, i, kit_tema_atual()->escurece);
+      const uint32_t t2 = kit_relogio();
+      for (int i = 0; i < 30; ++i) formato_ajustes(quadro, msx, &a, i);
+      const uint32_t t3 = kit_relogio();
+      for (int i = 0; i < 30; ++i) kit_tema_texto(quadro, FORMATO_W, FORMATO_H, msx, 10, 10,
+                                                  "Este port e gratuito e sempre vai ser.", 0xFFFFFF, 1);
+      const uint32_t t4 = kit_relogio();
+#define RNRR_US(d) ((unsigned)((d) / 30u / (KIT_CICLOS_POR_MS / 1000u)))
+      LOG("RNRR: tema: fundo %u us, AJUSTES inteira %u us, uma linha de texto %u us (por quadro)\n",
+          RNRR_US(t2 - t1), RNRR_US(t3 - t2), RNRR_US(t4 - t3));
+#undef RNRR_US
+    }
+#endif
+  }
+  carregando("Pronto!", 5);
 
   /* Ajustes: o padrao, depois o RNRR.CFG (Gravador no PC) e por cima o
      RNRR.OPT (o que foi escolhido no PS2). Com tudo salvo, a tela AJUSTES
@@ -1216,11 +1290,20 @@ int main(int argc, char **argv) {
   /* revisao v4m: um 480i salvo (o modo saiu da tela) abre como 240p, mas nao vale como confirmado:
      a tela AJUSTES aparece sem contagem e o 240p passa pelo "a imagem apareceu?" (volta sozinho). */
   if (salvo.video == KSNES_VIDEO_480I) salvo.video = KSNES_OPT_ASK;
-#ifdef RNRR_TESTE_VIDEO
-  /* so na bancada (testes/rodar_port_ps2.sh): modo fixo, sem confirmar e sem gravar */
-  opcoes.video = salvo.video = RNRR_TESTE_VIDEO;
-  salvo.tela = opcoes.tela; salvo.compat = opcoes.compat;
+  {   /* kit 0.17: so no ELF de teste da bancada (-DKIT_TESTE_VIDEO, testes/rodar_port_ps2.sh e o
+         kit/ferramentas/bancada/matriz_video.sh): o modo do teste, largura normal (1280: o cartao da bancada
+         tem compat=1 e o teste nao herda), sem confirmar e sem gravar (o salvo fica igual ao usado) */
+    int tv_video = opcoes.video == KSNES_VIDEO_480P, tv_tela = opcoes.tela, tv_entrelacado = 0;
+    if (kit_teste_video(&tv_video, &tv_tela, &tv_entrelacado)) {
+      opcoes.video = tv_entrelacado ? KSNES_VIDEO_480I : tv_video ? KSNES_VIDEO_480P : KSNES_VIDEO_240P;
+      opcoes.tela = tv_tela;
+      opcoes.compat = 0;
+      salvo.video = opcoes.video, salvo.tela = opcoes.tela, salvo.compat = 0;
+#ifdef KIT_TESTE_VIDEO
+      LOG("RNRR: teste de video: %s (largura normal)\n", kit_teste_video_nome(KIT_TESTE_VIDEO));
 #endif
+    }
+  }
   const bool conhecido = salvo.video >= 0 && salvo.tela >= 0;
   const KsnesOptions inicio = opcoes;
   const char *lugar = ksnes_save_location();

@@ -22,4 +22,9 @@ void ptbr_glifos(JSV10_2Ppu *p);
 /* v4n: so os textos de mapas de tiles (LAPS, pausa); o quadro.c chama na primeira linha desenhada */
 void ptbr_mapas(JSV10_2Ppu *p);
 
+/* Telas do port (ps2/tema_rnrr.c): base em bytes da fonte pequena original na VRAM (-1 = nao esta) e o
+ * glifo 2bpp que o port desenhou para uma maiuscula acentuada (Latin-1; NULL = nao tem). */
+int ptbr_base_fonte(const uint8_t *vram);
+const uint8_t *ptbr_glifo_letra(unsigned letra);
+
 #endif

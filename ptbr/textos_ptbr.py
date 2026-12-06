@@ -327,13 +327,14 @@ def gera_c(caminho):
             linhas.append('    /* %3d */ 0,' % k)
     linhas.append('};')
     linhas.append('#define PTBR_N_GLIFOS %du' % (len(GLIFOS) + 1))
-    linhas.append('static const struct { uint8_t tile; uint8_t g[16]; } k_ptbr_glifo[PTBR_N_GLIFOS] = {')
+    # letra: o codigo Latin-1 da maiuscula acentuada (0 no R$), para as telas do port (ps2/tema_rnrr.c)
+    linhas.append('static const struct { uint8_t tile; uint8_t letra; uint8_t g[16]; } k_ptbr_glifo[PTBR_N_GLIFOS] = {')
     for letra, desenho in GLIFOS.items():
         tile = ord(ACENTOS[letra]) - 0x20
         g = glifo_2bpp(desenho)
-        linhas.append('    {0x%02X, {%s}},   /* %s */' % (tile, ', '.join('0x%02X' % x for x in g),
-                                                         letra.encode('ascii', 'xmlcharrefreplace').decode()))
-    linhas.append('    {0x%02X, {%s}},   /* R$ */' % (TILE_DOLAR, ', '.join('0x%02X' % x for x in glifo_2bpp(GLIFO_RS))))
+        linhas.append('    {0x%02X, 0x%02X, {%s}},   /* %s */' % (tile, ord(letra), ', '.join('0x%02X' % x for x in g),
+                                                                 letra.encode('ascii', 'xmlcharrefreplace').decode()))
+    linhas.append('    {0x%02X, 0x00, {%s}},   /* R$ */' % (TILE_DOLAR, ', '.join('0x%02X' % x for x in glifo_2bpp(GLIFO_RS))))
     linhas.append('};')
     linhas.append('#define PTBR_TILE_VIRGULA_TEXTO 0x%02Xu' % (ord(VIRGULA_TEXTO) - 0x20))
     novo = '\n'.join(linhas) + '\n'

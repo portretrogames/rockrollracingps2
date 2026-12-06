@@ -62,4 +62,7 @@ void rnrr_jogo_antes_quadro(void (*f)(uint8_t *wram));
 struct GsAlvo;
 bool rnrr_jogo_gs(const struct GsAlvo *alvo);
 
+/* kit 0.21 (telas com o tema do jogo, ps2/tema_rnrr.c): a VRAM do SNES (64 KB), so para ler. */
+const uint8_t *rnrr_jogo_vram(void);
+
 #endif

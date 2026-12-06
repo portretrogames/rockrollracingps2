@@ -2,6 +2,32 @@
 
 Cada item é do agente deste port: um por vez, com teste na bancada.
 
+## Situação em 06/12/2026
+
+- **Kit 0.17 (modos de vídeo do teste): feito.** `-DKIT_TESTE_VIDEO` no lugar do `-DRNRR_TESTE_VIDEO=2`
+  (`ps2/main.c`, `testes/compilar_port_ps2.sh`, que agora recusa o nome antigo), largura normal forçada
+  (`compat = 0`), linha `RNRR: teste de video: <modo>` no log. Matriz:
+  `kit/ferramentas/bancada/matriz_video.sh -- bash testes/teste_video_bancada.sh` (compila o ELF de teste
+  com o log de desempenho, roda pelo `rodar_port_ps2.sh`, sem fotos no 240p, e falha abaixo de 59 passos/s).
+- **Kit 0.22 (modelo do PS2 no log): feito.** `RNRR: PS2: BIOS ...` logo depois dos drivers. Bancada:
+  `BIOS 2.30 H C 2008-02-20, IOP provavelmente PowerPC (SCPH-75000+)`.
+- **Kit 0.21 (telas com o tema do jogo): feito, menos os sons do jogo nos menus.** `ps2/tema_rnrr.c`:
+  - a arte sai da ROM do jogador na hora: o jogo roda escondido 741 quadros (START pula os logos) e o port
+    guarda a tela-título (fundo), a fonte pequena dos menus (letras) e a caveira do cursor do menu (ícone,
+    com um brilho que corre);
+  - no PS2 isso leva ~12 s (os logos da Interplay e da Silicon & Synapse sozinhos ~7 s);
+  - **decisão do Guilherme (06/12/2026):** o jogo continua dali. Depois da abertura do port o jogador cai
+    direto no menu do jogo (NEW GAME / PASSWORD / VS. MODE), sem os logos e sem a tela-título, em vez de
+    religar o jogo do zero e cobrar os 12 s de novo;
+  - a fonte do jogo ficou mais estreita nas telas (6 pontos e espaço de 2), senão os textos do kit passavam
+    das caixas; as acentuadas são as da tradução do jogo (acento em cima e corpo menor, como no jogo);
+  - a tela AJUSTES entra e sai em círculo (`kit_tema_iris`);
+  - no PC: `bash testes/compilar_tema_pc.sh && build/tema_pc/tema <rom> <pasta> [msx.bin]` grava as telas
+    em PPM; no PS2: `testes/fotos_telas_ps2.sh` grava em vídeo e tira as fotos.
+  - **Falta:** os efeitos sonoros do próprio jogo no menu (hoje continua o bip do port). O som do jogo sai
+    misturado com a música, então para isso é preciso achar a amostra do cursor na memória do som (ARAM) e
+    tocá-la, ou disparar o efeito pelo driver do jogo.
+
 ## Testes na bancada: modos de vídeo padrão (kit 0.17.0, 04/12/2026)
 
 **Decisão do Guilherme para todos os ports:** o teste na bancada roda em
