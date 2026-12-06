@@ -11,7 +11,8 @@
 set -euo pipefail
 AQUI="$(cd "$(dirname "$0")/.." && pwd)"
 [[ "${KIT_TESTE_VIDEO:-}" =~ ^[0-3]$ ]] || { echo "KIT_TESTE_VIDEO (0 a 3) vem do matriz_video.sh"; exit 2; }
-NOME="${KIT_TESTE_VIDEO_NOME:-modo$KIT_TESTE_VIDEO}"
+MODOS=(480p43 480p169 240p43 480i43)   # os nomes do kit/teste_video.h (o que o ELF escreve no log)
+NOME="${MODOS[$KIT_TESTE_VIDEO]}"
 PS2_OPT="-DKIT_TESTE_VIDEO=$KIT_TESTE_VIDEO -DRNRR_PERF_LOG" VERSAO="${VERSAO:-teste}" \
   bash "$AQUI/testes/compilar_port_ps2.sh" > "/tmp/rnrr_compila_$NOME.txt" 2>&1 \
   || { tail -20 "/tmp/rnrr_compila_$NOME.txt"; exit 1; }
@@ -22,6 +23,7 @@ LOG="$PASTA/log.txt"
 grep -q "teste de video: $NOME" "$LOG" || { echo "o log nao tem 'teste de video: $NOME'"; exit 1; }
 if grep -qE 'parou|Exception|EPC' "$LOG"; then echo "o jogo parou (veja $LOG)"; exit 1; fi
 # media dos "REAL x.y PASSOS/S" (uma linha por 60 passos; a primeira mede desde a partida e fica de fora)
-MEDIA="$(grep -o 'REAL [0-9.]* PASSOS/S' "$LOG" | awk 'NR > 1 { s += $2; n++ } END { if (n) printf "%.1f", s / n; else print 0 }')"
-echo "$NOME: $MEDIA passos/s em media; $(grep -m1 'tema:' "$LOG" | sed 's/^.*RNRR: //')"
+# (|| true: sem nenhuma linha o grep sai com 1 e o pipefail pararia o script antes da mensagem)
+MEDIA="$( { grep -o 'REAL [0-9.]* PASSOS/S' "$LOG" || true; } | awk 'NR > 1 { s += $2; n++ } END { if (n) printf "%.1f", s / n; else print 0 }')"
+echo "$NOME: $MEDIA passos/s em media; $( { grep -m1 'tema: cena' "$LOG" || echo 'sem a linha do tema'; } | sed 's/^.*RNRR: //')"
 awk -v m="$MEDIA" 'BEGIN { exit !(m >= 59) }' || { echo "ABAIXO DE 59 passos/s: parar e avisar o Guilherme"; exit 1; }

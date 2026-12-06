@@ -58,7 +58,15 @@ cp "$ROM" "$TMP/RNRR.SFC"
 # v4m: a lista de trapacas vai junto (fica ao lado do save, como no pendrive)
 [ -f "$(dirname "$ELF")/TRAPACAS.TXT" ] && cp "$(dirname "$ELF")/TRAPACAS.TXT" "$TMP/" || true
 ( cd "$TMP" && exec ps2run RNRR.ELF > "$SAI/log.txt" 2>&1 ) &
-sleep 25
+# kit 0.21 (revisao): a captura do tema leva ~12 s (a tela AJUSTES aparece em ~18 s pelo host:); espera a
+# linha dos ajustes no log (ate 40 s) em vez de um tempo fixo. O RNRR.ELF sem log nao escreve linhas
+# "RNRR: ": com 20 s sem nenhuma, segue (a tela AJUSTES sai em ~18 s).
+for ((i = 0; i < 200; i++)); do
+  grep -q "Os ajustes vao para" "$SAI/log.txt" 2>/dev/null && break
+  (( i >= 100 )) && ! grep -q "RNRR: " "$SAI/log.txt" 2>/dev/null && break
+  sleep 0.2
+done
+sleep 1.5
 foto "$SAI/t00_ajustes.jpg"
 # VIDEO=n: n vezes para a direita no ajuste de video (0 = o salvo). Com o KIT_TESTE_VIDEO nao e
 # preciso (o modo vem do ELF de teste). Depois JOGAR, "a imagem apareceu?" e a abertura

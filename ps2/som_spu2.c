@@ -50,6 +50,13 @@ void som_spu2_para(void) {
     if (g_ok) chama(SNES_PARA, 16);
 }
 
+/* kit 0.21 (revisao): na captura do tema o jogo roda sem som; as vozes ficam no DSP do EE (cujo som e
+   descartado) para a fila de eventos do SPU2 nao encher com as vinhetas e a musica do titulo. Depois, as
+   notas novas voltam ao SPU2; as que ja tocavam seguem no EE ate acabar. */
+void som_spu2_captura(int capturando) {
+    spu2_som_ativa(capturando ? 0 : g_ok);
+}
+
 /* uma chamada falhou: daqui em diante as vozes ficam no EE (as que tocam no SPU2 param) */
 static void desliga_por_erro(const char *o_que) {
     LOG("RNRR spu2: %s falhou; as vozes voltam ao DSP do EE\n", o_que);

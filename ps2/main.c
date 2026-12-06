@@ -1230,7 +1230,13 @@ int main(int argc, char **argv) {
      A ROM nao e liberada: o nucleo continua lendo dela. */
   {
     TemaTempo tempo = {kit_relogio(), 0};
+#ifdef RNRR_SOM_SPU2
+    som_spu2_captura(1);   /* revisao: a fila de eventos do SPU2 nao enche durante a captura */
+#endif
     int tem = tema_rnrr_captura(rom, tema_passo, &tempo);
+#ifdef RNRR_SOM_SPU2
+    som_spu2_captura(0);
+#endif
     tema_tempo_anda(&tempo);
     LOG("RNRR: tema: cena %d, fonte %d, icone %d (%d quadros do jogo em %u ms)%s\n", tem > 0 && (tem & TEMA_RNRR_CENA),
         tem > 0 && (tem & TEMA_RNRR_FONTE), tem > 0 && (tem & TEMA_RNRR_ICONE), TEMA_RNRR_QUADROS,
@@ -1344,7 +1350,8 @@ int main(int argc, char **argv) {
     video_abre(VIDEO_AJUSTES, false);
   }
   /* Se nao gravou agora (sem lugar ainda), o laco tenta de novo a cada 300 quadros. */
-  if ((!conhecido || !mesmas_opcoes(&opcoes, &inicio)) && !ksnes_save_options(&opcoes))
+  /* kit 0.17 (revisao): o ELF de teste nunca grava (o save do cartao da bancada fica como esta) */
+  if (!KIT_TESTE_VIDEO_ATIVO && (!conhecido || !mesmas_opcoes(&opcoes, &inicio)) && !ksnes_save_options(&opcoes))
     opcoes_trocadas = true;
   /* v4m: Idioma = portugues traduz o jogo tambem (ptbr.c: textos na copia da ROM em memoria e
      letras acentuadas na VRAM); em ingles a ROM fica como veio. */

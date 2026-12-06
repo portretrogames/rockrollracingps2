@@ -171,7 +171,7 @@ static int letra(void *ctx, unsigned c, KitLetra *g) {
     unsigned linha;
     if (sai) {
       const unsigned esq = 0xFF00u >> sai & 0xFFu;   /* colunas antes da que sai */
-      linha = (o[r] & esq) | ((o[r] << 1) & ~esq & 0xFEu);
+      linha = (o[r] & esq) | ((o[r] << 1) & ~esq & 0xFCu);
     } else {
       linha = (o[r] & 0x80u) | ((o[r] | (o[r] << 1)) & 0x40u) | ((o[r] << 1) & 0x3Cu);
     }
