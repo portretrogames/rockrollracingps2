@@ -61,6 +61,11 @@ pendrive recusar, vão para o Memory Card (pasta RNRRPS2, com o ícone do
 jogo no navegador do PS2). O jogo não tem save: o progresso é pela
 senha, como no SNES.
 
+Ao abrir, o port lê a arte do jogo da sua cópia (uns 12 segundos na
+tela de carregando) para montar as telas com a cara do Rock n' Roll
+Racing. Depois da abertura o jogo começa direto no menu dele (NEW GAME,
+PASSWORD, VS. MODE), sem os logos de abertura do cartucho.
+
 CONTROLE (cada botão do PS2 vale um do SNES)
 
 Direcional   direcional          Cruz (X)     B
@@ -86,8 +91,8 @@ começo do arquivo. Códigos Game Genie não funcionam.
 
 PROBLEMAS CONHECIDOS (BETA)
 
-- A demonstração da tela de título para depois de uns 4 minutos
-  parada; aperte START. O jogo em si não é afetado.
+- A demonstração do jogo pode parar depois de uns 4 minutos sem
+  ninguém jogar; aperte START. O jogo em si não é afetado.
 - Os letreiros grandes dourados do jogo continuam em inglês.
 - Pela ISO, a lista de trapaças vem dentro do disco e as que você
   ligar ficam salvas no Memory Card (pasta RNRRPS2).
